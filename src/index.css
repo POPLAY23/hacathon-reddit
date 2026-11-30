@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: 'Fredoka', ui-rounded, 'Comic Sans MS', system-ui, sans-serif;
+    background-color: #1b1410;
+    color: #fff6e0;
+    touch-action: none;
+  }
+}
+
+.font-display {
+  font-family: 'Bangers', 'Fredoka', Impact, sans-serif;
+  letter-spacing: 0.05em;
+}
+
+/* Vintage 1930s ink border & comic drop-shadow utility */
+.cartoon-card {
+  border: 3px solid #1b110a;
+  box-shadow: 0 5px 0 #1b110a, 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.cartoon-btn {
+  border: 3px solid #1b110a;
+  box-shadow: 0 4px 0 #1b110a;
+  transition: transform 80ms ease, box-shadow 80ms ease, filter 80ms ease;
+}
+
+.cartoon-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 #1b110a;
+}
+
+.cartoon-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #1b110a;
+}
+
+.cartoon-text-shadow {
+  text-shadow:
+    -2px -2px 0 #1b110a,
+     2px -2px 0 #1b110a,
+    -2px  2px 0 #1b110a,
+     2px  2px 0 #1b110a,
+     0px  4px 0 #1b110a;
+}
+
+/* Subtle vintage film grain overlay */
+.vintage-vignette {
+  background: radial-gradient(circle at center, transparent 58%, rgba(20, 12, 6, 0.45) 100%);
+  pointer-events: none;
+}
