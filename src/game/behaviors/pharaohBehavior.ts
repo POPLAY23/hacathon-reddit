@@ -17,7 +17,7 @@ export const PHARAOH_BG_SUN_Y = 132;
 export const PHARAOH_PHASE1_SCALE = 0.82;
 export const PHARAOH_PHASE2_SCALE = 1.15;
 export const PHARAOH_ENDLESS_PHASE2_DAMAGE = 10000;
-export const ROCKET_HAND_MAX_HP = 156; // Exactly 6 standard player shots (6 x 26 dmg)
+export const ROCKET_HAND_MAX_HP = 312; // Exactly 12 standard player shots (12 x 26 dmg)
 
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
 
