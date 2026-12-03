@@ -118,8 +118,14 @@ export const App: React.FC = () => {
   }, []);
 
   return (
-    <main className="h-screen w-screen bg-[#140e0a] overflow-hidden">
-      <div className="relative h-full w-full overflow-hidden bg-[#24160e]">
+    <main className="flex h-screen w-screen items-center justify-center bg-[#140e0a] overflow-hidden">
+      {/* 16:9 Responsive Viewport Frame (scales to fill without stretching) */}
+      <div
+        className="relative aspect-video max-h-full overflow-hidden bg-[#24160e]"
+        style={{
+          width: 'min(100vw, calc(100vh * 16 / 9))',
+        }}
+      >
         <GameCanvas
           active={screen === 'playing'}
           mode={mode}
