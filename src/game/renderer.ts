@@ -1767,21 +1767,29 @@ export class CartoonRenderer {
 
       this.drawSingleRocketHand(ctx, hand, ink, time);
 
-      // Show crisp 3-pip hit counter above flying guided rockets so 3-shot durability reads clearly
+      // Show crisp mini cartoon HP bar above flying guided rockets
       if (hand.state === 'ROCKET_FLYING') {
-        const shotsLeft = Math.max(1, Math.min(3, Math.ceil((hand.hp / Math.max(1, hand.maxHp)) * 3)));
-        const pipY = hand.y - 26 * hand.scale;
+        const hpRatio = Math.max(0, Math.min(1, hand.hp / Math.max(1, hand.maxHp)));
+        const barW = 38;
+        const barH = 6;
+        const barX = hand.x - barW * 0.5;
+        const barY = hand.y - 28 * hand.scale;
         ctx.save();
-        for (let p = 0; p < 3; p++) {
-          const px = hand.x + (p - 1) * 11;
-          ctx.fillStyle = p < shotsLeft ? '#ffe55c' : 'rgba(27, 17, 10, 0.55)';
-          ctx.strokeStyle = ink;
-          ctx.lineWidth = 2;
+        ctx.fillStyle = 'rgba(27, 17, 10, 0.7)';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(barX, barY, barW, barH, 3);
+        ctx.fill();
+        ctx.fillStyle = hpRatio > 0.4 ? '#ffe55c' : '#ff6b35';
+        if (hpRatio > 0) {
           ctx.beginPath();
-          ctx.arc(px, pipY, 3.8, 0, Math.PI * 2);
+          ctx.roundRect(barX + 1, barY + 1, (barW - 2) * hpRatio, barH - 2, 2);
           ctx.fill();
-          ctx.stroke();
         }
+        ctx.beginPath();
+        ctx.roundRect(barX, barY, barW, barH, 3);
+        ctx.stroke();
         ctx.restore();
       }
     }
