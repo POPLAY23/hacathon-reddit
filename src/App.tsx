@@ -118,13 +118,12 @@ export const App: React.FC = () => {
   }, []);
 
   return (
-    <main className="flex h-screen w-screen items-center justify-center bg-[#140e0a] p-1 sm:p-3 overflow-hidden">
-      {/* 16:9 Responsive Viewport Frame (scales cleanly in desktop & mobile Reddit iframes) */}
+    <main className="flex h-screen w-screen items-center justify-center bg-[#140e0a] overflow-hidden">
+      {/* 16:9 Responsive Viewport Frame (scales to fill desktop, fullscreen, and mobile Reddit iframes) */}
       <div
-        className="relative w-full max-w-[1152px] aspect-video max-h-full overflow-hidden rounded-2xl border-4 border-[#1b110a] bg-[#24160e] shadow-[0_14px_45px_rgba(0,0,0,0.75)]"
+        className="relative aspect-video max-h-full overflow-hidden bg-[#24160e]"
         style={{
-          // Ensure aspect-ratio fits height-constrained viewports cleanly too
-          width: 'min(100%, calc(100vh * 16 / 9 - 24px))',
+          width: 'min(100vw, calc(100vh * 16 / 9))',
         }}
       >
         <GameCanvas
