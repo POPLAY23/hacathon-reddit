@@ -18,6 +18,7 @@ import {
   GameMode,
   GamePhase,
   InputState,
+  ObeliskBlockKind,
   Particle,
   PillarObstacle,
   PillarSegment,
@@ -1276,27 +1277,24 @@ export class GameEngine {
     if (!slot) return;
 
     const cfg = this.boss.config;
-    const pillarWidth = 64;
-    const gapHeight = Math.max(118, cfg.gapHeight - (this.escalationLevel - 1) * 5);
+    const pillarWidth = 70;
+    const gapHeight = Math.max(122, cfg.gapHeight - (this.escalationLevel - 1) * 5);
 
     // Choose a fair fly-through gap center
-    const minGapTop = 58;
-    const maxGapTop = PLAY_FLOOR_Y - gapHeight - 58;
+    const minGapTop = 64;
+    const maxGapTop = PLAY_FLOOR_Y - gapHeight - 68;
     const gapTop = minGapTop + Math.random() * Math.max(20, maxGapTop - minGapTop);
     const gapBottom = gapTop + gapHeight;
 
     const segments: PillarSegment[] = [];
 
-    // Build top column segments (0 .. gapTop)
-    this.buildColumnSegments(segments, 0, gapTop, cfg.destructibleBlockChance);
+    // Build top hanging obelisk column (0 .. gapTop)
+    this.buildColumnSegments(segments, 0, gapTop, cfg.destructibleBlockChance, 'top');
 
-    // Optionally place a shootable destructible bonus block partway inside an alternate lane
-    // OR let the top/bottom columns contain cracked destructible blocks the player can blast open!
-    // Build bottom column segments (gapBottom .. PLAY_FLOOR_Y)
-    this.buildColumnSegments(segments, gapBottom, PLAY_FLOOR_Y, cfg.destructibleBlockChance);
+    // Build bottom stacked obelisk rising from the desert floor (gapBottom .. PLAY_FLOOR_Y)
+    this.buildColumnSegments(segments, gapBottom, PLAY_FLOOR_Y, cfg.destructibleBlockChance, 'bottom');
 
-    // Occasionally place a fragile destructible sandstone block across part of the gap
-    // ONLY if the gap is wide enough OR as a fun shoot-to-break barrier with clear telegraphing
+    // Occasionally place a fragile destructible carved relic block partway into the gap
     if (Math.random() < cfg.destructibleBlockChance * 0.45) {
       const blockH = Math.min(68, gapHeight * 0.46);
       const atTopOfGap = Math.random() < 0.5;
@@ -1304,10 +1302,13 @@ export class GameEngine {
         y: atTopOfGap ? gapTop : gapBottom - blockH,
         height: blockH,
         destructible: true,
-        hp: 46,
-        maxHp: 46,
+        hp: 48,
+        maxHp: 48,
         destroyed: false,
         hitFlash: 0,
+        blockKind: atTopOfGap ? 'eye' : 'ankh',
+        isGroundBase: false,
+        rubbleSeed: Math.random() * 100,
       });
     }
 
@@ -1323,26 +1324,74 @@ export class GameEngine {
     out: PillarSegment[],
     startY: number,
     endY: number,
-    destructibleChance: number
+    destructibleChance: number,
+    columnSide: 'top' | 'bottom'
   ): void {
     const span = endY - startY;
-    if (span <= 14) return;
+    if (span <= 18) return;
 
-    // Split tall columns into 2-3 segments so some can be destructible!
-    const segCount = span > 175 ? 3 : span > 95 ? 2 : 1;
+    // Build authentic modular stacked obelisk blocks:
+    // Bottom stack (top -> bottom): Pyramidion Cap -> Eye -> Ankh -> Falcon -> Masonry Cat Base
+    // Top stack (top -> bottom): Ceiling Cornice Base -> Falcon -> Ankh -> Eye -> Inverted Pyramidion Cap
+    const middleMotifs: ObeliskBlockKind[] = ['eye', 'ankh', 'falcon'];
+
+    // Decide how many modular blocks cleanly fit this column (~64-86px per block)
+    const segCount = Math.max(1, Math.min(5, Math.round(span / 72)));
     const segH = span / segCount;
 
+    // Pick 1-2 destructible blocks (favoring middle/cap blocks near the fly-through gap for tactical lane carving)
+    const destructibleIndices = new Set<number>();
+    if (segCount >= 2 && Math.random() < destructibleChance) {
+      const nearGapIdx = columnSide === 'top' ? segCount - 1 : 0;
+      destructibleIndices.add(nearGapIdx);
+      if (segCount >= 3 && Math.random() < destructibleChance * 0.65) {
+        const innerIdx = columnSide === 'top' ? segCount - 2 : 1;
+        destructibleIndices.add(innerIdx);
+      }
+    } else if (segCount === 1 && Math.random() < destructibleChance * 0.55) {
+      destructibleIndices.add(0);
+    }
+
     for (let i = 0; i < segCount; i++) {
-      // Make at most one middle/edge segment destructible for tactical lane carving
-      const makeDestructible = segCount >= 2 && i === segCount - 1 && Math.random() < destructibleChance;
+      let blockKind: ObeliskBlockKind;
+      let isGroundBase = false;
+
+      if (columnSide === 'bottom') {
+        if (segCount === 1) {
+          blockKind = span > 82 ? 'cat_base' : 'pyramidion_up';
+          isGroundBase = true;
+        } else if (i === 0) {
+          blockKind = 'pyramidion_up';
+        } else if (i === segCount - 1) {
+          blockKind = 'cat_base';
+          isGroundBase = true;
+        } else {
+          blockKind = middleMotifs[(i - 1) % middleMotifs.length];
+        }
+      } else {
+        if (segCount === 1) {
+          blockKind = 'pyramidion_down';
+        } else if (i === 0) {
+          blockKind = 'ceiling_base';
+        } else if (i === segCount - 1) {
+          blockKind = 'pyramidion_down';
+        } else {
+          blockKind = middleMotifs[(segCount - 2 - i) % middleMotifs.length];
+        }
+      }
+
+      const makeDestructible = destructibleIndices.has(i);
       out.push({
         y: startY + i * segH,
         height: segH,
         destructible: makeDestructible,
-        hp: makeDestructible ? 52 : 99999,
-        maxHp: makeDestructible ? 52 : 99999,
+        hp: makeDestructible ? 56 : 99999,
+        maxHp: makeDestructible ? 56 : 99999,
         destroyed: false,
         hitFlash: 0,
+        blockKind,
+        isGroundBase,
+        rubbleSeed: Math.random() * 100,
       });
     }
   }
@@ -1519,7 +1568,22 @@ export class GameEngine {
                   );
                   this.spawnFloatingText(pillar.x + pillar.width / 2, seg.y + seg.height / 2, 'BREAK!', '#ffe55c', 0.95);
                 } else {
+                  // Chipping stone crumbs & dust puff when block enters Damaged stage!
                   this.spawnHitSparks(proj.x, proj.y, '#ffe899', 4);
+                  for (let c = 0; c < 3; c++) {
+                    this.spawnParticle({
+                      x: proj.x + (Math.random() - 0.5) * 16,
+                      y: proj.y + (Math.random() - 0.5) * 16,
+                      vx: -40 - Math.random() * 110,
+                      vy: -50 - Math.random() * 90,
+                      size: 5 + Math.random() * 4,
+                      life: 0.35 + Math.random() * 0.2,
+                      color: b.config.palette.destructibleColor,
+                      shape: 'debris',
+                      outline: true,
+                      gravity: 440,
+                    });
+                  }
                 }
               } else {
                 // Ricochet spark on indestructible stone pillar
@@ -1794,30 +1858,48 @@ export class GameEngine {
   }
 
   private spawnBlockDebris(x: number, y: number, color: string): void {
+    // Impact shock ring
     this.spawnParticle({
       x,
       y,
       vx: 0,
       vy: 0,
-      size: 38,
+      size: 42,
       life: 0.3,
       color: '#fff4c2',
       shape: 'ring',
     });
-    for (let i = 0; i < 12; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 80 + Math.random() * 210;
+    // Swirling 1930s cartoon stone dust cloud (matching Destroyed stage!)
+    for (let s = 0; s < 6; s++) {
+      const a = (s / 6) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 35 + Math.random() * 75;
       this.spawnParticle({
-        x: x + (Math.random() - 0.5) * 26,
-        y: y + (Math.random() - 0.5) * 26,
+        x: x + (Math.random() - 0.5) * 28,
+        y: y + (Math.random() - 0.5) * 28,
+        vx: Math.cos(a) * spd - 35,
+        vy: Math.sin(a) * spd - 15,
+        size: 16 + Math.random() * 12,
+        life: 0.48 + Math.random() * 0.24,
+        color: 'rgba(246, 228, 192, 0.82)',
+        shape: 'smoke',
+        outline: true,
+      });
+    }
+    // Tumbling angular sandstone rubble chunks
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 85 + Math.random() * 220;
+      this.spawnParticle({
+        x: x + (Math.random() - 0.5) * 30,
+        y: y + (Math.random() - 0.5) * 30,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 90,
-        size: 9 + Math.random() * 9,
-        life: 0.45 + Math.random() * 0.25,
-        color,
+        vy: Math.sin(a) * spd - 95,
+        size: 8 + Math.random() * 10,
+        life: 0.5 + Math.random() * 0.28,
+        color: i % 3 === 0 ? '#a8692c' : color,
         shape: 'debris',
         outline: true,
-        gravity: 520,
+        gravity: 540,
       });
     }
   }

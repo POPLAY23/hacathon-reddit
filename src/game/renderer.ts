@@ -7,6 +7,7 @@ import {
   PharaohRenderState,
   PharaohSpritePose,
   PillarObstacle,
+  PillarSegment,
   PlayerState,
   Projectile,
   RocketHandEntity,
@@ -187,10 +188,10 @@ export class CartoonRenderer {
       if (b.active) this.drawBeam(ctx, b, palette.ink, state.time);
     }
 
-    // 4. Segmented Vertical Pillars
+    // 4. Modular Stacked Obelisk Pillars
     for (let i = 0; i < state.pillars.length; i++) {
       const p = state.pillars[i];
-      if (p.active) this.drawPillar(ctx, p, boss.config);
+      if (p.active) this.drawPillar(ctx, p, boss.config, state.time);
     }
 
     // 5. Spinning Blades
@@ -593,90 +594,691 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawPillar(ctx: CanvasRenderingContext2D, pillar: PillarObstacle, cfg: BossConfig): void {
+  private drawPillar(
+    ctx: CanvasRenderingContext2D,
+    pillar: PillarObstacle,
+    cfg: BossConfig,
+    time: number
+  ): void {
     const p = cfg.palette;
     const x = pillar.x;
     const w = pillar.width;
 
     ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
     for (let i = 0; i < pillar.segments.length; i++) {
       const seg = pillar.segments[i];
-      if (seg.destroyed) continue;
+
+      // Destroyed ground base leaves a crumbled stepped masonry rubble pile on the floor!
+      if (seg.destroyed) {
+        if (seg.isGroundBase) {
+          this.drawObeliskDestroyedBaseRubble(ctx, x, seg.y + seg.height, w, p);
+        }
+        continue;
+      }
 
       const isDestructible = seg.destructible;
-      const baseColor = seg.hitFlash > 0
+      const hpRatio = isDestructible ? Math.max(0, seg.hp / Math.max(1, seg.maxHp)) : 1;
+      const damageStage = !isDestructible ? 0 : hpRatio < 0.38 ? 2 : hpRatio < 0.72 ? 1 : 0;
+      const hitWhite = seg.hitFlash > 0;
+
+      // Subtle rattle when heavily cracked and about to shatter
+      const jitterX = damageStage === 2 ? Math.sin(time * 55 + seg.rubbleSeed) * 1.4 : 0;
+      const bx = x + jitterX;
+      const by = seg.y;
+      const bh = seg.height;
+
+      // Theme-matched 1930s Cuphead 3D sandstone/stone colors (bright sunlit front + shaded 3D right facet)
+      const frontColor = hitWhite
         ? '#ffffff'
         : isDestructible
           ? p.destructibleColor
           : p.pillarMain;
+      const sideColor = hitWhite
+        ? '#f0f0f0'
+        : isDestructible
+          ? lerpHexColor(p.destructibleColor, p.pillarAccent, 0.58)
+          : p.pillarAccent;
+      const highlightColor = hitWhite
+        ? '#ffffff'
+        : isDestructible
+          ? '#fff4c4'
+          : 'rgba(255, 244, 205, 0.38)';
+      const glyphColor = hitWhite
+        ? '#ffffff'
+        : isDestructible
+          ? p.bossWeakPoint
+          : lerpHexColor(p.pillarAccent, p.ink, 0.42);
+      const glyphGlow = isDestructible && !hitWhite ? 0.65 + 0.35 * Math.sin(time * 8 + i) : 0;
 
-      // Main block body
-      ctx.fillStyle = baseColor;
-      ctx.strokeStyle = p.ink;
-      ctx.lineWidth = 3.5;
+      const frontW = Math.round(w * 0.78);
+      const sideW = w - frontW;
+
+      if (seg.blockKind === 'pyramidion_up' || seg.blockKind === 'pyramidion_down') {
+        this.drawObeliskPyramidion(
+          ctx,
+          bx,
+          by,
+          w,
+          bh,
+          frontW,
+          seg.blockKind === 'pyramidion_up',
+          frontColor,
+          sideColor,
+          highlightColor,
+          p.bossTrim,
+          p.ink,
+          isDestructible,
+          damageStage,
+          hitWhite,
+          glyphGlow
+        );
+      } else if (seg.blockKind === 'cat_base' || seg.blockKind === 'ceiling_base') {
+        this.drawObeliskMasonryBase(
+          ctx,
+          bx,
+          by,
+          w,
+          bh,
+          frontW,
+          sideW,
+          seg.blockKind === 'cat_base',
+          frontColor,
+          sideColor,
+          highlightColor,
+          glyphColor,
+          p.ink,
+          isDestructible,
+          damageStage,
+          hitWhite,
+          glyphGlow
+        );
+      } else {
+        this.drawObeliskMiddleBlock(
+          ctx,
+          bx,
+          by,
+          w,
+          bh,
+          frontW,
+          sideW,
+          seg.blockKind,
+          frontColor,
+          sideColor,
+          highlightColor,
+          glyphColor,
+          p.ink,
+          isDestructible,
+          damageStage,
+          hitWhite,
+          glyphGlow
+        );
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawObeliskPyramidion(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frontW: number,
+    pointingUp: boolean,
+    frontColor: string,
+    sideColor: string,
+    highlightColor: string,
+    goldTrim: string,
+    ink: string,
+    isDestructible: boolean,
+    damageStage: number,
+    hitWhite: boolean,
+    glyphGlow: number
+  ): void {
+    const apexX = x + frontW * 0.62;
+    const apexY = pointingUp ? y + 2 : y + h - 2;
+    const baseY = pointingUp ? y + h : y;
+    const ridgeX = x + frontW;
+    const capT = 0.32;
+
+    // 1. Shaded right 3D triangular facet
+    ctx.fillStyle = sideColor;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(apexX, apexY);
+    ctx.lineTo(x + w, baseY);
+    ctx.lineTo(ridgeX, baseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 2. Lit front triangular face
+    ctx.fillStyle = frontColor;
+    ctx.beginPath();
+    ctx.moveTo(apexX, apexY);
+    ctx.lineTo(ridgeX, baseY);
+    ctx.lineTo(x, baseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. Gleaming golden electrum pyramidion tip cap (Cuphead desert-gold accent!)
+    if (!hitWhite) {
+      const capLeftX = apexX + (x - apexX) * capT;
+      const capMidX = apexX + (ridgeX - apexX) * capT;
+      const capRightX = apexX + (x + w - apexX) * capT;
+      const capY = apexY + (baseY - apexY) * capT;
+
+      ctx.fillStyle = isDestructible ? '#ffe56b' : goldTrim;
       ctx.beginPath();
-      ctx.roundRect(x, seg.y, w, seg.height, isDestructible ? 6 : 3);
+      ctx.moveTo(apexX, apexY);
+      ctx.lineTo(capMidX, capY);
+      ctx.lineTo(capLeftX, capY);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Side bevel highlight + shadow for lush 1930s painted depth
-      if (seg.hitFlash <= 0) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-        ctx.fillRect(x + 4, seg.y + 4, 8, Math.max(0, seg.height - 8));
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
-        ctx.fillRect(x + w - 11, seg.y + 4, 7, Math.max(0, seg.height - 8));
-      }
+      ctx.fillStyle = lerpHexColor(goldTrim, ink, 0.25);
+      ctx.beginPath();
+      ctx.moveTo(apexX, apexY);
+      ctx.lineTo(capRightX, capY);
+      ctx.lineTo(capMidX, capY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
+      // Sunlit left bevel highlight
+      ctx.strokeStyle = highlightColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(capLeftX + 2, capY + (pointingUp ? 4 : -4));
+      ctx.lineTo(x + 6, baseY + (pointingUp ? -5 : 5));
+      ctx.stroke();
+
+      // Destructible shootable beacon jewel in front face
       if (isDestructible) {
-        // Clearly telegraphed cracked destructible sandstone/crate block!
-        const hpRatio = seg.hp / seg.maxHp;
-        ctx.strokeStyle = p.ink;
-        ctx.lineWidth = 2.4;
-
-        // Corner brackets + fracture lines
-        const cx = x + w / 2;
-        const cy = seg.y + seg.height / 2;
+        const jx = x + frontW * 0.54;
+        const jy = pointingUp ? y + h * 0.68 : y + h * 0.32;
+        ctx.save();
+        ctx.fillStyle = `rgba(47, 245, 225, ${0.7 + glyphGlow * 0.3})`;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.moveTo(x + 8, seg.y + 8);
-        ctx.lineTo(cx - 4, cy - 2);
-        ctx.lineTo(x + 12, seg.y + seg.height - 10);
-        ctx.moveTo(x + w - 8, seg.y + 10);
-        ctx.lineTo(cx + 3, cy + 4);
-        ctx.lineTo(x + w - 12, seg.y + seg.height - 8);
-        if (hpRatio < 0.65) {
-          ctx.moveTo(cx - 14, cy);
-          ctx.lineTo(cx + 15, cy - 6);
-          ctx.moveTo(cx, seg.y + 6);
-          ctx.lineTo(cx - 2, seg.y + seg.height - 6);
-        }
-        ctx.stroke();
-
-        // Subtle glowing bullseye diamond indicating "shootable!"
-        ctx.fillStyle = '#fff5cc';
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 9);
-        ctx.lineTo(cx + 9, cy);
-        ctx.lineTo(cx, cy + 9);
-        ctx.lineTo(cx - 9, cy);
+        ctx.moveTo(jx, jy - 8);
+        ctx.lineTo(jx + 8, jy);
+        ctx.lineTo(jx, jy + 8);
+        ctx.lineTo(jx - 8, jy);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-      } else {
-        // Carved decorative stone bands / hieroglyph trim on solid pillar
-        ctx.fillStyle = p.pillarAccent;
-        ctx.fillRect(x + 3, seg.y + 6, w - 6, 8);
-        ctx.fillRect(x + 3, seg.y + seg.height - 14, w - 6, 8);
+        ctx.restore();
+      }
+    }
 
-        // Decorative glyph dots/lines inside larger segments
-        if (seg.height >= 72) {
-          ctx.strokeStyle = p.pillarAccent;
-          ctx.lineWidth = 2.5;
-          const midY = seg.y + seg.height / 2;
+    // 4. Individual Destruction Stage cracks & corner chips
+    if (damageStage > 0 && !hitWhite) {
+      this.drawObeliskDamageOverlay(ctx, x + 6, Math.min(apexY, baseY) + h * 0.22, w - 12, h * 0.68, damageStage, ink, isDestructible);
+    }
+  }
+
+  private drawObeliskMasonryBase(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frontW: number,
+    sideW: number,
+    isBottomBase: boolean,
+    frontColor: string,
+    sideColor: string,
+    highlightColor: string,
+    glyphColor: string,
+    ink: string,
+    isDestructible: boolean,
+    damageStage: number,
+    hitWhite: boolean,
+    glyphGlow: number
+  ): void {
+    // Stepped 2-tier Egyptian masonry plinth height (32% of segment, clamped cleanly)
+    const plinthH = Math.max(18, Math.min(30, Math.round(h * 0.34)));
+    const shaftH = Math.max(12, h - plinthH);
+    const shaftY = isBottomBase ? y : y + plinthH;
+    const plinthY = isBottomBase ? y + shaftH : y;
+
+    // 1. Upper (or lower for ceiling) square carved Bastet Cat block
+    this.drawObeliskMiddleBlock(
+      ctx,
+      x,
+      shaftY,
+      w,
+      shaftH,
+      frontW,
+      sideW,
+      isBottomBase ? 'cat_base' : 'ceiling_base',
+      frontColor,
+      sideColor,
+      highlightColor,
+      glyphColor,
+      ink,
+      isDestructible,
+      damageStage,
+      hitWhite,
+      glyphGlow
+    );
+
+    // 2. Wider 2-tier stepped Egyptian masonry pedestal base!
+    const tier1H = Math.round(plinthH * 0.46);
+    const tier2H = plinthH - tier1H;
+
+    // Tier order: narrow step touching the shaft, wide step touching the floor/ceiling
+    const steps = isBottomBase
+      ? [
+          { sy: plinthY, sh: tier1H, padL: 6, padR: 8 },
+          { sy: plinthY + tier1H, sh: tier2H, padL: 12, padR: 15 },
+        ]
+      : [
+          { sy: plinthY, sh: tier2H, padL: 12, padR: 15 },
+          { sy: plinthY + tier2H, sh: tier1H, padL: 6, padR: 8 },
+        ];
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    for (let s = 0; s < steps.length; s++) {
+      const st = steps[s];
+      const sx = x - st.padL;
+      const sw = w + st.padL + st.padR;
+      const sFrontW = Math.round(sw * 0.78);
+      const sSideW = sw - sFrontW;
+
+      // Lit front masonry course
+      ctx.fillStyle = frontColor;
+      ctx.beginPath();
+      ctx.roundRect(sx, st.sy, sFrontW, st.sh, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Shaded right 3D masonry step facet
+      ctx.fillStyle = sideColor;
+      ctx.beginPath();
+      ctx.roundRect(sx + sFrontW, st.sy, sSideW, st.sh, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sunlit top rim + masonry vertical brick joints
+      if (!hitWhite) {
+        ctx.fillStyle = highlightColor;
+        ctx.fillRect(sx + 2, st.sy + 2, Math.max(0, sFrontW - 4), 2.5);
+
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.8;
+        const joints = s === 0 ? 3 : 4;
+        for (let j = 1; j < joints; j++) {
+          const jx = sx + (sFrontW * j) / joints;
           ctx.beginPath();
-          ctx.rect(x + 12, midY - 12, w - 24, 24);
+          ctx.moveTo(jx, st.sy + 1);
+          ctx.lineTo(jx, st.sy + st.sh - 1);
+          ctx.stroke();
+        }
+        ctx.lineWidth = 3;
+      }
+    }
+  }
+
+  private drawObeliskMiddleBlock(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frontW: number,
+    sideW: number,
+    kind: PillarSegment['blockKind'],
+    frontColor: string,
+    sideColor: string,
+    highlightColor: string,
+    glyphColor: string,
+    ink: string,
+    isDestructible: boolean,
+    damageStage: number,
+    hitWhite: boolean,
+    glyphGlow: number
+  ): void {
+    // 1. Lit front sandstone face
+    ctx.fillStyle = frontColor;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, frontW, h, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // 2. Shaded 3D right side facet (gives unmistakable carved obelisk depth!)
+    ctx.fillStyle = sideColor;
+    ctx.beginPath();
+    ctx.roundRect(x + frontW, y, sideW, h, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (!hitWhite) {
+      // Sunlit left & top carved stone bevel highlights
+      ctx.fillStyle = highlightColor;
+      ctx.fillRect(x + 3, y + 3, 5, Math.max(0, h - 6));
+      ctx.fillRect(x + 3, y + 3, Math.max(0, frontW - 6), 3.5);
+
+      // Subtle shaded bottom mortar seam + right-facet carved side notch
+      ctx.fillStyle = 'rgba(27, 17, 10, 0.16)';
+      ctx.fillRect(x + 3, y + h - 6, Math.max(0, frontW - 6), 3.5);
+
+      // Side facet mini carved hieroglyph tick marks
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.8;
+      const midY = y + h * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x + frontW + 4, midY - 6);
+      ctx.lineTo(x + w - 4, midY - 6);
+      ctx.moveTo(x + frontW + 5, midY + 4);
+      ctx.lineTo(x + w - 5, midY + 4);
+      ctx.stroke();
+
+      // Subtle weathered chisel chip notch on stone edge
+      ctx.fillStyle = sideColor;
+      ctx.beginPath();
+      ctx.moveTo(x, y + h * 0.72);
+      ctx.lineTo(x + 5, y + h * 0.76);
+      ctx.lineTo(x, y + h * 0.82);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 3. Carved Egyptian Hieroglyph on front face (Eye of Horus, Ankh, Falcon, or Bastet Cat!)
+      if (h >= 34) {
+        const cx = x + frontW * 0.5;
+        const cy = y + h * 0.5;
+        const glyphScale = Math.min(1, Math.min(frontW / 54, h / 64));
+
+        // Soft pulsing glow behind inlaid hieroglyph on destructible blocks ("SHOOT ME!")
+        if (isDestructible) {
+          ctx.save();
+          ctx.fillStyle = `rgba(47, 245, 225, ${0.14 + glyphGlow * 0.18})`;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 20 * glyphScale, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(glyphScale, glyphScale);
+        this.drawObeliskHieroglyph(ctx, kind, glyphColor, ink, isDestructible, h);
+        ctx.restore();
+      }
+    }
+
+    // 4. Individual Destruction Stages (Intact -> Cracked -> Heavily Fractured & Chipped!)
+    if (damageStage > 0 && !hitWhite) {
+      this.drawObeliskDamageOverlay(ctx, x, y, w, h, damageStage, ink, isDestructible);
+    }
+  }
+
+  private drawObeliskHieroglyph(
+    ctx: CanvasRenderingContext2D,
+    kind: PillarSegment['blockKind'],
+    glyphColor: string,
+    ink: string,
+    isDestructible: boolean,
+    blockHeight: number
+  ): void {
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = glyphColor;
+    ctx.lineWidth = 2.4;
+
+    if (kind === 'eye' || kind === 'ceiling_base') {
+      // Middle Block A: Eye of Horus + carved lotus trim along bottom edge!
+      // Curved eyebrow
+      ctx.beginPath();
+      ctx.moveTo(-17, -10);
+      ctx.quadraticCurveTo(0, -19, 17, -9);
+      ctx.stroke();
+
+      // Almond Eye of Horus outline
+      ctx.fillStyle = isDestructible ? '#e6fffb' : glyphColor;
+      ctx.beginPath();
+      ctx.moveTo(-16, -2);
+      ctx.quadraticCurveTo(0, -12, 16, -2);
+      ctx.quadraticCurveTo(0, 7, -16, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Bold iris
+      ctx.fillStyle = isDestructible ? glyphColor : ink;
+      ctx.beginPath();
+      ctx.arc(0, -2, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Vertical teardrop & spiral falcon cheek curl
+      ctx.beginPath();
+      ctx.moveTo(0, 5);
+      ctx.lineTo(-1, 15);
+      ctx.moveTo(3, 4);
+      ctx.quadraticCurveTo(13, 8, 12, 14);
+      ctx.quadraticCurveTo(10, 17, 7, 14);
+      ctx.stroke();
+
+      // Bottom carved lotus petals frieze
+      if (blockHeight >= 56) {
+        ctx.fillStyle = isDestructible ? '#ffe58f' : glyphColor;
+        for (let l = -1; l <= 1; l++) {
+          ctx.beginPath();
+          ctx.moveTo(l * 11, 22);
+          ctx.lineTo(l * 11 - 4, 28);
+          ctx.lineTo(l * 11 + 4, 28);
+          ctx.closePath();
+          ctx.fill();
           ctx.stroke();
         }
       }
+    } else if (kind === 'ankh') {
+      // Middle Block B: Carved Egyptian Ankh!
+      // Top teardrop loop
+      ctx.lineWidth = 4.2;
+      ctx.strokeStyle = ink;
+      ctx.beginPath();
+      ctx.ellipse(0, -11, 7.5, 9.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = isDestructible ? '#ffe58f' : glyphColor;
+      ctx.stroke();
+
+      // Crossbar & vertical shaft
+      ctx.fillStyle = isDestructible ? glyphColor : glyphColor;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.roundRect(-14, -2, 28, 5.5, 2.5);
+      ctx.roundRect(-3.5, -2, 7, 23, 2.5);
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'falcon') {
+      // Middle Block C: Carved Standing Horus Falcon!
+      ctx.fillStyle = glyphColor;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      // Head & hooked beak facing left
+      ctx.moveTo(-6, -18);
+      ctx.quadraticCurveTo(-15, -17, -15, -10);
+      ctx.lineTo(-10, -10);
+      ctx.quadraticCurveTo(-11, -2, -5, 7);
+      // Tail feathers extending down-right
+      ctx.lineTo(13, 19);
+      ctx.lineTo(16, 13);
+      ctx.lineTo(8, 2);
+      // Arched folded wing back
+      ctx.quadraticCurveTo(10, -14, -1, -19);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Standing legs & talons
+      ctx.beginPath();
+      ctx.moveTo(-3, 7);
+      ctx.lineTo(-5, 19);
+      ctx.lineTo(-11, 19);
+      ctx.moveTo(2, 9);
+      ctx.lineTo(2, 19);
+      ctx.lineTo(-2, 19);
+      ctx.stroke();
+
+      // Tiny carved eye dot
+      ctx.fillStyle = isDestructible ? '#fff5b8' : ink;
+      ctx.beginPath();
+      ctx.arc(-8, -14, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Masonry Base Block: Sitting Egyptian Bastet Cat hieroglyph!
+      ctx.fillStyle = glyphColor;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      // Seated slender body + head + pointed cat ears
+      ctx.moveTo(-4, -15);
+      ctx.lineTo(-8, -21);
+      ctx.lineTo(-2, -17);
+      ctx.lineTo(2, -21);
+      ctx.lineTo(4, -14);
+      ctx.quadraticCurveTo(9, -6, 9, 9);
+      ctx.lineTo(11, 15);
+      ctx.lineTo(-9, 15);
+      ctx.lineTo(-7, -4);
+      ctx.quadraticCurveTo(-9, -11, -4, -15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Curled Bastet tail wrapping neatly beside hip
+      ctx.beginPath();
+      ctx.moveTo(9, 13);
+      ctx.quadraticCurveTo(17, 12, 15, 2);
+      ctx.stroke();
+    }
+  }
+
+  private drawObeliskDamageOverlay(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    damageStage: number,
+    ink: string,
+    isDestructible: boolean
+  ): void {
+    const cx = x + w * 0.42;
+    const cy = y + h * 0.48;
+
+    ctx.save();
+
+    // Jagged dark chipped bites missing out of the block corners (matching reference Damaged stage!)
+    ctx.fillStyle = '#1b110a';
+    ctx.beginPath();
+    ctx.moveTo(x + w - 1, y + 2);
+    ctx.lineTo(x + w - 13, y + 6);
+    ctx.lineTo(x + w - 7, y + 15);
+    ctx.lineTo(x + w - 1, y + 18);
+    ctx.closePath();
+    ctx.fill();
+
+    if (damageStage >= 2) {
+      ctx.beginPath();
+      ctx.moveTo(x + 1, y + h - 2);
+      ctx.lineTo(x + 14, y + h - 5);
+      ctx.lineTo(x + 8, y + h - 16);
+      ctx.lineTo(x + 1, y + h - 20);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Glowing fracture under-layer when heavily damaged & about to shatter!
+    if (damageStage >= 2 && isDestructible) {
+      ctx.strokeStyle = 'rgba(255, 238, 120, 0.85)';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 7, y + 8);
+      ctx.lineTo(cx - 3, cy - 2);
+      ctx.lineTo(x + w - 9, y + h - 9);
+      ctx.moveTo(x + w - 11, y + 10);
+      ctx.lineTo(cx + 2, cy + 3);
+      ctx.lineTo(x + 10, y + h - 10);
+      ctx.stroke();
+    }
+
+    // Crisp 1930s hand-inked spiderweb stone fracture lines
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = damageStage >= 2 ? 2.8 : 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x + 6, y + 8);
+    ctx.lineTo(cx - 5, cy - 4);
+    ctx.lineTo(cx + 4, cy + 5);
+    ctx.lineTo(x + w - 8, y + h - 8);
+    ctx.moveTo(cx - 5, cy - 4);
+    ctx.lineTo(x + 10, y + h * 0.72);
+
+    if (damageStage >= 2) {
+      ctx.moveTo(x + w - 10, y + 9);
+      ctx.lineTo(cx + 3, cy - 1);
+      ctx.lineTo(cx - 6, cy + 10);
+      ctx.lineTo(x + 9, y + h - 8);
+      ctx.moveTo(cx, y + 4);
+      ctx.lineTo(cx - 3, cy);
+      ctx.lineTo(cx + 5, y + h - 5);
+    }
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  private drawObeliskDestroyedBaseRubble(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    floorY: number,
+    w: number,
+    p: BossConfig['palette']
+  ): void {
+    // Crumbled stepped plinth & scattered stone rubble mound resting harmlessly on the floor
+    ctx.save();
+    ctx.strokeStyle = p.ink;
+    ctx.lineWidth = 2.6;
+    ctx.fillStyle = p.pillarAccent;
+
+    // Broken plinth remnants
+    ctx.beginPath();
+    ctx.roundRect(x - 12, floorY - 11, w + 26, 11, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Scattered jagged sandstone rubble blocks
+    const chunks = [
+      { dx: -6, dy: -16, rw: 18, rh: 10, col: p.destructibleColor },
+      { dx: 16, dy: -20, rw: 22, rh: 13, col: p.pillarMain },
+      { dx: 42, dy: -15, rw: 18, rh: 10, col: p.destructibleColor },
+      { dx: 6, dy: -12, rw: 14, rh: 8, col: p.pillarAccent },
+      { dx: 30, dy: -11, rw: 16, rh: 8, col: p.pillarAccent },
+    ];
+    for (let c = 0; c < chunks.length; c++) {
+      const ch = chunks[c];
+      ctx.fillStyle = ch.col;
+      ctx.beginPath();
+      ctx.roundRect(x + ch.dx, floorY + ch.dy, ch.rw, ch.rh, 2);
+      ctx.fill();
+      ctx.stroke();
     }
     ctx.restore();
   }

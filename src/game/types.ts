@@ -189,6 +189,15 @@ export interface Projectile {
   rotation: number;
 }
 
+export type ObeliskBlockKind =
+  | 'pyramidion_up'
+  | 'pyramidion_down'
+  | 'eye'
+  | 'ankh'
+  | 'falcon'
+  | 'cat_base'
+  | 'ceiling_base';
+
 export interface PillarSegment {
   y: number;
   height: number;
@@ -197,6 +206,9 @@ export interface PillarSegment {
   maxHp: number;
   destroyed: boolean;
   hitFlash: number;
+  blockKind: ObeliskBlockKind;
+  isGroundBase: boolean;
+  rubbleSeed: number;
 }
 
 export interface PillarObstacle {
