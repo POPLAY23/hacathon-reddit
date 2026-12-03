@@ -199,6 +199,8 @@ export interface SpinningBlade {
 export interface BeamHazard {
   active: boolean;
   y: number;
+  originX: number;
+  fromSun: boolean;
   height: number;
   warningTimer: number;
   activeTimer: number;
@@ -237,6 +239,59 @@ export interface FloatingText {
   scale: number;
   life: number;
   maxLife: number;
+}
+
+export type PharaohPhaseState = 'PHASE_1' | 'PHASE2_ABSORB' | 'PHASE_2';
+
+export type RocketHandState = 'IDLE_FLOAT' | 'AIMING' | 'ROCKET_FLYING' | 'RESPAWNING';
+
+export interface RocketHandEntity {
+  id: number;
+  slotIndex: number; // 0 = upper, 1 = middle, 2 = lower
+  state: RocketHandState;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rotation: number; // 0 = pointing horizontally left
+  scale: number;
+  hp: number;
+  maxHp: number;
+  hitFlashTimer: number;
+  stateTimer: number;
+  aimDuration: number;
+  aimLocked: boolean;
+  aimLockedY: number;
+  respawnDuration: number;
+  materializeProgress: number; // 0..1 pop-in when returning to IDLE_FLOAT
+  bobPhase: number;
+  smokeAccum: number;
+  flamePhase: number;
+  hitboxHalfW: number;
+  hitboxHalfH: number;
+}
+
+export interface PharaohRenderState {
+  phaseState: PharaohPhaseState;
+  absorbProgress: number; // 0 in PHASE_1, 0..1 during PHASE2_ABSORB, 1 in PHASE_2
+  absorbSubPhase: 'phase1' | 'arrival' | 'absorption' | 'growth' | 'phase2';
+  absorptionBeamIntensity: number; // 0..1 beams from bg sun to personal sun
+  bgSunScale: number; // 1 -> 0
+  bgSunRaysAlpha: number; // 1 -> 0
+  bgEclipseRingAlpha: number; // 0 -> 0.42
+  skyDuskFactor: number; // 0 (daylight) -> 1 (dusk/eclipse amber-crimson)
+  bossScale: number; // 0.82 (Phase 1) -> 1.15 (Phase 2)
+  personalSunScale: number; // 1.0 (Phase 1) -> 1.6 (Phase 2)
+  personalSunOffsetX: number; // world-space offset relative to boss.x
+  personalSunOffsetY: number; // world-space offset relative to boss.y
+  personalSunWorldX: number; // exact world X of personal sun center
+  personalSunWorldY: number; // exact world Y of personal sun center
+  personalSunPulse: number; // 0..1 extra brightness/glow during charge or phase shift
+  personalSunRotation: number; // counter-rotating angle
+  sunFiringBeam: boolean; // true while sun itself is charging or firing its Sun Ray
+  genieTailPhase: number; // time phase for sine-wave mist
+  shockwaveProgress: number; // 0..1 expanding power-up shockwave ring (0 = inactive)
+  rocketHands: readonly RocketHandEntity[];
 }
 
 export interface InputState {

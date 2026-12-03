@@ -4,9 +4,11 @@ import {
   BossState,
   FloatingText,
   Particle,
+  PharaohRenderState,
   PillarObstacle,
   PlayerState,
   Projectile,
+  RocketHandEntity,
   SpinningBlade,
   SUPER_MAX_CHARGE,
   VIRTUAL_HEIGHT,
@@ -29,11 +31,69 @@ export interface RenderContextState {
   beams: BeamHazard[];
   particles: Particle[];
   floatingTexts: FloatingText[];
+  pharaoh: PharaohRenderState | null;
 }
 
 const GROUND_HEIGHT = 44;
 
+function lerpHexColor(hexA: string, hexB: string, t: number): string {
+  const clamped = Math.max(0, Math.min(1, t));
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  const r = Math.round(ar + (br - ar) * clamped);
+  const g = Math.round(ag + (bg - ag) * clamped);
+  const bl = Math.round(ab + (bb - ab) * clamped);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
 export class CartoonRenderer {
+  private pharaohBodySprite: HTMLImageElement | null = null;
+  private pharaohBodyFlashCanvas: HTMLCanvasElement | null = null;
+  private pharaohArmSprites: (HTMLImageElement | null)[] = [null, null, null];
+
+  constructor() {
+    this.loadPharaohSprites();
+  }
+
+  private loadPharaohSprites(): void {
+    if (typeof Image === 'undefined') return;
+
+    const bodyImg = new Image();
+    bodyImg.src = '/sprites/pharaoh-body.png';
+    bodyImg.onload = () => {
+      this.pharaohBodySprite = bodyImg;
+      // Pre-bake a crisp white hit-flash silhouette canvas (zero per-frame overhead)
+      if (typeof document !== 'undefined') {
+        const off = document.createElement('canvas');
+        off.width = bodyImg.naturalWidth;
+        off.height = bodyImg.naturalHeight;
+        const octx = off.getContext('2d');
+        if (octx) {
+          octx.drawImage(bodyImg, 0, 0);
+          octx.globalCompositeOperation = 'source-in';
+          octx.fillStyle = '#ffffff';
+          octx.fillRect(0, 0, off.width, off.height);
+          this.pharaohBodyFlashCanvas = off;
+        }
+      }
+    };
+
+    for (let i = 0; i < 3; i++) {
+      const armImg = new Image();
+      armImg.src = `/sprites/pharaoh-arm-${i}.png`;
+      const idx = i;
+      armImg.onload = () => {
+        this.pharaohArmSprites[idx] = armImg;
+      };
+    }
+  }
+
   public render(ctx: CanvasRenderingContext2D, state: RenderContextState): void {
     const { boss, player } = state;
     const palette = boss.config.palette;
@@ -42,12 +102,22 @@ export class CartoonRenderer {
     ctx.translate(state.shakeX, state.shakeY);
 
     // 1. Sky & Parallax World
-    this.drawSkyAndCelestial(ctx, boss.config, state.time);
-    this.drawClouds(ctx, boss.config, state.scrollDistance);
+    this.drawSkyAndCelestial(ctx, boss.config, state.time, state.pharaoh);
+    this.drawClouds(ctx, boss.config, state.scrollDistance, state.pharaoh);
     this.drawParallaxLayers(ctx, boss.config, state.scrollDistance);
 
+    // 1.5. Pharaoh Solar Absorption energy beams (background sun -> boss personal sun)
+    if (state.pharaoh && state.pharaoh.absorptionBeamIntensity > 0.01) {
+      this.drawSolarAbsorptionBeams(ctx, boss, state.pharaoh, state.time);
+    }
+
     // 2. Boss (anchored right side, behind pillars/foreground hazards for depth)
-    this.drawBoss(ctx, boss, state.time);
+    this.drawBoss(ctx, boss, state.time, state.pharaoh);
+
+    // 2.5. Idle floating Pharaoh Rocket Hands behind/beside boss
+    if (state.pharaoh) {
+      this.drawPharaohRocketHands(ctx, state.pharaoh, palette.ink, state.time, true);
+    }
 
     // 3. Beams (telegraph warnings & active beams)
     for (let i = 0; i < state.beams.length; i++) {
@@ -65,6 +135,11 @@ export class CartoonRenderer {
     for (let i = 0; i < state.blades.length; i++) {
       const blade = state.blades[i];
       if (blade.active) this.drawBlade(ctx, blade, palette.ink);
+    }
+
+    // 5.5. Active Pharaoh Aiming & Flying Rocket Hands (in front of pillars for crisp readability)
+    if (state.pharaoh) {
+      this.drawPharaohRocketHands(ctx, state.pharaoh, palette.ink, state.time, false);
     }
 
     // 6. Player Super Beam (if active)
@@ -114,45 +189,101 @@ export class CartoonRenderer {
     this.drawVintageFrame(ctx, state.time);
   }
 
-  private drawSkyAndCelestial(ctx: CanvasRenderingContext2D, cfg: BossConfig, time: number): void {
+  private drawSkyAndCelestial(
+    ctx: CanvasRenderingContext2D,
+    cfg: BossConfig,
+    time: number,
+    pharaoh: PharaohRenderState | null
+  ): void {
     const p = cfg.palette;
+    const dusk = pharaoh ? pharaoh.skyDuskFactor : 0;
+
+    // Smoothly transition Pharaoh sky from bright orange-yellow daylight into dramatic dusk/eclipse amber-crimson
+    const skyTop = dusk > 0.001 ? lerpHexColor(p.skyTop, '#381326', dusk) : p.skyTop;
+    const skyMid = dusk > 0.001 ? lerpHexColor(p.skyMid, '#992c22', dusk) : p.skyMid;
+    const skyBottom = dusk > 0.001 ? lerpHexColor(p.skyBottom, '#e37829', dusk) : p.skyBottom;
+
     const skyGrad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
-    skyGrad.addColorStop(0, p.skyTop);
-    skyGrad.addColorStop(0.55, p.skyMid);
-    skyGrad.addColorStop(1, p.skyBottom);
+    skyGrad.addColorStop(0, skyTop);
+    skyGrad.addColorStop(0.55, skyMid);
+    skyGrad.addColorStop(1, skyBottom);
     ctx.fillStyle = skyGrad;
     ctx.fillRect(-16, -16, VIRTUAL_WIDTH + 32, VIRTUAL_HEIGHT + 32);
+
+    // Faint dusk twilight stars appear once Pharaoh drains the daylight sun
+    if (dusk > 0.35) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 240, 195, ${(dusk - 0.35) * 0.85})`;
+      for (let i = 0; i < 14; i++) {
+        const sx = ((i * 211 + 57) % (VIRTUAL_WIDTH - 40)) + 20;
+        const sy = ((i * 73 + 18) % 185) + 14;
+        const twinkle = 0.5 + 0.5 * Math.sin(time * 2.8 + i * 1.9);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.4 + twinkle * 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // Stylized 1930s sunburst / moon glow
     const sunX = 240;
     const sunY = 132;
+    const bgSunScale = pharaoh ? pharaoh.bgSunScale : 1;
+    const bgSunRaysAlpha = pharaoh ? pharaoh.bgSunRaysAlpha : 1;
+    const eclipseRingAlpha = pharaoh ? pharaoh.bgEclipseRingAlpha : 0;
+
     ctx.save();
     ctx.translate(sunX, sunY);
 
-    // Rotating subtle cartoon sunbeams
-    ctx.save();
-    ctx.rotate(time * 0.08);
-    ctx.fillStyle = p.celestialGlow;
-    const rays = 12;
-    for (let i = 0; i < rays; i++) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      const a1 = (i / rays) * Math.PI * 2;
-      const a2 = a1 + Math.PI / rays * 0.55;
-      ctx.arc(0, 0, 320, a1, a2);
-      ctx.closePath();
-      ctx.fill();
+    // Rotating subtle cartoon sunbeams (fade out as Pharaoh absorbs the sun)
+    if (bgSunRaysAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = bgSunRaysAlpha;
+      ctx.rotate(time * 0.08);
+      ctx.fillStyle = p.celestialGlow;
+      const rays = 12;
+      for (let i = 0; i < rays; i++) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        const a1 = (i / rays) * Math.PI * 2;
+        const a2 = a1 + (Math.PI / rays) * 0.55;
+        ctx.arc(0, 0, 320 * (0.45 + 0.55 * bgSunScale), a1, a2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
-    // Celestial disc
-    ctx.beginPath();
-    ctx.arc(0, 0, 56, 0, Math.PI * 2);
-    ctx.fillStyle = p.celestial;
-    ctx.fill();
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = p.ink;
-    ctx.stroke();
+    // Subtle dim eclipse ring remaining in the sky after solar absorption
+    if (eclipseRingAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = eclipseRingAlpha;
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fillStyle = '#260d1c';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ff9c42';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 52 + Math.sin(time * 2.5) * 2, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 210, 120, 0.55)';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Celestial disc (shrinks down smoothly to 0 during Solar Absorption)
+    if (bgSunScale > 0.02) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 56 * bgSunScale, 0, Math.PI * 2);
+      ctx.fillStyle = p.celestial;
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.5, 3.5 * bgSunScale);
+      ctx.strokeStyle = p.ink;
+      ctx.stroke();
+    }
 
     // Night stars for darker themes
     if (cfg.slug === 'moon_jester' || cfg.slug === 'clockwork_owl' || cfg.slug === 'kraken_jazz') {
@@ -175,13 +306,23 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawClouds(ctx: CanvasRenderingContext2D, cfg: BossConfig, scroll: number): void {
+  private drawClouds(
+    ctx: CanvasRenderingContext2D,
+    cfg: BossConfig,
+    scroll: number,
+    pharaoh: PharaohRenderState | null
+  ): void {
     const p = cfg.palette;
+    const dusk = pharaoh ? pharaoh.skyDuskFactor : 0;
     const cloudSpeed = scroll * 0.14;
     const spacing = 260;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(255, 248, 232, 0.85)';
+    ctx.fillStyle =
+      dusk > 0.01
+        ? lerpHexColor('#fff8e8', '#d97b54', dusk * 0.72)
+        : 'rgba(255, 248, 232, 0.85)';
+    ctx.globalAlpha = 0.85;
     ctx.strokeStyle = p.ink;
     ctx.lineWidth = 3;
 
@@ -577,30 +718,57 @@ export class CartoonRenderer {
 
   private drawBeam(ctx: CanvasRenderingContext2D, beam: BeamHazard, ink: string, time: number): void {
     ctx.save();
+    const originX = beam.originX > 0 ? beam.originX : 770;
+    const isSunRay = beam.fromSun;
+
     if (beam.warningTimer > 0) {
-      // Pulsing cartoon telegraph danger strip!
+      // Pulsing cartoon telegraph danger strip starting directly from the sun (or boss)!
       const pulse = 0.5 + 0.5 * Math.sin(time * 26);
       const alpha = 0.2 + pulse * 0.32;
-      ctx.fillStyle = `rgba(255, 64, 48, ${alpha})`;
-      ctx.fillRect(0, beam.y - beam.height / 2, VIRTUAL_WIDTH, beam.height);
+      const stripWidth = isSunRay ? originX : VIRTUAL_WIDTH;
+      ctx.fillStyle = isSunRay
+        ? `rgba(255, 196, 48, ${alpha})`
+        : `rgba(255, 64, 48, ${alpha})`;
+      ctx.fillRect(0, beam.y - beam.height / 2, stripWidth, beam.height);
 
       ctx.strokeStyle = pulse > 0.5 ? '#ffdf4d' : '#ff3d2e';
       ctx.lineWidth = 3;
       ctx.setLineDash([16, 10]);
       ctx.beginPath();
       ctx.moveTo(0, beam.y - beam.height / 2);
-      ctx.lineTo(VIRTUAL_WIDTH, beam.y - beam.height / 2);
+      ctx.lineTo(stripWidth, beam.y - beam.height / 2);
       ctx.moveTo(0, beam.y + beam.height / 2);
-      ctx.lineTo(VIRTUAL_WIDTH, beam.y + beam.height / 2);
+      ctx.lineTo(stripWidth, beam.y + beam.height / 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
+      // When fired from Pharaoh's moving sun disc, draw a blazing charge-up ring directly on the sun itself!
+      if (isSunRay) {
+        const chargeProg = 1 - beam.warningTimer / Math.max(0.01, beam.maxWarning);
+        const coreR = 14 + chargeProg * 28 + pulse * 6;
+        ctx.fillStyle = 'rgba(255, 250, 190, 0.75)';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(originX, beam.y, coreR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Converging solar lens ring
+        ctx.strokeStyle = '#ffdf4d';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(originX, beam.y, Math.max(8, (1 - chargeProg) * 76 + 18), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       // Warning exclamation emblem
+      const warnX = isSunRay ? Math.max(80, originX - 88) : 695;
       ctx.fillStyle = '#ffdf4d';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(695, beam.y, 19 + pulse * 3, 0, Math.PI * 2);
+      ctx.arc(warnX, beam.y, 19 + pulse * 3, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
@@ -608,33 +776,61 @@ export class CartoonRenderer {
       ctx.font = 'bold 24px Bangers, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('!', 695, beam.y + 1);
+      ctx.fillText('!', warnX, beam.y + 1);
     } else if (beam.activeTimer > 0) {
-      // Full-screen firing laser/sandstorm beam!
+      // Full-screen firing Sun Ray / laser beam directly out of originX!
       const wobble = Math.sin(time * 55) * 5;
       const h = beam.height + wobble;
 
       // Outer ink border
       ctx.fillStyle = ink;
-      ctx.fillRect(0, beam.y - h / 2 - 4, 770, h + 8);
+      ctx.fillRect(0, beam.y - h / 2 - 4, originX, h + 8);
 
-      // Colored cartoon plasma body
+      // Colored cartoon solar plasma body
       ctx.fillStyle = beam.color;
-      ctx.fillRect(0, beam.y - h / 2, 770, h);
+      ctx.fillRect(0, beam.y - h / 2, originX, h);
 
       // Hot white core
       ctx.fillStyle = '#fffef0';
-      ctx.fillRect(0, beam.y - h * 0.24, 770, h * 0.48);
+      ctx.fillRect(0, beam.y - h * 0.26, originX, h * 0.52);
 
-      // Crackling speed lines inside beam
-      ctx.strokeStyle = beam.color;
+      // Crackling speed lines streaming leftward from the sun
+      ctx.strokeStyle = isSunRay ? '#ffae2b' : beam.color;
       ctx.lineWidth = 2.5;
       for (let i = 0; i < 4; i++) {
-        const lx = ((time * 1200 + i * 210) % 750);
+        const lx = (time * 1200 + i * 210) % Math.max(100, originX);
         ctx.beginPath();
-        ctx.moveTo(750 - lx, beam.y - h * 0.32);
-        ctx.lineTo(750 - lx - 48, beam.y + h * 0.32);
+        ctx.moveTo(originX - lx, beam.y - h * 0.34);
+        ctx.lineTo(originX - lx - 48, beam.y + h * 0.34);
         ctx.stroke();
+      }
+
+      // Blazing rotating starburst origin flare right on the sun disc itself!
+      if (isSunRay) {
+        ctx.save();
+        ctx.translate(originX, beam.y);
+        ctx.rotate(time * 16);
+        ctx.fillStyle = '#fff6b0';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        for (let i = 0; i < 16; i++) {
+          const ang = (i * Math.PI) / 8;
+          const rad = i % 2 === 0 ? h * 0.92 : h * 0.45;
+          const px = Math.cos(ang) * rad;
+          const py = Math.sin(ang) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, h * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
     }
     ctx.restore();
@@ -902,14 +1098,191 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number): void {
+  private drawSolarAbsorptionBeams(
+    ctx: CanvasRenderingContext2D,
+    boss: BossState,
+    pharaoh: PharaohRenderState,
+    time: number
+  ): void {
+    const startX = 240;
+    const startY = 132;
+    const endX = boss.x + pharaoh.personalSunOffsetX;
+    const endY = boss.y + pharaoh.personalSunOffsetY;
+    const intensity = pharaoh.absorptionBeamIntensity;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // 3 sweeping sinusoidal golden energy ribbons streaming from bg sun -> boss personal sun
+    for (let i = 0; i < 3; i++) {
+      const midX = (startX + endX) * 0.5;
+      const arcOffset = Math.sin(time * 9 + i * 2.1) * (36 + i * 16) - 22;
+      const midY = (startY + endY) * 0.5 + arcOffset;
+
+      // Outer amber glow beam
+      ctx.strokeStyle = `rgba(255, 184, 54, ${0.42 * intensity})`;
+      ctx.lineWidth = (22 - i * 4) * (0.65 + 0.35 * intensity);
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(midX, midY, endX, endY);
+      ctx.stroke();
+
+      // Hot cream-gold core ribbon
+      ctx.strokeStyle = `rgba(255, 249, 204, ${0.82 * intensity})`;
+      ctx.lineWidth = (8 - i * 1.5) * intensity;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(midX, midY, endX, endY);
+      ctx.stroke();
+    }
+
+    // Animated golden energy rings racing along the siphon path
+    for (let r = 0; r < 5; r++) {
+      const prog = (time * 2.2 + r * 0.2) % 1;
+      const inv = 1 - prog;
+      const midX = (startX + endX) * 0.5;
+      const midY = (startY + endY) * 0.5 - 18;
+      const px = inv * inv * startX + 2 * inv * prog * midX + prog * prog * endX;
+      const py = inv * inv * startY + 2 * inv * prog * midY + prog * prog * endY;
+      const radius = (7 + Math.sin(prog * Math.PI) * 10) * intensity;
+      ctx.fillStyle = `rgba(255, 244, 178, ${0.9 * intensity})`;
+      ctx.strokeStyle = `rgba(27, 17, 10, ${0.75 * intensity})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(2, radius), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  private drawPharaohPersonalSun(
+    ctx: CanvasRenderingContext2D,
+    boss: BossState,
+    pharaoh: PharaohRenderState,
+    time: number
+  ): void {
+    const p = boss.config.palette;
+    const sunX = pharaoh.personalSunWorldX;
+    const sunY = pharaoh.personalSunWorldY;
+    const pulse = pharaoh.sunFiringBeam ? 1.0 : pharaoh.personalSunPulse;
+    const baseRadius = 56 * pharaoh.personalSunScale;
+    const pulseScale = 1 + pulse * (0.09 + 0.05 * Math.sin(time * 18));
+    const r = baseRadius * pulseScale;
+
+    ctx.save();
+    ctx.translate(sunX, sunY);
+
+    // 1. Soft radiant golden outer aura (intensifies when charging or phase-shifting)
+    const auraRadius = r * (1.52 + pulse * 0.35);
+    const auraGrad = ctx.createRadialGradient(0, 0, r * 0.45, 0, 0, auraRadius);
+    auraGrad.addColorStop(0, `rgba(255, 240, 140, ${0.42 + pulse * 0.3})`);
+    auraGrad.addColorStop(0.55, `rgba(255, 176, 46, ${0.24 + pulse * 0.2})`);
+    auraGrad.addColorStop(1, 'rgba(255, 130, 30, 0)');
+    ctx.fillStyle = auraGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Counter-rotating outer cartoon sun-ray halo
+    ctx.save();
+    ctx.rotate(-pharaoh.personalSunRotation * 0.65);
+    const rayCount = 12;
+    ctx.fillStyle = pulse > 0.45 ? '#fff3a1' : '#ffd24d';
+    ctx.strokeStyle = p.ink;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < rayCount * 2; i++) {
+      const ang = (i * Math.PI) / rayCount;
+      const rad = i % 2 === 0 ? r * 1.24 : r * 0.98;
+      const rx = Math.cos(ang) * rad;
+      const ry = Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Slowly rotating inner dotted halo ring
+    ctx.save();
+    ctx.rotate(pharaoh.personalSunRotation * 0.9);
+    ctx.strokeStyle = `rgba(255, 248, 200, ${0.5 + pulse * 0.4})`;
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // 4. Concentric golden 1930s sun disc rings with bold black ink outline
+    ctx.fillStyle = pulse > 0.55 ? '#ffcb3d' : '#f5a928';
+    ctx.strokeStyle = p.ink;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = pulse > 0.55 ? '#ffe86b' : '#ffd652';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.74, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = pulse > 0.55 ? '#ffffff' : '#fff6cc';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.46, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 5. Expanding golden power-up shockwave ring during intro growth burst
+    if (pharaoh.shockwaveProgress > 0.01 && pharaoh.shockwaveProgress < 1) {
+      const sp = pharaoh.shockwaveProgress;
+      const waveR = r * (0.9 + sp * 3.1);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - sp);
+      ctx.strokeStyle = '#fff5b8';
+      ctx.lineWidth = 10 * (1 - sp * 0.65);
+      ctx.beginPath();
+      ctx.arc(0, 0, waveR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = p.ink;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private drawBoss(
+    ctx: CanvasRenderingContext2D,
+    boss: BossState,
+    time: number,
+    pharaoh: PharaohRenderState | null
+  ): void {
     const cfg = boss.config;
     const p = cfg.palette;
+
+    // For Pharaoh/Ra: render his moving enlarged personal sun disc strictly BEHIND his upper half!
+    if (cfg.slug === 'pharaoh_pillar' && pharaoh) {
+      this.drawPharaohPersonalSun(ctx, boss, pharaoh, time);
+    }
 
     ctx.save();
     const shakeX = boss.defeated ? (Math.random() - 0.5) * 14 : boss.hitFlashTimer > 0 ? (Math.random() - 0.5) * 4 : 0;
     const shakeY = boss.defeated ? (Math.random() - 0.5) * 14 : 0;
     ctx.translate(boss.x + shakeX, boss.y + shakeY);
+
+    const bossScale = cfg.slug === 'pharaoh_pillar' && pharaoh ? pharaoh.bossScale : 1;
+    if (bossScale !== 1) {
+      ctx.scale(bossScale, bossScale);
+    }
 
     // Subtle enrage aura
     if (boss.enraged && !boss.defeated) {
@@ -930,7 +1303,7 @@ export class CartoonRenderer {
 
     switch (cfg.slug) {
       case 'pharaoh_pillar':
-        this.drawPharaohPillarBoss(ctx, boss, time, flash);
+        this.drawPharaohPillarBoss(ctx, boss, time, flash, pharaoh);
         break;
       case 'zepp_baron':
         this.drawZeppBaronBoss(ctx, boss, time, flash);
@@ -952,8 +1325,8 @@ export class CartoonRenderer {
         break;
     }
 
-    // Pulsing weak-point indicator ring so player clearly spots the crit zone!
-    if (!boss.defeated) {
+    // Pulsing weak-point indicator ring so player clearly spots the crit zone (auto-scales with bossScale!)
+    if (!boss.defeated && (!pharaoh || pharaoh.phaseState !== 'PHASE2_ABSORB')) {
       const wp = cfg.weakPointOffset;
       const wpPulse = 0.5 + 0.5 * Math.sin(time * 9);
       ctx.save();
@@ -971,172 +1344,391 @@ export class CartoonRenderer {
   }
 
   /**
-   * BOSS #1: PHARAOH PILLAR — Hero centerpiece 1930s Cuphead-style Egyptian Sarcophagus Boss!
+   * BOSS #1: PHARAOH / RA — Flying 1930s Cuphead-style Genie Upper-Half Sun God (No Legs!)
    */
-  private drawPharaohPillarBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
+  private drawPharaohPillarBoss(
+    ctx: CanvasRenderingContext2D,
+    boss: BossState,
+    time: number,
+    flash: boolean,
+    pharaoh: PharaohRenderState | null
+  ): void {
     const p = boss.config.palette;
-    const gold = flash ? '#ffffff' : p.bossPrimary;
-    const lapis = flash ? '#fff6d6' : p.bossSecondary;
-    const trim = flash ? '#ffffff' : p.bossTrim;
-    const stone = flash ? '#ffffff' : '#d69c52';
-    const wpColor = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
+    const tailPhase = pharaoh ? pharaoh.genieTailPhase : time;
 
-    // 1. Floating articulated stone hands with mini Ankhs (left & lower)
-    const handBob = Math.sin(time * 4.5) * 14;
-    const handCast = boss.telegraphTimer > 0 ? -18 : 0;
-    ctx.save();
-    ctx.translate(-112 + handCast, 68 + handBob);
-    ctx.rotate(Math.sin(time * 3) * 0.16);
-    ctx.fillStyle = gold;
-    ctx.beginPath();
-    ctx.roundRect(-22, -20, 44, 40, 12);
-    ctx.fill();
-    ctx.stroke();
-    // Glowing golden ankh held in palm
-    ctx.strokeStyle = wpColor;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(0, -34, 10, 0, Math.PI * 2);
-    ctx.moveTo(0, -24);
-    ctx.lineTo(0, -4);
-    ctx.moveTo(-11, -16);
-    ctx.lineTo(11, -16);
-    ctx.stroke();
-    ctx.restore();
+    // 1. ANIMATED GENIE MIST / SMOKE TAIL BELOW SCALLOPED SKIRT HEM (NO LEGS!)
+    this.drawPharaohGenieTail(ctx, tailPhase, p.ink, flash);
 
-    // 2. Iconic wide striped Nemes Headdress (flared royal wings!)
-    ctx.fillStyle = gold;
-    ctx.beginPath();
-    ctx.moveTo(-66, -124);
-    ctx.quadraticCurveTo(-118, -68, -98, 42);
-    ctx.lineTo(-68, 72);
-    ctx.lineTo(90, 72);
-    ctx.lineTo(104, -40);
-    ctx.quadraticCurveTo(96, -128, 12, -142);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    // 2. CRISP 1930s CUPHEAD UPPER-HALF PHARAOH SPRITE
+    if (this.pharaohBodySprite) {
+      const drawW = 212;
+      const drawH = 262;
+      const dx = -136;
+      const dy = -122;
 
-    // Lapis blue stripes across headdress
-    ctx.fillStyle = lapis;
-    for (let i = 0; i < 6; i++) {
-      const sy = -96 + i * 26;
-      ctx.beginPath();
-      ctx.roundRect(-94 + i * 3, sy, 182 - i * 4, 11, 4);
-      ctx.fill();
-      ctx.stroke();
+      if (flash && this.pharaohBodyFlashCanvas) {
+        ctx.drawImage(this.pharaohBodyFlashCanvas, dx, dy, drawW, drawH);
+      } else {
+        ctx.drawImage(this.pharaohBodySprite, dx, dy, drawW, drawH);
+      }
+
+      // Subtle glowing charge flare on forehead/eyes when telegraphing non-sun attacks (volleys)
+      if (boss.telegraphTimer > 0 && boss.telegraphType !== 'beam' && !flash) {
+        const wp = boss.config.weakPointOffset;
+        const glowPulse = 0.55 + 0.45 * Math.sin(time * 28);
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 224, 92, ${0.38 * glowPulse})`;
+        ctx.beginPath();
+        ctx.arc(wp.x, wp.y, 18 + glowPulse * 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
     }
 
-    // 3. Lower Sarcophagus Pillar Body
-    ctx.fillStyle = stone;
+    // Lightweight procedural fallback while sprite PNGs finish loading on frame 0
+    const gold = flash ? '#ffffff' : p.bossPrimary;
+    const obsidian = flash ? '#eef2ff' : '#1b263d';
+    ctx.fillStyle = obsidian;
     ctx.beginPath();
-    ctx.roundRect(-64, 34, 146, 134, 16);
+    ctx.ellipse(-24, 16, 48, 66, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    // Decorative golden collar & carved stripes
     ctx.fillStyle = gold;
     ctx.beginPath();
-    ctx.ellipse(6, 46, 74, 24, 0, 0, Math.PI);
+    ctx.arc(-32, -48, 34, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  }
 
-    ctx.fillStyle = lapis;
-    ctx.beginPath();
-    ctx.ellipse(6, 44, 56, 14, 0, 0, Math.PI);
-    ctx.fill();
-    ctx.stroke();
+  /**
+   * Layered sine-wave Bezier genie mist/smoke tail curling below Pharaoh's waist/skirt (no legs!)
+   */
+  private drawPharaohGenieTail(
+    ctx: CanvasRenderingContext2D,
+    tailPhase: number,
+    ink: string,
+    flash: boolean
+  ): void {
+    const cx = -24; // Centered directly under the sprite's waist belt & golden scalloped skirt
+    const topY = 104;
+    const sway1 = Math.sin(tailPhase * 2.3) * 18;
+    const sway2 = Math.sin(tailPhase * 2.3 - 1.25) * 28;
+    const sway3 = Math.sin(tailPhase * 2.3 - 2.4) * 34;
 
-    // 4. Sculpted Golden Pharaoh Face Mask
-    ctx.fillStyle = gold;
+    ctx.save();
+    ctx.translate(cx, topY);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Outer dark navy/indigo curling mist body with bold black ink outline
+    ctx.fillStyle = flash ? '#ffffff' : '#161f38';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4.5;
     ctx.beginPath();
-    ctx.moveTo(-58, -94);
-    ctx.quadraticCurveTo(-72, -16, -46, 44);
-    ctx.lineTo(44, 44);
-    ctx.quadraticCurveTo(68, -16, 54, -94);
+    ctx.moveTo(-48, 0);
+    ctx.bezierCurveTo(
+      -52 + sway1 * 0.5,
+      36,
+      -28 + sway2,
+      62,
+      14 + sway3,
+      98
+    );
+    ctx.bezierCurveTo(
+      38 + sway3 * 0.9,
+      86,
+      24 + sway2 * 0.85,
+      62,
+      40 + sway1 * 0.55,
+      32
+    );
+    ctx.bezierCurveTo(50, 18, 50, 8, 44, 0);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Ceremonial striped Pharaoh Beard
-    ctx.fillStyle = lapis;
+    // Inner mid-indigo mist layer for 1930s volumetric depth
+    ctx.fillStyle = flash ? '#ffffff' : '#263761';
     ctx.beginPath();
-    ctx.roundRect(-16, 42, 26, 48, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = trim;
-    ctx.fillRect(-14, 54, 22, 6);
-    ctx.fillRect(-14, 68, 22, 6);
-
-    // 5. Royal Cobra Crown Crest & WEAK POINT (Glowing Third-Eye Scarab Gem!)
-    const wp = boss.config.weakPointOffset;
-    ctx.fillStyle = trim;
-    ctx.beginPath();
-    ctx.moveTo(wp.x - 16, wp.y - 30);
-    ctx.lineTo(wp.x, wp.y - 68);
-    ctx.lineTo(wp.x + 18, wp.y - 30);
+    ctx.moveTo(-30, 8);
+    ctx.bezierCurveTo(
+      -30 + sway1 * 0.6,
+      34,
+      -10 + sway2 * 0.9,
+      56,
+      12 + sway3 * 0.88,
+      86
+    );
+    ctx.bezierCurveTo(
+      20 + sway2 * 0.7,
+      58,
+      22 + sway1 * 0.5,
+      32,
+      26,
+      8
+    );
     ctx.closePath();
     ctx.fill();
+
+    // Animated golden rim swirl ribbons wrapping around the curling mist tail
+    ctx.strokeStyle = flash ? '#ffffff' : '#f5b83d';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-34, 24);
+    ctx.bezierCurveTo(
+      -12 + sway1,
+      36,
+      26 + sway1 * 0.6,
+      38,
+      30 + sway1 * 0.4,
+      50
+    );
     ctx.stroke();
 
-    // Weak point glowing turquoise jewel
-    ctx.fillStyle = wpColor;
+    ctx.strokeStyle = flash ? '#ffffff' : '#ffe58f';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(wp.x, wp.y, 18, 22, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(-16 + sway1 * 0.5, 50);
+    ctx.bezierCurveTo(
+      -4 + sway2,
+      62,
+      24 + sway2 * 0.7,
+      66,
+      18 + sway3 * 0.7,
+      80
+    );
     ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(wp.x - 5, wp.y - 6, 5, 0, Math.PI * 2);
-    ctx.fill();
 
-    // 6. Expressive 1930s Cuphead Pie-Cut Eyes (glaring left toward player!)
-    const eyeSquint = boss.telegraphTimer > 0 ? 1.25 : 1.0;
-    const eyes = [
-      { ex: -30, ey: -10 },
-      { ex: 18, ey: -10 },
-    ];
-    for (const { ex, ey } of eyes) {
-      // Bold kohl eye-liner wings
-      ctx.fillStyle = '#fff9e6';
+    // Floating cartoon golden sand-ember wisps rising along the genie tail
+    for (let i = 0; i < 4; i++) {
+      const cycle = (tailPhase * 0.9 + i * 0.25) % 1;
+      const ex =
+        -20 +
+        i * 13 +
+        Math.sin(tailPhase * 3.2 + i * 1.7) * 14 +
+        sway2 * cycle * 0.35;
+      const ey = 84 - cycle * 62;
+      const er = (1 - cycle) * 4.2 + 1.5;
+      ctx.fillStyle = i % 2 === 0 ? '#ffe58f' : '#ffad33';
       ctx.beginPath();
-      ctx.ellipse(ex, ey, 18, 13 * eyeSquint, 0, 0, Math.PI * 2);
+      ctx.arc(ex, ey, er, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders Pharaoh's 3 floating detached Rocket Hands:
+   * - idleOnly = true: renders IDLE_FLOAT hands behind/beside boss
+   * - idleOnly = false: renders AIMING telegraph lines + charging arms & ROCKET_FLYING flaming arms in foreground
+   */
+  private drawPharaohRocketHands(
+    ctx: CanvasRenderingContext2D,
+    pharaoh: PharaohRenderState,
+    ink: string,
+    time: number,
+    idleOnly: boolean
+  ): void {
+    for (let i = 0; i < pharaoh.rocketHands.length; i++) {
+      const hand = pharaoh.rocketHands[i];
+      if (hand.state === 'RESPAWNING') continue;
+      if (idleOnly && hand.state !== 'IDLE_FLOAT') continue;
+      if (!idleOnly && hand.state === 'IDLE_FLOAT') continue;
+
+      // Dashed horizontal telegraph line during AIMING
+      if (hand.state === 'AIMING') {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 32);
+        ctx.save();
+        ctx.strokeStyle = hand.aimLocked
+          ? `rgba(255, 115, 38, ${0.55 + pulse * 0.35})`
+          : `rgba(255, 220, 92, ${0.32 + pulse * 0.25})`;
+        ctx.lineWidth = hand.aimLocked ? 3.5 : 2.5;
+        ctx.setLineDash([14, 10]);
+        ctx.beginPath();
+        ctx.moveTo(0, hand.y);
+        ctx.lineTo(hand.x - 28 * hand.scale, hand.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Small cartoon warning emblem near launch point
+        const warnX = Math.max(40, hand.x - 54 * hand.scale);
+        ctx.fillStyle = hand.aimLocked ? '#ff6a2b' : '#ffe052';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(warnX, hand.y, 11 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = ink;
+        ctx.font = 'bold 16px Bangers, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', warnX, hand.y + 1);
+        ctx.restore();
+      }
+
+      this.drawSingleRocketHand(ctx, hand, ink, time);
+    }
+  }
+
+  private drawSingleRocketHand(
+    ctx: CanvasRenderingContext2D,
+    hand: RocketHandEntity,
+    ink: string,
+    time: number
+  ): void {
+    const isHit = hand.hitFlashTimer > 0;
+    const isAiming = hand.state === 'AIMING';
+    const isFlying = hand.state === 'ROCKET_FLYING';
+    const popScale = hand.state === 'IDLE_FLOAT' ? 0.35 + 0.65 * hand.materializeProgress : 1;
+    const sc = hand.scale * popScale;
+
+    ctx.save();
+    const jitterX = isAiming ? (Math.random() - 0.5) * 4 : 0;
+    const jitterY = isAiming ? (Math.random() - 0.5) * 4 : 0;
+    ctx.translate(hand.x + jitterX, hand.y + jitterY);
+    ctx.rotate(hand.rotation);
+    ctx.scale(sc, sc);
+
+    // When idling behind the boss, draw the exact sliced 1930s Cuphead arm sprite!
+    const armSprite = this.pharaohArmSprites[hand.slotIndex];
+    if (hand.state === 'IDLE_FLOAT' && armSprite) {
+      const spriteScale = 0.31;
+      const sw = armSprite.naturalWidth * spriteScale;
+      const sh = armSprite.naturalHeight * spriteScale;
+      ctx.drawImage(armSprite, -sw * 0.5, -sh * 0.5, sw, sh);
+      ctx.restore();
+      return;
+    }
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.5;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 1. LAYERED CARTOON FLAME JETS shooting out of the detached golden cuff when ROCKET_FLYING!
+    if (isFlying) {
+      const flicker = Math.sin(hand.flamePhase) * 9;
+      const flicker2 = Math.cos(hand.flamePhase * 1.35) * 6;
+
+      // Outer orange-red cartoon flame with thick black outline
+      ctx.fillStyle = '#ff5a1f';
+      ctx.beginPath();
+      ctx.moveTo(28, -12);
+      ctx.quadraticCurveTo(58 + flicker * 0.5, -18, 86 + flicker, 0);
+      ctx.quadraticCurveTo(58 + flicker * 0.5, 18, 28, 12);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Angry cartoon pupil looking left
-      ctx.fillStyle = p.ink;
+      // Middle bright golden flame
+      ctx.fillStyle = '#ffd23f';
       ctx.beginPath();
-      ctx.arc(ex - 6, ey, 7.5, 0.35, Math.PI * 1.85);
-      ctx.lineTo(ex - 6, ey);
+      ctx.moveTo(29, -8);
+      ctx.quadraticCurveTo(50, -11, 68 + flicker2, 0);
+      ctx.quadraticCurveTo(50, 11, 29, 8);
+      ctx.closePath();
+      ctx.fill();
+
+      // Hot white inner core
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(30, -4.5);
+      ctx.quadraticCurveTo(42, -5.5, 50 + flicker2 * 0.5, 0);
+      ctx.quadraticCurveTo(42, 5.5, 30, 4.5);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Thick furrowed golden eyebrows
-    ctx.strokeStyle = p.ink;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(-50, -28);
-    ctx.lineTo(-10, -20);
-    ctx.moveTo(38, -28);
-    ctx.lineTo(0, -20);
-    ctx.stroke();
-    ctx.lineWidth = 4;
+    // 2. ORANGE-GOLD TELEGRAPH CHARGE GLOW AT DETACHED CUFF WHEN AIMING
+    if (isAiming) {
+      const glowPulse = 0.65 + 0.35 * Math.sin(time * 28);
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 165, 38, ${0.48 * glowPulse})`;
+      ctx.beginPath();
+      ctx.arc(30, 0, 22 + glowPulse * 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
-    // 7. Animated Mouth (opens wide when firing volleys or beams!)
-    const open = 6 + boss.mouthOpenAmount * 22;
-    ctx.fillStyle = '#330d0d';
+    // 3. 1930s RUBBER-HOSE DARK OBSIDIAN ARM BODY (pointing left)
+    const armFill = isHit ? '#ffffff' : '#1b263d';
+    const goldFill = isHit ? '#ffffff' : isAiming ? '#ffbe3d' : '#f2b738';
+    const goldLight = isHit ? '#ffffff' : '#ffe58f';
+
+    ctx.fillStyle = armFill;
     ctx.beginPath();
-    ctx.roundRect(-36, 12, 62, open, 8);
+    ctx.roundRect(-24, -10, 52, 20, 10);
     ctx.fill();
     ctx.stroke();
 
-    // Cartoon teeth row
-    ctx.fillStyle = '#fff9e6';
-    for (let t = 0; t < 5; t++) {
-      ctx.fillRect(-31 + t * 11, 13, 8, Math.min(8, open * 0.45));
+    // Subtle cartoon muscle/arm highlight
+    if (!isHit) {
+      ctx.fillStyle = '#2d4066';
+      ctx.beginPath();
+      ctx.roundRect(-16, -6, 34, 5, 3);
+      ctx.fill();
     }
+
+    // 4. DETACHED GOLDEN THRUSTER / SHOULDER CUFF (right end)
+    ctx.fillStyle = goldFill;
+    ctx.beginPath();
+    ctx.ellipse(26, 0, 11, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isAiming || isFlying ? '#fff4b8' : goldLight;
+    ctx.beginPath();
+    ctx.ellipse(29, 0, 5.5, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 5. GOLDEN WRIST BRACER (near left fist)
+    ctx.fillStyle = goldFill;
+    ctx.beginPath();
+    ctx.roundRect(-22, -12, 11, 24, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // 6. EXPRESSIVE 1930s CARTOON FIST / POINTING ROCKET HAND (left end)
+    ctx.fillStyle = armFill;
+    if (isFlying || isAiming) {
+      // Aerodynamic clenched rocket punch fist pointing straight left!
+      ctx.beginPath();
+      ctx.roundRect(-42, -11, 22, 22, 9);
+      ctx.fill();
+      ctx.stroke();
+      // Knuckle ridges & tucked thumb
+      ctx.beginPath();
+      ctx.moveTo(-36, -5);
+      ctx.lineTo(-27, -5);
+      ctx.moveTo(-36, 1);
+      ctx.lineTo(-27, 1);
+      ctx.moveTo(-36, 6);
+      ctx.lineTo(-27, 6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(-30, -10, 7, 4.5, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Expressive mystical floating gesturing hand when idling
+      ctx.beginPath();
+      ctx.arc(-28, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Extended cartoon fingers
+      ctx.beginPath();
+      ctx.roundRect(-45, -7, 18, 6, 3);
+      ctx.roundRect(-43, 1, 16, 6, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   private drawZeppBaronBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {

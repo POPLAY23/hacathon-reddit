@@ -1,4 +1,9 @@
 import { retroAudio } from './audio';
+import {
+  PHARAOH_ENDLESS_PHASE2_DAMAGE,
+  PharaohBehavior,
+  PharaohBehaviorCallbacks,
+} from './behaviors/pharaohBehavior';
 import { getBossConfig } from './bosses';
 import { getDailySchedule } from './dailyScheduler';
 import { CartoonRenderer } from './renderer';
@@ -76,6 +81,8 @@ export class GameEngine {
 
   private player: PlayerState;
   private boss: BossState;
+  private pharaohBehavior = new PharaohBehavior();
+  private pharaohCallbacks: PharaohBehaviorCallbacks;
 
   // Pre-allocated object pools (zero GC spikes during active gameplay)
   private projectiles: Projectile[] = [];
@@ -106,12 +113,121 @@ export class GameEngine {
     this.callbacks = callbacks;
 
     this.initPools();
+    this.pharaohCallbacks = this.createPharaohCallbacks();
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(initialBossId, 'boss_hunt');
+    if (this.isPharaohBoss()) {
+      this.pharaohBehavior.resetForPreview(this.boss);
+    }
 
     // Start gentle idle preview loop for the title screen
     this.lastFrameTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private isPharaohBoss(): boolean {
+    return this.boss.config.slug === 'pharaoh_pillar';
+  }
+
+  private getBossScale(): number {
+    return this.isPharaohBoss() ? this.pharaohBehavior.getBossScale() : 1;
+  }
+
+  private isBossPhaseTransitionActive(): boolean {
+    return this.isPharaohBoss() && this.pharaohBehavior.isAbsorbing();
+  }
+
+  private checkPharaohPhase2Trigger(): boolean {
+    if (!this.isPharaohBoss() || !this.pharaohBehavior.isPhase1()) return false;
+    const b = this.boss;
+
+    if (b.immortal) {
+      // Endless Fury: trigger Solar Absorption Phase 2 at 10,000 damage!
+      if (b.totalDamageTaken >= PHARAOH_ENDLESS_PHASE2_DAMAGE) {
+        this.clearHostileHazards();
+        this.pharaohBehavior.triggerPhase2Absorb(b, this.pharaohCallbacks);
+        this.bannerText = '10K! SOLAR PHASE 2!';
+        this.bannerTimer = 2.1;
+        this.emitHudSnapshot();
+        return true;
+      }
+      return false;
+    }
+
+    // Boss Hunt: after defeating Phase 1 (10,000 HP -> 0), transition to Phase 2 (refills to half HP = 5,000)!
+    if (b.hp <= 0) {
+      b.hp = 0;
+      this.clearHostileHazards();
+      this.pharaohBehavior.triggerPhase2Absorb(b, this.pharaohCallbacks);
+      this.bannerText = 'PHASE 2: SOLAR AWAKENING!';
+      this.bannerTimer = 2.15;
+      this.emitHudSnapshot();
+      return true;
+    }
+
+    return false;
+  }
+
+  private createPharaohCallbacks(): PharaohBehaviorCallbacks {
+    return {
+      spawnParticle: (opts) => this.spawnParticle(opts),
+      spawnExplosion: (x, y, color, count) => this.spawnExplosion(x, y, color, count),
+      spawnHitSparks: (x, y, color, count) => this.spawnHitSparks(x, y, color, count),
+      spawnFloatingText: (x, y, text, color, scale) =>
+        this.spawnFloatingText(x, y, text, color, scale),
+      addShake: (amount) => this.addShake(amount),
+      setFlashAlpha: (alpha) => {
+        this.flashAlpha = Math.max(this.flashAlpha, alpha);
+      },
+      onSolarAbsorbStart: (duration) => {
+        retroAudio.playSolarAbsorb(duration);
+      },
+      onPowerUpGrowth: () => {
+        retroAudio.playPowerUpChord();
+      },
+      onPhase2Complete: () => {
+        this.bannerText = 'PHASE 2 — FIGHT!';
+        this.bannerTimer = 1.1;
+        this.emitHudSnapshot();
+      },
+      onRocketLaunch: () => {
+        retroAudio.playRocketWhoosh();
+      },
+      onRocketDamaged: () => {
+        retroAudio.playHit(false);
+      },
+      onRocketHitPlayer: () => {
+        this.damagePlayer();
+      },
+      onRocketDestroyed: (bonusDamage, superCharge) => {
+        retroAudio.playRocketExplode();
+        this.addSuperCharge(superCharge);
+        if (!this.boss.defeated && !this.isBossPhaseTransitionActive()) {
+          this.boss.totalDamageTaken += bonusDamage;
+          this.comboCount += 1;
+          if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
+          this.comboTimer = 2.6;
+          if (!this.boss.immortal) {
+            this.boss.hp = Math.max(0, this.boss.hp - bonusDamage);
+          }
+          if (this.checkPharaohPhase2Trigger()) {
+            return;
+          }
+          if (!this.boss.immortal && this.boss.hp <= 0) {
+            this.boss.defeated = true;
+            this.boss.defeatTimer = 1.45;
+            this.clearHostileHazards();
+            this.bannerText = 'A KNOCKOUT!';
+            this.bannerTimer = 1.45;
+            this.flashAlpha = 0.55;
+            this.addShake(16);
+            retroAudio.playBossDefeat();
+            this.spawnExplosion(this.boss.x, this.boss.y, '#ffe55c', 32);
+          }
+          this.emitHudSnapshot();
+        }
+      },
+    };
   }
 
   private initPools(): void {
@@ -164,6 +280,8 @@ export class GameEngine {
     this.beams = Array.from({ length: 4 }, () => ({
       active: false,
       y: 250,
+      originX: 770,
+      fromSun: false,
       height: 54,
       warningTimer: 0,
       activeTimer: 0,
@@ -256,6 +374,9 @@ export class GameEngine {
   public previewBoss(bossId: BossId): void {
     this.phase = 'ready';
     this.boss = this.createInitialBoss(bossId, this.mode);
+    if (this.isPharaohBoss()) {
+      this.pharaohBehavior.resetForPreview(this.boss);
+    }
     this.player = this.createInitialPlayer();
     this.clearEntities();
     this.lastFrameTime = performance.now();
@@ -286,6 +407,12 @@ export class GameEngine {
     this.clearEntities();
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(bossId, mode);
+
+    if (this.isPharaohBoss()) {
+      this.pharaohBehavior.resetForStageStart(this.boss);
+      this.bannerText = 'READY? WALLOP!';
+      this.bannerTimer = 1.25;
+    }
 
     this.emitHudSnapshot();
 
@@ -345,7 +472,11 @@ export class GameEngine {
       this.time += clampedDt;
       this.scrollDistance += this.boss.config.baseScrollSpeed * 0.45 * clampedDt;
       this.boss.animTime += clampedDt;
-      this.boss.y = this.boss.baseY + Math.sin(this.boss.animTime * 1.4) * 26;
+      if (this.isPharaohBoss()) {
+        this.pharaohBehavior.updatePreview(clampedDt, this.boss);
+      } else {
+        this.boss.y = this.boss.baseY + Math.sin(this.boss.animTime * 1.4) * 26;
+      }
       this.player.propellerAngle += clampedDt * 38;
       this.player.y = VIRTUAL_HEIGHT * 0.48 + Math.sin(this.time * 2.2) * 14;
     } else if (this.phase === 'playing') {
@@ -402,6 +533,38 @@ export class GameEngine {
       return;
     }
 
+    // Handle mid-fight Pharaoh Phase 2 Solar Absorption & Growth transition (player flies freely & invulnerable)
+    if (this.isBossPhaseTransitionActive()) {
+      this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
+      this.boss.animTime += dt;
+      this.updatePlayer(dt, true);
+
+      if (this.input.superPressed) {
+        this.input.superPressed = false;
+        this.pharaohBehavior.skipPhase2Absorb(this.boss, this.pharaohCallbacks);
+      } else {
+        this.pharaohBehavior.update(
+          dt,
+          this.boss,
+          this.player,
+          this.mode,
+          this.escalationLevel,
+          1,
+          this.pharaohCallbacks
+        );
+      }
+
+      this.updateParticles(dt);
+      this.updateFloatingTexts(dt);
+
+      this.hudEmitTimer += dt;
+      if (this.hudEmitTimer >= 0.055) {
+        this.hudEmitTimer = 0;
+        this.emitHudSnapshot();
+      }
+      return;
+    }
+
     this.elapsedSeconds += dt;
 
     // Endless Fury escalation every 15 seconds!
@@ -413,13 +576,13 @@ export class GameEngine {
         this.bannerTimer = 1.4;
         this.addShake(8);
         retroAudio.playSuperReady();
-        if (this.escalationLevel >= 3) {
+        if (this.escalationLevel >= 3 && !this.isPharaohBoss()) {
           this.boss.enraged = true;
         }
         this.emitHudSnapshot();
       }
-    } else {
-      // Boss Hunt enrage threshold at 40% HP
+    } else if (!this.isPharaohBoss()) {
+      // Boss Hunt enrage threshold at 40% HP (Pharaoh uses his dedicated Phase 2 Solar Absorption instead!)
       if (!this.boss.enraged && this.boss.hp <= this.boss.maxHp * 0.4) {
         this.boss.enraged = true;
         this.bannerText = 'BOSS ENRAGED!';
@@ -473,7 +636,7 @@ export class GameEngine {
     return this.boss.enraged ? 1.22 : 1.0;
   }
 
-  private updatePlayer(dt: number): void {
+  private updatePlayer(dt: number, introMode = false): void {
     const p = this.player;
     p.animPhase += dt * 10;
     p.propellerAngle += dt * 42;
@@ -536,6 +699,10 @@ export class GameEngine {
         color: 'rgba(255, 248, 232, 0.7)',
         shape: 'smoke',
       });
+    }
+
+    if (introMode) {
+      return;
     }
 
     // Trigger Super via keyboard Shift/E
@@ -646,16 +813,29 @@ export class GameEngine {
       }
     }
 
-    // Check Boss hit (check weak point bonus too!)
+    // Shred flying Pharaoh Rocket Hands caught in the Super Beam
+    if (this.isPharaohBoss()) {
+      this.pharaohBehavior.applySuperBeamToRocketHands(
+        p.x,
+        p.y,
+        beamHalfH,
+        55,
+        this.pharaohCallbacks
+      );
+    }
+
+    // Check Boss hit (check weak point bonus too — dynamically scaled with bossScale!)
     const b = this.boss;
-    const bodyHalfH = b.config.bodyHitbox.height * 0.52;
+    const bossScale = this.getBossScale();
+    const bodyHalfH = b.config.bodyHitbox.height * 0.52 * bossScale;
     if (Math.abs(p.y - b.y) < bodyHalfH + beamHalfH) {
-      const wpY = b.y + b.config.weakPointOffset.y;
-      const hitWeakPoint = Math.abs(p.y - wpY) < b.config.weakPointOffset.radius + beamHalfH * 0.65;
+      const wpY = b.y + b.config.weakPointOffset.y * bossScale;
+      const wpR = b.config.weakPointOffset.radius * bossScale;
+      const hitWeakPoint = Math.abs(p.y - wpY) < wpR + beamHalfH * 0.65;
       const dmg = Math.round(SUPER_TICK_DAMAGE * (hitWeakPoint ? 1.35 : 1.0));
-      this.damageBoss(dmg, hitWeakPoint, b.x - 65, p.y, false);
+      this.damageBoss(dmg, hitWeakPoint, b.x - 65 * bossScale, p.y, false);
       this.addShake(4);
-      this.spawnExplosion(b.x - 68, p.y, hitWeakPoint ? '#4ef7ff' : '#ffe55c', 6);
+      this.spawnExplosion(b.x - 68 * bossScale, p.y, hitWeakPoint ? '#4ef7ff' : '#ffe55c', 6);
     }
   }
 
@@ -669,10 +849,22 @@ export class GameEngine {
     b.weakPointFlashTimer = Math.max(0, b.weakPointFlashTimer - dt);
     b.mouthOpenAmount = Math.max(0, b.mouthOpenAmount - dt * 2.4);
 
-    // Smooth cartoon floating bob along right side
-    const bobAmp = b.enraged ? 54 : 38;
-    const bobSpeed = b.enraged ? 1.75 : 1.25;
-    b.y = b.baseY + Math.sin(b.animTime * bobSpeed) * bobAmp;
+    // Smooth cartoon floating bob along right side (Pharaoh uses dedicated genie hover + Rocket Hands behavior)
+    if (this.isPharaohBoss()) {
+      this.pharaohBehavior.update(
+        dt,
+        b,
+        this.player,
+        this.mode,
+        this.escalationLevel,
+        cadence,
+        this.pharaohCallbacks
+      );
+    } else {
+      const bobAmp = b.enraged ? 54 : 38;
+      const bobSpeed = b.enraged ? 1.75 : 1.25;
+      b.y = b.baseY + Math.sin(b.animTime * bobSpeed) * bobAmp;
+    }
 
     // 1. Segmented vertical pillars spawner
     b.pillarCooldown -= dt * cadence;
@@ -691,7 +883,9 @@ export class GameEngine {
     // 3. Boss telegraphed signature attacks (volleys, waves, mortars, sweeping beams)
     if (b.telegraphTimer > 0) {
       b.telegraphTimer -= dt;
-      b.mouthOpenAmount = Math.min(1, b.mouthOpenAmount + dt * 5);
+      if (!this.isPharaohBoss() || b.telegraphType !== 'beam') {
+        b.mouthOpenAmount = Math.min(1, b.mouthOpenAmount + dt * 5);
+      }
       if (b.telegraphTimer <= 0 && b.telegraphType) {
         this.executeTelegraphedAttack(b.telegraphType, speedMult);
         b.telegraphType = null;
@@ -708,13 +902,24 @@ export class GameEngine {
       const chosen = rangedPool[Math.floor(Math.random() * rangedPool.length)] ?? 'aimed_volley';
 
       if (chosen === 'sweeping_beam') {
-        const beamY = Math.max(85, Math.min(PLAY_FLOOR_Y - 75, this.player.y));
-        this.spawnBeamHazard(beamY);
-        b.telegraphType = 'beam';
-        b.telegraphDuration = 0.85;
-        b.telegraphTimer = 0.85;
-        b.telegraphY = beamY;
-        retroAudio.playTelegraph();
+        if (this.isPharaohBoss()) {
+          // Sun Ray fires directly from the moving personal sun disc itself, NOT the boss!
+          const sunLock = this.pharaohBehavior.lockSunForBeam(0.85 + 0.65);
+          this.spawnBeamHazard(sunLock.y, sunLock.originX, true);
+          b.telegraphType = 'beam';
+          b.telegraphDuration = 0.85;
+          b.telegraphTimer = 0.85;
+          b.telegraphY = sunLock.y;
+          retroAudio.playTelegraph();
+        } else {
+          const beamY = Math.max(85, Math.min(PLAY_FLOOR_Y - 75, this.player.y));
+          this.spawnBeamHazard(beamY, 770, false);
+          b.telegraphType = 'beam';
+          b.telegraphDuration = 0.85;
+          b.telegraphTimer = 0.85;
+          b.telegraphY = beamY;
+          retroAudio.playTelegraph();
+        }
       } else if (chosen === 'mortar_drop') {
         b.telegraphType = 'mortar';
         b.telegraphDuration = 0.45;
@@ -735,13 +940,17 @@ export class GameEngine {
     const cfg = b.config;
     const originX = b.x - 62;
     const originY = b.y + 12;
-    b.mouthOpenAmount = 1;
 
     if (type === 'beam') {
       // Beam hazard already manages its own warning -> active transition
+      if (!this.isPharaohBoss()) {
+        b.mouthOpenAmount = 1;
+      }
       this.addShake(6);
       return;
     }
+
+    b.mouthOpenAmount = 1;
 
     if (type === 'mortar') {
       // Parabolic lobbed cartoon bombs/meteors!
@@ -916,13 +1125,15 @@ export class GameEngine {
     slot.style = cfg.bladeStyle;
   }
 
-  private spawnBeamHazard(y: number): void {
+  private spawnBeamHazard(y: number, originX = 770, fromSun = false): void {
     const slot = this.beams.find((b) => !b.active);
     if (!slot) return;
 
     slot.active = true;
     slot.y = y;
-    slot.height = 54;
+    slot.originX = originX;
+    slot.fromSun = fromSun;
+    slot.height = fromSun ? 58 : 54;
     slot.maxWarning = 0.85;
     slot.warningTimer = 0.85;
     slot.maxActive = 0.65;
@@ -1003,11 +1214,14 @@ export class GameEngine {
   private updateProjectiles(dt: number): void {
     const p = this.player;
     const b = this.boss;
-    const wpX = b.x + b.config.weakPointOffset.x;
-    const wpY = b.y + b.config.weakPointOffset.y;
-    const wpR = b.config.weakPointOffset.radius;
-    const bodyLeft = b.x - b.config.bodyHitbox.width * 0.5;
-    const bodyTop = b.y - b.config.bodyHitbox.height * 0.5;
+    const bossScale = this.getBossScale();
+    const wpX = b.x + b.config.weakPointOffset.x * bossScale;
+    const wpY = b.y + b.config.weakPointOffset.y * bossScale;
+    const wpR = b.config.weakPointOffset.radius * bossScale;
+    const bodyW = b.config.bodyHitbox.width * bossScale;
+    const bodyH = b.config.bodyHitbox.height * bossScale;
+    const bodyLeft = b.x - bodyW * 0.5;
+    const bodyTop = b.y - bodyH * 0.5;
 
     for (const proj of this.projectiles) {
       if (!proj.active) continue;
@@ -1073,6 +1287,21 @@ export class GameEngine {
         }
         if (hitPillar) continue;
 
+        // 1.5. Check collision against shootable Pharaoh Rocket Hands mid-flight
+        if (
+          this.isPharaohBoss() &&
+          this.pharaohBehavior.tryDamageRocketHandAt(
+            proj.x,
+            proj.y,
+            proj.radius,
+            proj.damage,
+            this.pharaohCallbacks
+          )
+        ) {
+          proj.active = false;
+          continue;
+        }
+
         // 2. Check collision against Boss Weak-Point first (1.5x CRIT!)
         const distWp = Math.hypot(proj.x - wpX, proj.y - wpY);
         if (distWp <= wpR + proj.radius) {
@@ -1082,7 +1311,7 @@ export class GameEngine {
           continue;
         }
 
-        // 3. Check collision against Boss Body
+        // 3. Check collision against Boss Body (dynamically scaled!)
         if (
           this.circleIntersectsRect(
             proj.x,
@@ -1090,8 +1319,8 @@ export class GameEngine {
             proj.radius,
             bodyLeft,
             bodyTop,
-            b.config.bodyHitbox.width,
-            b.config.bodyHitbox.height
+            bodyW,
+            bodyH
           )
         ) {
           proj.active = false;
@@ -1110,7 +1339,7 @@ export class GameEngine {
 
   private damageBoss(amount: number, weakPoint: boolean, hitX: number, hitY: number, grantSuper: boolean): void {
     const b = this.boss;
-    if (b.defeated) return;
+    if (b.defeated || this.isBossPhaseTransitionActive()) return;
 
     b.totalDamageTaken += amount;
     b.hitFlashTimer = 0.065;
@@ -1141,24 +1370,30 @@ export class GameEngine {
 
     if (!b.immortal) {
       b.hp = Math.max(0, b.hp - amount);
-      if (b.hp <= 0) {
-        b.defeated = true;
-        b.defeatTimer = 1.45;
-        this.clearHostileHazards();
-        this.bannerText = 'A KNOCKOUT!';
-        this.bannerTimer = 1.45;
-        this.flashAlpha = 0.55;
-        this.addShake(16);
-        retroAudio.playBossDefeat();
-        this.spawnExplosion(b.x, b.y, '#ffe55c', 32);
-        this.emitHudSnapshot();
-      }
+    }
+
+    // Check Pharaoh Phase 2 Solar Absorption trigger (Boss Hunt after defeating Phase 1, or Endless Fury at 10k!)
+    if (this.checkPharaohPhase2Trigger()) {
+      return;
+    }
+
+    if (!b.immortal && b.hp <= 0) {
+      b.defeated = true;
+      b.defeatTimer = 1.45;
+      this.clearHostileHazards();
+      this.bannerText = 'A KNOCKOUT!';
+      this.bannerTimer = 1.45;
+      this.flashAlpha = 0.55;
+      this.addShake(16);
+      retroAudio.playBossDefeat();
+      this.spawnExplosion(b.x, b.y, '#ffe55c', 32);
+      this.emitHudSnapshot();
     }
   }
 
   private damagePlayer(): void {
     const p = this.player;
-    if (p.invulnTimer > 0 || p.superActiveTimer > 0 || this.boss.defeated) return;
+    if (p.invulnTimer > 0 || p.superActiveTimer > 0 || this.boss.defeated || this.isBossPhaseTransitionActive()) return;
 
     p.hp = Math.max(0, p.hp - 1);
     p.invulnTimer = 1.55;
@@ -1196,6 +1431,9 @@ export class GameEngine {
     }
     for (const bl of this.blades) bl.active = false;
     for (const bm of this.beams) bm.active = false;
+    if (this.isPharaohBoss()) {
+      this.pharaohBehavior.clearHostileHands();
+    }
   }
 
   private finishRun(won: boolean): void {
@@ -1469,6 +1707,7 @@ export class GameEngine {
       beams: this.beams,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
+      pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState() : null,
     });
   }
 }

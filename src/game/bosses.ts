@@ -8,7 +8,7 @@ export const BOSS_CONFIGS: readonly BossConfig[] = [
     title: 'Sovereign of Shifting Sands',
     tagline: '"Kneel before the Golden Obelisk, little tin-can!"',
     themeName: 'Sunlit Dune Ruins',
-    hp: 3400,
+    hp: 10000,
     baseScrollSpeed: 175,
     pillarInterval: 3.1,
     bladeInterval: 4.3,
