@@ -9,6 +9,7 @@ import {
   PlayerState,
   RocketHandEntity,
   VIRTUAL_HEIGHT,
+  VIRTUAL_WIDTH,
 } from '../types';
 
 export const PHARAOH_BG_SUN_X = 240;
@@ -16,6 +17,7 @@ export const PHARAOH_BG_SUN_Y = 132;
 export const PHARAOH_PHASE1_SCALE = 0.82;
 export const PHARAOH_PHASE2_SCALE = 1.15;
 export const PHARAOH_ENDLESS_PHASE2_DAMAGE = 10000;
+export const ROCKET_HAND_MAX_HP = 78; // Exactly 3 standard player shots (3 x 26 dmg)
 
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
 
@@ -138,8 +140,8 @@ export class PharaohBehavior {
       vy: 0,
       rotation: slot.idleRot,
       scale: PHARAOH_PHASE1_SCALE,
-      hp: 68,
-      maxHp: 68,
+      hp: ROCKET_HAND_MAX_HP,
+      maxHp: ROCKET_HAND_MAX_HP,
       hitFlashTimer: 0,
       stateTimer: 0,
       aimDuration: 0.65,
@@ -569,7 +571,7 @@ export class PharaohBehavior {
     cadence: number,
     cb: PharaohBehaviorCallbacks
   ): void {
-    // Handle second staggered hand launch in Phase 2 / higher Endless Fury (seamlessly extends current Spear Command pose!)
+    // Handle staggered multi-rocket salvo launches in Phase 2 (all 3 rockets!)
     if (this.staggeredPendingCount > 0) {
       this.staggeredLaunchTimer -= dt;
       if (this.staggeredLaunchTimer <= 0) {
@@ -577,10 +579,10 @@ export class PharaohBehavior {
         const launched = this.startAimingIdleHand(boss, altY);
         if (launched) {
           this.lastLaunchTargetY = altY;
-          cb.onRequestPose('rocket_command', 0.92);
+          cb.onRequestPose('rocket_command', 0.95);
         }
         this.staggeredPendingCount = Math.max(0, this.staggeredPendingCount - 1);
-        this.staggeredLaunchTimer = 0.45;
+        this.staggeredLaunchTimer = 0.38;
       }
       return;
     }
@@ -593,19 +595,27 @@ export class PharaohBehavior {
       }
 
       const idleHands = this.rocketHands.filter((h) => h.state === 'IDLE_FLOAT' && h.materializeProgress >= 0.9);
+      const wantsTriple = this.phaseState === 'PHASE_2' || tier >= 2;
+
+      // In Phase 2, wait briefly until all 3 hands have materialized so he fires the full 3-rocket salvo!
+      if (wantsTriple && idleHands.length < 3) {
+        this.rocketCooldown = 0.25;
+        return;
+      }
+
       if (idleHands.length > 0) {
         const firstTargetY = Math.max(76, Math.min(PLAY_FLOOR_Y - 70, player.y));
         const launched = this.startAimingIdleHand(boss, firstTargetY);
         if (launched) {
           this.lastLaunchTargetY = firstTargetY;
-          const isDouble = tier >= 2 && idleHands.length >= 2;
-          // Hold the Spear Command pose cleanly across aim + launch (extended for staggered double-launch)
-          cb.onRequestPose('rocket_command', isDouble ? 1.45 : 1.05);
-          if (isDouble) {
-            this.staggeredPendingCount = 1;
-            this.staggeredLaunchTimer = 0.45;
+          const totalToLaunch = wantsTriple ? Math.min(3, idleHands.length) : 1;
+          // Hold the Spear Command pose cleanly across aim + launch (extended for 3-rocket salvo!)
+          cb.onRequestPose('rocket_command', totalToLaunch >= 3 ? 1.85 : 1.05);
+          if (totalToLaunch > 1) {
+            this.staggeredPendingCount = totalToLaunch - 1;
+            this.staggeredLaunchTimer = 0.38;
           }
-          const baseCd = tier >= 3 ? 3.2 : tier === 2 ? 3.8 : 4.4;
+          const baseCd = tier >= 3 ? 3.5 : tier === 2 ? 4.0 : 4.4;
           this.rocketCooldown = baseCd * (0.9 + Math.random() * 0.2);
         }
       } else {
@@ -636,10 +646,12 @@ export class PharaohBehavior {
 
     hand.state = 'AIMING';
     hand.stateTimer = 0;
-    hand.aimDuration = 0.65;
+    hand.aimDuration = 0.62;
     hand.aimLocked = false;
     hand.aimLockedY = targetY;
-    hand.hp = hand.maxHp;
+    hand.maxHp = ROCKET_HAND_MAX_HP;
+    hand.hp = ROCKET_HAND_MAX_HP;
+    hand.respawnDuration = this.phaseState === 'PHASE_2' ? 2.5 : 3.2;
     hand.hitFlashTimer = 0;
     hand.vx = 0;
     hand.vy = 0;
@@ -703,7 +715,6 @@ export class PharaohBehavior {
 
         const aimX = boss.x + 58 * this.bossScale;
         hand.x += (aimX - hand.x) * Math.min(1, dt * 9);
-        hand.rotation = lerpAngle(hand.rotation, 0, Math.min(1, dt * 14));
 
         if (hand.stateTimer < 0.4) {
           const desiredY =
@@ -718,13 +729,20 @@ export class PharaohBehavior {
           hand.y += (hand.aimLockedY - hand.y) * Math.min(1, dt * 16);
         }
 
+        // Point the guided missile nose directly toward the player as it locks on!
+        const toPlayerAngle = Math.atan2(player.y - hand.y, player.x - hand.x);
+        let aimRot = ((toPlayerAngle - Math.PI + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        aimRot = Math.max(-0.68, Math.min(0.68, aimRot));
+        hand.rotation = lerpAngle(hand.rotation, aimRot, Math.min(1, dt * 12));
+
         if (Math.random() < 0.45) {
-          const cuffX = hand.x + 34 * hand.scale;
+          const cuffX = hand.x + Math.cos(hand.rotation) * 34 * hand.scale;
+          const cuffY = hand.y + Math.sin(hand.rotation) * 34 * hand.scale;
           cb.spawnParticle({
             x: cuffX + (Math.random() - 0.5) * 10,
-            y: hand.y + (Math.random() - 0.5) * 14,
-            vx: 50 + Math.random() * 90,
-            vy: (Math.random() - 0.5) * 80,
+            y: cuffY + (Math.random() - 0.5) * 14,
+            vx: Math.cos(hand.rotation) * (60 + Math.random() * 80),
+            vy: Math.sin(hand.rotation) * (60 + Math.random() * 80) + (Math.random() - 0.5) * 60,
             size: 4 + Math.random() * 4,
             life: 0.2 + Math.random() * 0.12,
             color: Math.random() < 0.5 ? '#ffaa2b' : '#fff399',
@@ -736,27 +754,57 @@ export class PharaohBehavior {
         if (hand.stateTimer >= hand.aimDuration) {
           hand.state = 'ROCKET_FLYING';
           hand.stateTimer = 0;
-          hand.vx = -260;
-          hand.vy = 0;
-          hand.rotation = 0;
+          const launchAngle = Math.PI + hand.rotation;
+          const initialSpeed = 245;
+          hand.vx = Math.cos(launchAngle) * initialSpeed;
+          hand.vy = Math.sin(launchAngle) * initialSpeed;
           hand.smokeAccum = 0;
           cb.onRocketLaunch();
           cb.addShake(3);
-          cb.spawnHitSparks(hand.x + 34 * hand.scale, hand.y, '#ffbe3d', 8);
+          const cuffX = hand.x + Math.cos(hand.rotation) * 34 * hand.scale;
+          const cuffY = hand.y + Math.sin(hand.rotation) * 34 * hand.scale;
+          cb.spawnHitSparks(cuffX, cuffY, '#ffbe3d', 8);
         }
       } else if (hand.state === 'ROCKET_FLYING') {
         hand.stateTimer += dt;
-        hand.vx = Math.max(-760, hand.vx - 720 * dt);
+
+        // Guided homing missile steering with fair arcade turn-rate cap & close-pass cutoff!
+        const maxSpeed = this.phaseState === 'PHASE_2' ? 535 : 490;
+        const accel = 460;
+        const curSpeed = Math.min(maxSpeed, Math.hypot(hand.vx, hand.vy) + accel * dt);
+        let heading = Math.atan2(hand.vy, hand.vx);
+
+        const canHome = hand.x > player.x + 48 && hand.stateTimer < 2.25;
+        if (canHome) {
+          const desired = Math.atan2(player.y - hand.y, player.x - hand.x);
+          let diff = ((desired - heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          if (diff < -Math.PI) diff += Math.PI * 2;
+          const turnRate = this.phaseState === 'PHASE_2' ? 2.15 : 1.85;
+          const maxStep = turnRate * dt;
+          heading += Math.max(-maxStep, Math.min(maxStep, diff));
+
+          // Keep heading generally leftward so missiles never loop backward indefinitely
+          let relLeft = ((heading - Math.PI + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          relLeft = Math.max(-1.05, Math.min(1.05, relLeft));
+          heading = Math.PI + relLeft;
+        }
+
+        hand.vx = Math.cos(heading) * curSpeed;
+        hand.vy = Math.sin(heading) * curSpeed;
         hand.x += hand.vx * dt;
+        hand.y += hand.vy * dt;
+        hand.rotation = ((heading - Math.PI + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
 
         hand.smokeAccum += dt;
-        if (hand.smokeAccum >= 0.036) {
+        if (hand.smokeAccum >= 0.032) {
           hand.smokeAccum = 0;
+          const backX = Math.cos(hand.rotation);
+          const backY = Math.sin(hand.rotation);
           cb.spawnParticle({
-            x: hand.x + 42 * hand.scale,
-            y: hand.y + (Math.random() - 0.5) * 10,
-            vx: 65 + Math.random() * 45,
-            vy: (Math.random() - 0.5) * 34,
+            x: hand.x + backX * 42 * hand.scale,
+            y: hand.y + backY * 42 * hand.scale + (Math.random() - 0.5) * 8,
+            vx: backX * (65 + Math.random() * 45),
+            vy: backY * (65 + Math.random() * 45) + (Math.random() - 0.5) * 30,
             size: 9 + Math.random() * 6,
             life: 0.34 + Math.random() * 0.16,
             color: 'rgba(255, 245, 224, 0.85)',
@@ -765,24 +813,31 @@ export class PharaohBehavior {
           });
         }
 
-        const closestX = Math.max(
-          hand.x - hand.hitboxHalfW,
-          Math.min(player.x, hand.x + hand.hitboxHalfW)
-        );
-        const closestY = Math.max(
-          hand.y - hand.hitboxHalfH,
-          Math.min(player.y, hand.y + hand.hitboxHalfH)
-        );
-        const dx = player.x - closestX;
-        const dy = player.y - closestY;
+        // Rotated local-space OBB vs player circle collision for accurate angled missile hits
+        const relX = player.x - hand.x;
+        const relY = player.y - hand.y;
+        const cosR = Math.cos(-hand.rotation);
+        const sinR = Math.sin(-hand.rotation);
+        const localX = relX * cosR - relY * sinR;
+        const localY = relX * sinR + relY * cosR;
+        const closestX = Math.max(-hand.hitboxHalfW, Math.min(localX, hand.hitboxHalfW));
+        const closestY = Math.max(-hand.hitboxHalfH, Math.min(localY, hand.hitboxHalfH));
+        const dx = localX - closestX;
+        const dy = localY - closestY;
         if (dx * dx + dy * dy <= player.radius * player.radius) {
           cb.onRocketHitPlayer();
         }
 
-        if (hand.x < -95) {
+        if (
+          hand.x < -110 ||
+          hand.x > VIRTUAL_WIDTH + 140 ||
+          hand.y < -110 ||
+          hand.y > VIRTUAL_HEIGHT + 110
+        ) {
           hand.state = 'RESPAWNING';
           hand.stateTimer = hand.respawnDuration;
           hand.vx = 0;
+          hand.vy = 0;
         }
       } else if (hand.state === 'RESPAWNING') {
         hand.stateTimer -= dt;
@@ -810,12 +865,18 @@ export class PharaohBehavior {
   ): boolean {
     for (const hand of this.rocketHands) {
       if (hand.state !== 'ROCKET_FLYING') continue;
-      const hw = hand.hitboxHalfW + 10;
-      const hh = hand.hitboxHalfH + 9;
-      const closestX = Math.max(hand.x - hw, Math.min(cx, hand.x + hw));
-      const closestY = Math.max(hand.y - hh, Math.min(cy, hand.y + hh));
-      const dx = cx - closestX;
-      const dy = cy - closestY;
+      const hw = hand.hitboxHalfW + 12;
+      const hh = hand.hitboxHalfH + 11;
+      const relX = cx - hand.x;
+      const relY = cy - hand.y;
+      const cosR = Math.cos(-hand.rotation);
+      const sinR = Math.sin(-hand.rotation);
+      const localX = relX * cosR - relY * sinR;
+      const localY = relX * sinR + relY * cosR;
+      const closestX = Math.max(-hw, Math.min(localX, hw));
+      const closestY = Math.max(-hh, Math.min(localY, hh));
+      const dx = localX - closestX;
+      const dy = localY - closestY;
       if (dx * dx + dy * dy <= cr * cr) {
         this.applyDamageToHand(hand, damage, cx, cy, cb);
         return true;

@@ -1724,9 +1724,16 @@ export class CartoonRenderer {
       if (idleOnly && hand.state !== 'IDLE_FLOAT') continue;
       if (!idleOnly && hand.state === 'IDLE_FLOAT') continue;
 
-      // Dashed horizontal telegraph line during AIMING
+      // Dashed guided-lock telegraph sightline along missile's aimed heading during AIMING
       if (hand.state === 'AIMING') {
         const pulse = 0.5 + 0.5 * Math.sin(time * 32);
+        const dirX = -Math.cos(hand.rotation);
+        const dirY = -Math.sin(hand.rotation);
+        const startX = hand.x + dirX * 28 * hand.scale;
+        const startY = hand.y + dirY * 28 * hand.scale;
+        const endX = startX + dirX * 920;
+        const endY = startY + dirY * 920;
+
         ctx.save();
         ctx.strokeStyle = hand.aimLocked
           ? `rgba(255, 115, 38, ${0.55 + pulse * 0.35})`
@@ -1734,18 +1741,19 @@ export class CartoonRenderer {
         ctx.lineWidth = hand.aimLocked ? 3.5 : 2.5;
         ctx.setLineDash([14, 10]);
         ctx.beginPath();
-        ctx.moveTo(0, hand.y);
-        ctx.lineTo(hand.x - 28 * hand.scale, hand.y);
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Small cartoon warning emblem near launch point
-        const warnX = Math.max(40, hand.x - 54 * hand.scale);
+        // Small cartoon lock-on warning emblem along sightline near launch point
+        const warnX = Math.max(40, Math.min(VIRTUAL_WIDTH - 40, hand.x + dirX * 56 * hand.scale));
+        const warnY = Math.max(36, Math.min(VIRTUAL_HEIGHT - 56, hand.y + dirY * 56 * hand.scale));
         ctx.fillStyle = hand.aimLocked ? '#ff6a2b' : '#ffe052';
         ctx.strokeStyle = ink;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(warnX, hand.y, 11 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.arc(warnX, warnY, 11 + pulse * 2.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
@@ -1753,11 +1761,29 @@ export class CartoonRenderer {
         ctx.font = 'bold 16px Bangers, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('!', warnX, hand.y + 1);
+        ctx.fillText('!', warnX, warnY + 1);
         ctx.restore();
       }
 
       this.drawSingleRocketHand(ctx, hand, ink, time);
+
+      // Show crisp 3-pip hit counter above flying guided rockets so 3-shot durability reads clearly
+      if (hand.state === 'ROCKET_FLYING') {
+        const shotsLeft = Math.max(1, Math.min(3, Math.ceil((hand.hp / Math.max(1, hand.maxHp)) * 3)));
+        const pipY = hand.y - 26 * hand.scale;
+        ctx.save();
+        for (let p = 0; p < 3; p++) {
+          const px = hand.x + (p - 1) * 11;
+          ctx.fillStyle = p < shotsLeft ? '#ffe55c' : 'rgba(27, 17, 10, 0.55)';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(px, pipY, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
   }
 
