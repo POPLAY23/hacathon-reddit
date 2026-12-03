@@ -1,9 +1,11 @@
 import {
+  BossAttackPose,
   BossState,
   GameMode,
   Particle,
   PharaohPhaseState,
   PharaohRenderState,
+  PharaohSpritePose,
   PlayerState,
   RocketHandEntity,
   VIRTUAL_HEIGHT,
@@ -50,6 +52,7 @@ export interface PharaohBehaviorCallbacks {
   onRocketDestroyed: (bonusDamage: number, superCharge: number, x: number, y: number) => void;
   onRocketHitPlayer: () => void;
   onRocketDamaged: () => void;
+  onRequestPose: (pose: BossAttackPose, duration: number, force?: boolean) => void;
 }
 
 function clamp01(v: number): number {
@@ -238,6 +241,7 @@ export class PharaohBehavior {
     cb.addShake(8);
     cb.setFlashAlpha(0.32);
     cb.spawnExplosion(boss.x, boss.y, '#ffe45e', 16);
+    cb.onRequestPose('roar', this.absorbTotalDuration + 0.35, true);
     return true;
   }
 
@@ -404,7 +408,7 @@ export class PharaohBehavior {
 
     // 6. Rocket Hands attack scheduler & state machine
     const combatTier = this.computeRocketTier(mode, escalationLevel);
-    this.updateRocketHandScheduler(dt, boss, player, combatTier, cadence);
+    this.updateRocketHandScheduler(dt, boss, player, combatTier, cadence, cb);
     this.updateRocketHands(dt, boss, player, cb);
   }
 
@@ -562,7 +566,8 @@ export class PharaohBehavior {
     boss: BossState,
     player: PlayerState,
     tier: number,
-    cadence: number
+    cadence: number,
+    cb: PharaohBehaviorCallbacks
   ): void {
     // Handle second staggered hand launch in Phase 2 / higher Endless Fury
     if (this.staggeredPendingCount > 0) {
@@ -572,6 +577,7 @@ export class PharaohBehavior {
         const launched = this.startAimingIdleHand(boss, altY);
         if (launched) {
           this.lastLaunchTargetY = altY;
+          cb.onRequestPose('rocket_command', 0.65);
         }
         this.staggeredPendingCount = Math.max(0, this.staggeredPendingCount - 1);
         this.staggeredLaunchTimer = 0.45;
@@ -587,6 +593,7 @@ export class PharaohBehavior {
         const launched = this.startAimingIdleHand(boss, firstTargetY);
         if (launched) {
           this.lastLaunchTargetY = firstTargetY;
+          cb.onRequestPose('rocket_command', 0.68);
           if (tier >= 2 && idleHands.length >= 2) {
             this.staggeredPendingCount = 1;
             this.staggeredLaunchTimer = 0.45;
@@ -652,14 +659,36 @@ export class PharaohBehavior {
 
       if (hand.state === 'IDLE_FLOAT') {
         const slot = ROCKET_HAND_SLOTS[hand.slotIndex];
-        const targetX = boss.x + slot.dx * this.bossScale;
+        // Subtle reactive choreography on idle floating arms so they harmonize with Pharaoh's active attack pose
+        let poseDx = 0;
+        let poseDy = 0;
+        let poseRot = 0;
+        if (boss.pose === 'roar' || this.phaseState === 'PHASE2_ABSORB') {
+          poseDx = 24;
+          poseDy = hand.slotIndex === 0 ? -24 : 16;
+          poseRot = hand.slotIndex === 0 ? -0.32 : 0.26;
+        } else if (boss.pose === 'beam_charge' || boss.pose === 'beam_fire') {
+          poseDx = 14;
+          poseDy = -18;
+          poseRot = -0.22;
+        } else if (boss.pose === 'volley_strike') {
+          poseDx = -14;
+          poseDy = 6;
+          poseRot = -0.18;
+        } else if (boss.pose === 'summon_pillar' || boss.pose === 'summon_blade' || boss.pose === 'rocket_command') {
+          poseDx = -8;
+          poseDy = -6;
+          poseRot = -0.12;
+        }
+        const targetX = boss.x + boss.poseOffsetX * 0.55 + (slot.dx + poseDx) * this.bossScale;
         const targetY =
           boss.y +
-          slot.dy * this.bossScale +
+          boss.poseOffsetY * 0.55 +
+          (slot.dy + poseDy) * this.bossScale +
           Math.sin(this.time * 2.4 + slot.bobPhase) * 11;
         hand.x += (targetX - hand.x) * Math.min(1, dt * 8);
         hand.y += (targetY - hand.y) * Math.min(1, dt * 8);
-        const targetRot = slot.idleRot + Math.sin(this.time * 2.1 + slot.bobPhase) * 0.14;
+        const targetRot = slot.idleRot + poseRot + Math.sin(this.time * 2.1 + slot.bobPhase) * 0.14;
         hand.rotation = lerpAngle(hand.rotation, targetRot, Math.min(1, dt * 7));
         hand.materializeProgress = Math.min(1, hand.materializeProgress + dt * 3.4);
       } else if (hand.state === 'AIMING') {
@@ -705,6 +734,7 @@ export class PharaohBehavior {
           hand.rotation = 0;
           hand.smokeAccum = 0;
           cb.onRocketLaunch();
+          cb.onRequestPose('rocket_command', 0.45);
           cb.addShake(3);
           cb.spawnHitSparks(hand.x + 34 * hand.scale, hand.y, '#ffbe3d', 8);
         }
@@ -847,21 +877,45 @@ export class PharaohBehavior {
   }
 
   private updateIdleHandsPositions(dt: number, boss: BossState): void {
+    const isRoar = this.phaseState === 'PHASE2_ABSORB' || boss.pose === 'roar';
     for (const hand of this.rocketHands) {
       const slot = ROCKET_HAND_SLOTS[hand.slotIndex];
       hand.scale = this.bossScale;
-      const targetX = boss.x + slot.dx * this.bossScale;
+      const flareX = isRoar ? 28 : 0;
+      const flareY = isRoar ? (hand.slotIndex === 0 ? -24 : 18) : 0;
+      const targetX = boss.x + (slot.dx + flareX) * this.bossScale;
       const targetY =
         boss.y +
-        slot.dy * this.bossScale +
+        (slot.dy + flareY) * this.bossScale +
         Math.sin(this.time * 2.4 + slot.bobPhase) * 10;
       hand.x += (targetX - hand.x) * Math.min(1, dt * 10);
       hand.y += (targetY - hand.y) * Math.min(1, dt * 10);
-      hand.rotation = slot.idleRot + Math.sin(this.time * 2.1 + slot.bobPhase) * 0.14;
+      const flareRot = isRoar ? (hand.slotIndex === 0 ? -0.34 : 0.28) : 0;
+      hand.rotation = slot.idleRot + flareRot + Math.sin(this.time * 2.1 + slot.bobPhase) * 0.14;
     }
   }
 
-  public getRenderState(): PharaohRenderState {
+  private resolveSpritePose(boss: BossState): PharaohSpritePose {
+    if (boss.defeated || this.phaseState === 'PHASE2_ABSORB' || boss.pose === 'roar') {
+      return 'roar';
+    }
+    if (boss.pose === 'beam_charge' || boss.pose === 'beam_fire') {
+      return 'beam';
+    }
+    if (boss.pose === 'volley_strike') {
+      return 'volley';
+    }
+    if (
+      boss.pose === 'summon_pillar' ||
+      boss.pose === 'summon_blade' ||
+      boss.pose === 'rocket_command'
+    ) {
+      return 'summon';
+    }
+    return 'idle';
+  }
+
+  public getRenderState(boss: BossState): PharaohRenderState {
     let absorbSubPhase: PharaohRenderState['absorbSubPhase'] = 'phase1';
     let absorbProgress = 0;
     if (this.phaseState === 'PHASE_2') {
@@ -877,6 +931,16 @@ export class PharaohBehavior {
         absorbSubPhase = 'growth';
       }
     }
+
+    const spritePose = this.resolveSpritePose(boss);
+    const poseIntensity =
+      spritePose === 'idle'
+        ? boss.pose === 'volley_windup'
+          ? 0.6
+          : 0
+        : boss.poseDuration > 0
+          ? clamp01(boss.poseTimer / Math.min(0.35, boss.poseDuration))
+          : 1;
 
     return {
       phaseState: this.phaseState,
@@ -898,6 +962,8 @@ export class PharaohBehavior {
       sunFiringBeam: this.sunBeamLockTimer > 0,
       genieTailPhase: this.time,
       shockwaveProgress: this.shockwaveProgress,
+      spritePose,
+      poseIntensity,
       rocketHands: this.rocketHands,
     };
   }

@@ -115,6 +115,21 @@ export interface PlayerState {
   hurtFlashTimer: number;
 }
 
+export type BossAttackPose =
+  | 'idle'
+  | 'volley_windup'
+  | 'volley_strike'
+  | 'beam_charge'
+  | 'beam_fire'
+  | 'mortar_charge'
+  | 'mortar_launch'
+  | 'summon_pillar'
+  | 'summon_blade'
+  | 'rocket_command'
+  | 'roar';
+
+export type PharaohSpritePose = 'idle' | 'volley' | 'beam' | 'summon' | 'roar';
+
 export interface BossState {
   config: BossConfig;
   x: number;
@@ -138,6 +153,18 @@ export interface BossState {
   defeated: boolean;
   defeatTimer: number;
   totalDamageTaken: number;
+  // Expressive attack pose & 1930s rubber-hose choreography state
+  pose: BossAttackPose;
+  poseTimer: number;
+  poseDuration: number;
+  posePopTimer: number;
+  poseOffsetX: number;
+  poseOffsetY: number;
+  poseRotation: number;
+  poseScaleX: number;
+  poseScaleY: number;
+  slashArcTimer: number;
+  spearGlintTimer: number;
 }
 
 export interface Projectile {
@@ -291,6 +318,8 @@ export interface PharaohRenderState {
   sunFiringBeam: boolean; // true while sun itself is charging or firing its Sun Ray
   genieTailPhase: number; // time phase for sine-wave mist
   shockwaveProgress: number; // 0..1 expanding power-up shockwave ring (0 = inactive)
+  spritePose: PharaohSpritePose; // active visual sprite pose matching current attack
+  poseIntensity: number; // 0..1 flare intensity for pose-specific VFX
   rocketHands: readonly RocketHandEntity[];
 }
 

@@ -9,6 +9,7 @@ import { getDailySchedule } from './dailyScheduler';
 import { CartoonRenderer } from './renderer';
 import {
   BeamHazard,
+  BossAttackPose,
   BossId,
   BossState,
   EngineStateSnapshot,
@@ -44,6 +45,20 @@ const SUPER_TICK_INTERVAL = 0.085;
 const SUPER_TICK_DAMAGE = 28; // ~364 dmg total over 1.15s burst
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
 
+const BOSS_POSE_PRIORITY: Record<BossAttackPose, number> = {
+  idle: 0,
+  summon_pillar: 1,
+  summon_blade: 1,
+  rocket_command: 2,
+  volley_windup: 3,
+  volley_strike: 3,
+  mortar_charge: 3,
+  mortar_launch: 3,
+  beam_charge: 4,
+  beam_fire: 4,
+  roar: 5,
+};
+
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: EngineStateSnapshot) => void;
   onRunComplete: (result: RunResult) => void;
@@ -71,6 +86,7 @@ export class GameEngine {
   private hitsTaken = 0;
   private superTickTimer = 0;
   private superWasReady = false;
+  private midPhaseRoarTriggered = false;
 
   private shakeMagnitude = 0;
   private shakeX = 0;
@@ -188,6 +204,7 @@ export class GameEngine {
       onPhase2Complete: () => {
         this.bannerText = 'PHASE 2 — FIGHT!';
         this.bannerTimer = 1.1;
+        this.requestBossPose('roar', 0.65, true);
         this.emitHudSnapshot();
       },
       onRocketLaunch: () => {
@@ -198,6 +215,9 @@ export class GameEngine {
       },
       onRocketHitPlayer: () => {
         this.damagePlayer();
+      },
+      onRequestPose: (pose, duration, force) => {
+        this.requestBossPose(pose, duration, force);
       },
       onRocketDestroyed: (bonusDamage, superCharge) => {
         retroAudio.playRocketExplode();
@@ -368,6 +388,17 @@ export class GameEngine {
       defeated: false,
       defeatTimer: 0,
       totalDamageTaken: 0,
+      pose: 'idle',
+      poseTimer: 0,
+      poseDuration: 0,
+      posePopTimer: 0,
+      poseOffsetX: 0,
+      poseOffsetY: 0,
+      poseRotation: 0,
+      poseScaleX: 1,
+      poseScaleY: 1,
+      slashArcTimer: 0,
+      spearGlintTimer: 0,
     };
   }
 
@@ -399,6 +430,7 @@ export class GameEngine {
     this.hitsTaken = 0;
     this.superTickTimer = 0;
     this.superWasReady = false;
+    this.midPhaseRoarTriggered = false;
     this.shakeMagnitude = 0;
     this.flashAlpha = 0;
     this.bannerText = 'READY? WALLOP!';
@@ -413,6 +445,8 @@ export class GameEngine {
       this.bannerText = 'READY? WALLOP!';
       this.bannerTimer = 1.25;
     }
+    // Kick off the fight with an intimidating opening battle-cry pose!
+    this.requestBossPose('roar', 0.9, true);
 
     this.emitHudSnapshot();
 
@@ -517,6 +551,8 @@ export class GameEngine {
     // Handle victory defeat-explosion sequence
     if (this.boss.defeated) {
       this.boss.defeatTimer -= dt;
+      this.boss.animTime += dt;
+      this.updateBossPoseChoreography(dt);
       this.updateParticles(dt);
       this.updateFloatingTexts(dt);
       if (Math.random() < 0.45) {
@@ -553,6 +589,7 @@ export class GameEngine {
           this.pharaohCallbacks
         );
       }
+      this.updateBossPoseChoreography(dt);
 
       this.updateParticles(dt);
       this.updateFloatingTexts(dt);
@@ -588,6 +625,7 @@ export class GameEngine {
         this.bannerText = 'BOSS ENRAGED!';
         this.bannerTimer = 1.25;
         this.addShake(9);
+        this.requestBossPose('roar', 0.85, true);
         retroAudio.playTelegraph();
       }
     }
@@ -839,6 +877,193 @@ export class GameEngine {
     }
   }
 
+  private requestBossPose(pose: BossAttackPose, duration: number, force = false): void {
+    const b = this.boss;
+    const currentPriority = b.poseTimer > 0 ? BOSS_POSE_PRIORITY[b.pose] : 0;
+    const nextPriority = BOSS_POSE_PRIORITY[pose];
+    if (!force && nextPriority < currentPriority) {
+      return;
+    }
+    const poseChanged = b.pose !== pose;
+    b.pose = pose;
+    b.poseTimer = duration;
+    b.poseDuration = duration;
+    if (poseChanged || force) {
+      b.posePopTimer = 0.14;
+    }
+    if (pose === 'volley_strike') {
+      b.slashArcTimer = 0.34;
+    } else if (pose === 'summon_pillar' || pose === 'summon_blade' || pose === 'rocket_command') {
+      b.spearGlintTimer = 0.32;
+    }
+  }
+
+  private updateBossPoseChoreography(dt: number): void {
+    const b = this.boss;
+    const t = b.animTime;
+
+    if (b.posePopTimer > 0) b.posePopTimer = Math.max(0, b.posePopTimer - dt);
+    if (b.slashArcTimer > 0) b.slashArcTimer = Math.max(0, b.slashArcTimer - dt);
+    if (b.spearGlintTimer > 0) b.spearGlintTimer = Math.max(0, b.spearGlintTimer - dt);
+
+    if (b.defeated || this.isBossPhaseTransitionActive()) {
+      b.pose = 'roar';
+    } else if (b.poseTimer > 0) {
+      b.poseTimer = Math.max(0, b.poseTimer - dt);
+      if (b.poseTimer <= 0) {
+        b.pose = 'idle';
+        b.poseDuration = 0;
+      }
+    } else {
+      b.pose = 'idle';
+    }
+
+    const progress =
+      b.poseDuration > 0 ? Math.max(0, Math.min(1, 1 - b.poseTimer / b.poseDuration)) : 0;
+
+    let targetX = 0;
+    let targetY = 0;
+    let targetRot = Math.sin(t * 1.65) * 0.025;
+    let targetSX = 1 + Math.sin(t * 3.1) * 0.02;
+    let targetSY = 1 - Math.sin(t * 3.1) * 0.02;
+    let blendRate = 9;
+
+    switch (b.pose) {
+      case 'volley_windup': {
+        // Dramatic coiled pull-back anticipation before Khopesh slash!
+        const ease = Math.min(1, progress * 1.5);
+        targetX = 24 * ease;
+        targetY = -10 * ease;
+        targetRot = 0.1 * ease;
+        targetSX = 1 - 0.08 * ease;
+        targetSY = 1 + 0.08 * ease;
+        blendRate = 14;
+        break;
+      }
+      case 'volley_strike': {
+        // Snappy forward lunge & downward slash follow-through!
+        const strikeCurve = progress < 0.28 ? progress / 0.28 : 1 - ((progress - 0.28) / 0.72) * 0.65;
+        targetX = -38 * strikeCurve;
+        targetY = 12 * strikeCurve;
+        targetRot = -0.11 * strikeCurve;
+        targetSX = 1 + 0.09 * strikeCurve;
+        targetSY = 1 - 0.07 * strikeCurve;
+        blendRate = 22;
+        break;
+      }
+      case 'beam_charge': {
+        // Proud upward surge channeling solar power!
+        const pulse = Math.sin(t * 28) * 0.025;
+        targetX = 12 + Math.sin(t * 42) * 2.5;
+        targetY = -22 + Math.cos(t * 36) * 2;
+        targetRot = 0.065;
+        targetSX = 1.04 + pulse;
+        targetSY = 1.05 - pulse;
+        blendRate = 12;
+        break;
+      }
+      case 'beam_fire': {
+        // Braced high-energy recoil during Sun Ray blast!
+        targetX = 20 + Math.sin(t * 50) * 3.5;
+        targetY = -14 + Math.cos(t * 44) * 2.5;
+        targetRot = 0.05;
+        targetSX = 1.03;
+        targetSY = 0.98;
+        blendRate = 18;
+        break;
+      }
+      case 'mortar_charge': {
+        // Deep cartoon crouch-squash before tossing mortars!
+        targetX = 10;
+        targetY = 24;
+        targetRot = 0.08;
+        targetSX = 1.13;
+        targetSY = 0.85;
+        blendRate = 14;
+        break;
+      }
+      case 'mortar_launch': {
+        // Explosive spring upward!
+        const decay = 1 - progress * 0.55;
+        targetX = -14 * decay;
+        targetY = -28 * decay;
+        targetRot = -0.09 * decay;
+        targetSX = 1 - 0.11 * decay;
+        targetSY = 1 + 0.14 * decay;
+        blendRate = 20;
+        break;
+      }
+      case 'summon_pillar': {
+        // Crisp lift-and-thrust command when raising sandstone pillars!
+        const lift = progress < 0.3 ? -16 : 10 * (1 - progress);
+        const thrust = 1 - progress * 0.55;
+        targetX = -26 * thrust;
+        targetY = lift;
+        targetRot = -0.06 * thrust;
+        targetSX = 1 + 0.07 * thrust;
+        targetSY = 1 - 0.05 * thrust;
+        blendRate = 18;
+        break;
+      }
+      case 'summon_blade': {
+        // Quick sweeping command fling for spinning Ankh blades!
+        const thrust = 1 - progress * 0.55;
+        targetX = -22 * thrust;
+        targetY = -8 * thrust;
+        targetRot = -0.08 * thrust;
+        targetSX = 1 + 0.06 * thrust;
+        targetSY = 1 - 0.04 * thrust;
+        blendRate = 18;
+        break;
+      }
+      case 'rocket_command': {
+        // Sharp forward spear-point thrust commanding Rocket Hands!
+        const thrust = 1 - progress * 0.45;
+        targetX = -28 * thrust;
+        targetY = -2;
+        targetRot = -0.05 * thrust;
+        targetSX = 1 + 0.06 * thrust;
+        targetSY = 1 - 0.04 * thrust;
+        blendRate = 18;
+        break;
+      }
+      case 'roar': {
+        // Mighty puffed-chest roar with cartoon rumble!
+        const rumble = Math.sin(t * 32);
+        targetX = 10 + rumble * 3;
+        targetY = -16 + Math.cos(t * 28) * 2.5;
+        targetRot = 0.04 + rumble * 0.028;
+        targetSX = 1.07 + Math.sin(t * 18) * 0.025;
+        targetSY = 1.06 - Math.sin(t * 18) * 0.025;
+        blendRate = 15;
+        break;
+      }
+      default:
+        break;
+    }
+
+    // 1930s Cuphead pose-change squash/stretch snap!
+    if (b.posePopTimer > 0) {
+      const pop = Math.sin((b.posePopTimer / 0.14) * Math.PI);
+      targetSX += pop * 0.075;
+      targetSY -= pop * 0.065;
+    }
+
+    // Subtle tactile knockback micro-flinch on damage hits
+    if (b.hitFlashTimer > 0) {
+      targetX += 4.5;
+      targetSX -= 0.035;
+      targetSY += 0.035;
+    }
+
+    const alpha = Math.min(1, dt * blendRate);
+    b.poseOffsetX += (targetX - b.poseOffsetX) * alpha;
+    b.poseOffsetY += (targetY - b.poseOffsetY) * alpha;
+    b.poseRotation += (targetRot - b.poseRotation) * alpha;
+    b.poseScaleX += (targetSX - b.poseScaleX) * alpha;
+    b.poseScaleY += (targetSY - b.poseScaleY) * alpha;
+  }
+
   private updateBoss(dt: number, speedMult: number): void {
     const b = this.boss;
     const cfg = b.config;
@@ -871,6 +1096,7 @@ export class GameEngine {
     if (b.pillarCooldown <= 0) {
       b.pillarCooldown = Math.max(1.45, cfg.pillarInterval * (0.9 + Math.random() * 0.25));
       this.spawnSegmentedPillar(speedMult);
+      this.requestBossPose('summon_pillar', 0.56);
     }
 
     // 2. Spinning blades spawner
@@ -878,6 +1104,7 @@ export class GameEngine {
     if (b.bladeCooldown <= 0) {
       b.bladeCooldown = Math.max(1.7, cfg.bladeInterval * (0.85 + Math.random() * 0.35));
       this.spawnSpinningBlade(speedMult);
+      this.requestBossPose('summon_blade', 0.54);
     }
 
     // 3. Boss telegraphed signature attacks (volleys, waves, mortars, sweeping beams)
@@ -890,6 +1117,7 @@ export class GameEngine {
         this.executeTelegraphedAttack(b.telegraphType, speedMult);
         b.telegraphType = null;
       }
+      this.updateBossPoseChoreography(dt);
       return;
     }
 
@@ -910,6 +1138,7 @@ export class GameEngine {
           b.telegraphDuration = 0.85;
           b.telegraphTimer = 0.85;
           b.telegraphY = sunLock.y;
+          this.requestBossPose('beam_charge', 0.88, true);
           retroAudio.playTelegraph();
         } else {
           const beamY = Math.max(85, Math.min(PLAY_FLOOR_Y - 75, this.player.y));
@@ -918,21 +1147,26 @@ export class GameEngine {
           b.telegraphDuration = 0.85;
           b.telegraphTimer = 0.85;
           b.telegraphY = beamY;
+          this.requestBossPose('beam_charge', 0.88, true);
           retroAudio.playTelegraph();
         }
       } else if (chosen === 'mortar_drop') {
         b.telegraphType = 'mortar';
         b.telegraphDuration = 0.45;
         b.telegraphTimer = 0.45;
+        this.requestBossPose('mortar_charge', 0.48, true);
         retroAudio.playTelegraph();
       } else {
         b.telegraphType = 'volley';
         b.telegraphDuration = 0.4;
         b.telegraphTimer = 0.4;
         b.telegraphY = chosen === 'wave_barrage' ? 1 : 0; // encode wave vs aimed
+        this.requestBossPose('volley_windup', 0.43, true);
         retroAudio.playTelegraph();
       }
     }
+
+    this.updateBossPoseChoreography(dt);
   }
 
   private executeTelegraphedAttack(type: 'beam' | 'volley' | 'mortar', speedMult: number): void {
@@ -946,6 +1180,7 @@ export class GameEngine {
       if (!this.isPharaohBoss()) {
         b.mouthOpenAmount = 1;
       }
+      this.requestBossPose('beam_fire', 0.72, true);
       this.addShake(6);
       return;
     }
@@ -953,6 +1188,7 @@ export class GameEngine {
     b.mouthOpenAmount = 1;
 
     if (type === 'mortar') {
+      this.requestBossPose('mortar_launch', 0.58, true);
       // Parabolic lobbed cartoon bombs/meteors!
       const count = b.enraged || this.escalationLevel >= 3 ? 4 : 3;
       for (let i = 0; i < count; i++) {
@@ -975,6 +1211,10 @@ export class GameEngine {
       }
       return;
     }
+
+    // Volley or Wave Barrage — unleash Khopesh Slash Strike pose + golden spark flourish!
+    this.requestBossPose('volley_strike', 0.65, true);
+    this.spawnHitSparks(originX - 24, originY + 8, cfg.palette.bossTrim, 7);
 
     // Volley or Wave Barrage
     const isWave = b.telegraphY === 1;
@@ -1370,6 +1610,18 @@ export class GameEngine {
 
     if (!b.immortal) {
       b.hp = Math.max(0, b.hp - amount);
+      // Mid-Phase 1 fierce taunt roar at 50% HP so players see Pharaoh's roar mid-fight too!
+      if (
+        this.isPharaohBoss() &&
+        this.pharaohBehavior.isPhase1() &&
+        !this.midPhaseRoarTriggered &&
+        b.hp > 0 &&
+        b.hp <= b.maxHp * 0.5
+      ) {
+        this.midPhaseRoarTriggered = true;
+        this.requestBossPose('roar', 0.65, true);
+        this.addShake(6);
+      }
     }
 
     // Check Pharaoh Phase 2 Solar Absorption trigger (Boss Hunt after defeating Phase 1, or Endless Fury at 10k!)
@@ -1380,6 +1632,7 @@ export class GameEngine {
     if (!b.immortal && b.hp <= 0) {
       b.defeated = true;
       b.defeatTimer = 1.45;
+      this.requestBossPose('roar', 1.5, true);
       this.clearHostileHazards();
       this.bannerText = 'A KNOCKOUT!';
       this.bannerTimer = 1.45;
@@ -1707,7 +1960,7 @@ export class GameEngine {
       beams: this.beams,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
-      pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState() : null,
+      pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null,
     });
   }
 }

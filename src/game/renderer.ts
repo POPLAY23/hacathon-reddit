@@ -5,6 +5,7 @@ import {
   FloatingText,
   Particle,
   PharaohRenderState,
+  PharaohSpritePose,
   PillarObstacle,
   PlayerState,
   Projectile,
@@ -52,9 +53,67 @@ function lerpHexColor(hexA: string, hexB: string, t: number): string {
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
+interface PharaohPoseDrawSpec {
+  src: string;
+  drawW: number;
+  drawH: number;
+  dx: number;
+  dy: number;
+}
+
+const PHARAOH_POSE_SPECS: Record<PharaohSpritePose, PharaohPoseDrawSpec> = {
+  idle: {
+    src: '/sprites/pharaoh-body.png',
+    drawW: 212,
+    drawH: 262,
+    dx: -136,
+    dy: -122,
+  },
+  volley: {
+    src: '/sprites/pharaoh-pose-volley.png',
+    drawW: 331,
+    drawH: 246,
+    dx: -238,
+    dy: -88,
+  },
+  beam: {
+    src: '/sprites/pharaoh-pose-beam.png',
+    drawW: 262,
+    drawH: 262,
+    dx: -150,
+    dy: -122,
+  },
+  summon: {
+    src: '/sprites/pharaoh-pose-summon.png',
+    drawW: 342,
+    drawH: 250,
+    dx: -246,
+    dy: -108,
+  },
+  roar: {
+    src: '/sprites/pharaoh-pose-roar.png',
+    drawW: 341,
+    drawH: 256,
+    dx: -197,
+    dy: -115,
+  },
+};
+
 export class CartoonRenderer {
-  private pharaohBodySprite: HTMLImageElement | null = null;
-  private pharaohBodyFlashCanvas: HTMLCanvasElement | null = null;
+  private pharaohPoseSprites: Record<PharaohSpritePose, HTMLImageElement | null> = {
+    idle: null,
+    volley: null,
+    beam: null,
+    summon: null,
+    roar: null,
+  };
+  private pharaohPoseFlashCanvases: Record<PharaohSpritePose, HTMLCanvasElement | null> = {
+    idle: null,
+    volley: null,
+    beam: null,
+    summon: null,
+    roar: null,
+  };
   private pharaohArmSprites: (HTMLImageElement | null)[] = [null, null, null];
 
   constructor() {
@@ -64,25 +123,28 @@ export class CartoonRenderer {
   private loadPharaohSprites(): void {
     if (typeof Image === 'undefined') return;
 
-    const bodyImg = new Image();
-    bodyImg.src = '/sprites/pharaoh-body.png';
-    bodyImg.onload = () => {
-      this.pharaohBodySprite = bodyImg;
-      // Pre-bake a crisp white hit-flash silhouette canvas (zero per-frame overhead)
-      if (typeof document !== 'undefined') {
-        const off = document.createElement('canvas');
-        off.width = bodyImg.naturalWidth;
-        off.height = bodyImg.naturalHeight;
-        const octx = off.getContext('2d');
-        if (octx) {
-          octx.drawImage(bodyImg, 0, 0);
-          octx.globalCompositeOperation = 'source-in';
-          octx.fillStyle = '#ffffff';
-          octx.fillRect(0, 0, off.width, off.height);
-          this.pharaohBodyFlashCanvas = off;
+    const poses: PharaohSpritePose[] = ['idle', 'volley', 'beam', 'summon', 'roar'];
+    for (const pose of poses) {
+      const img = new Image();
+      img.src = PHARAOH_POSE_SPECS[pose].src;
+      img.onload = () => {
+        this.pharaohPoseSprites[pose] = img;
+        // Pre-bake a crisp white hit-flash silhouette canvas (zero per-frame overhead)
+        if (typeof document !== 'undefined') {
+          const off = document.createElement('canvas');
+          off.width = img.naturalWidth;
+          off.height = img.naturalHeight;
+          const octx = off.getContext('2d');
+          if (octx) {
+            octx.drawImage(img, 0, 0);
+            octx.globalCompositeOperation = 'source-in';
+            octx.fillStyle = '#ffffff';
+            octx.fillRect(0, 0, off.width, off.height);
+            this.pharaohPoseFlashCanvases[pose] = off;
+          }
         }
-      }
-    };
+      };
+    }
 
     for (let i = 0; i < 3; i++) {
       const armImg = new Image();
@@ -1277,12 +1339,11 @@ export class CartoonRenderer {
     ctx.save();
     const shakeX = boss.defeated ? (Math.random() - 0.5) * 14 : boss.hitFlashTimer > 0 ? (Math.random() - 0.5) * 4 : 0;
     const shakeY = boss.defeated ? (Math.random() - 0.5) * 14 : 0;
-    ctx.translate(boss.x + shakeX, boss.y + shakeY);
+    ctx.translate(boss.x + shakeX + boss.poseOffsetX, boss.y + shakeY + boss.poseOffsetY);
 
     const bossScale = cfg.slug === 'pharaoh_pillar' && pharaoh ? pharaoh.bossScale : 1;
-    if (bossScale !== 1) {
-      ctx.scale(bossScale, bossScale);
-    }
+    ctx.rotate(boss.poseRotation);
+    ctx.scale(bossScale * boss.poseScaleX, bossScale * boss.poseScaleY);
 
     // Subtle enrage aura
     if (boss.enraged && !boss.defeated) {
@@ -1345,6 +1406,7 @@ export class CartoonRenderer {
 
   /**
    * BOSS #1: PHARAOH / RA — Flying 1930s Cuphead-style Genie Upper-Half Sun God (No Legs!)
+   * Dynamically switches between 5 custom-drawn attack pose sprites + rubber-hose VFX!
    */
   private drawPharaohPillarBoss(
     ctx: CanvasRenderingContext2D,
@@ -1354,34 +1416,159 @@ export class CartoonRenderer {
     pharaoh: PharaohRenderState | null
   ): void {
     const p = boss.config.palette;
-    const tailPhase = pharaoh ? pharaoh.genieTailPhase : time;
+    const spritePose: PharaohSpritePose = pharaoh ? pharaoh.spritePose : 'idle';
+    const tailSpeedBoost = spritePose === 'roar' || spritePose === 'beam' ? 1.55 : spritePose === 'idle' ? 1 : 1.3;
+    const tailPhase = (pharaoh ? pharaoh.genieTailPhase : time) * tailSpeedBoost;
+
+    // 0. Back-layer golden power aura during Solar Channeling (`beam`) or Awakening Roar (`roar`)
+    if (!flash && (spritePose === 'beam' || spritePose === 'roar')) {
+      const pulse = 0.55 + 0.45 * Math.sin(time * 20);
+      ctx.save();
+      const auraR = spritePose === 'roar' ? 170 + pulse * 26 : 150 + pulse * 18;
+      const grad = ctx.createRadialGradient(-25, -18, 22, -25, -18, auraR);
+      grad.addColorStop(0, `rgba(255, 240, 140, ${0.42 + pulse * 0.22})`);
+      grad.addColorStop(0.55, `rgba(255, 168, 42, ${0.22 + pulse * 0.14})`);
+      grad.addColorStop(1, 'rgba(255, 110, 20, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(-25, -18, auraR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // 1. ANIMATED GENIE MIST / SMOKE TAIL BELOW SCALLOPED SKIRT HEM (NO LEGS!)
     this.drawPharaohGenieTail(ctx, tailPhase, p.ink, flash);
 
-    // 2. CRISP 1930s CUPHEAD UPPER-HALF PHARAOH SPRITE
-    if (this.pharaohBodySprite) {
-      const drawW = 212;
-      const drawH = 262;
-      const dx = -136;
-      const dy = -122;
+    // 2. CRISP 1930s CUPHEAD UPPER-HALF PHARAOH POSE SPRITE (falls back to idle if still loading)
+    const activePose: PharaohSpritePose = this.pharaohPoseSprites[spritePose] ? spritePose : 'idle';
+    const spriteImg = this.pharaohPoseSprites[activePose];
+    if (spriteImg) {
+      const spec = PHARAOH_POSE_SPECS[activePose];
+      const flashCanvas = this.pharaohPoseFlashCanvases[activePose];
 
-      if (flash && this.pharaohBodyFlashCanvas) {
-        ctx.drawImage(this.pharaohBodyFlashCanvas, dx, dy, drawW, drawH);
+      if (flash && flashCanvas) {
+        ctx.drawImage(flashCanvas, spec.dx, spec.dy, spec.drawW, spec.drawH);
       } else {
-        ctx.drawImage(this.pharaohBodySprite, dx, dy, drawW, drawH);
+        ctx.drawImage(spriteImg, spec.dx, spec.dy, spec.drawW, spec.drawH);
       }
 
-      // Subtle glowing charge flare on forehead/eyes when telegraphing non-sun attacks (volleys)
-      if (boss.telegraphTimer > 0 && boss.telegraphType !== 'beam' && !flash) {
-        const wp = boss.config.weakPointOffset;
-        const glowPulse = 0.55 + 0.45 * Math.sin(time * 28);
-        ctx.save();
-        ctx.fillStyle = `rgba(255, 224, 92, ${0.38 * glowPulse})`;
-        ctx.beginPath();
-        ctx.arc(wp.x, wp.y, 18 + glowPulse * 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      // 3. POSE-SPECIFIC 1930s CARTOON ACTION VFX OVERLAYS!
+      if (!flash) {
+        // 3a. Golden Khopesh Crescent Slash Smear when unleashing Scarab Volley!
+        if (boss.slashArcTimer > 0) {
+          const prog = 1 - boss.slashArcTimer / 0.34;
+          const alpha = Math.max(0, 1 - prog);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(-155, 18);
+          ctx.rotate(-0.32 + prog * 0.55);
+          ctx.fillStyle = '#fff5b8';
+          ctx.strokeStyle = p.ink;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 112 + prog * 18, Math.PI * 0.62, Math.PI * 1.48);
+          ctx.arc(24, 6, 86 + prog * 14, Math.PI * 1.46, Math.PI * 0.64, true);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 3b. Golden Spear-Tip Command Glint & Shock Ring on Pillar / Blade / Rocket Command!
+        if (boss.spearGlintTimer > 0 && activePose === 'summon') {
+          const prog = 1 - boss.spearGlintTimer / 0.32;
+          const alpha = Math.max(0, 1 - prog);
+          const tipX = -238;
+          const tipY = 14;
+          ctx.save();
+          ctx.translate(tipX, tipY);
+          ctx.globalAlpha = alpha;
+
+          // Expanding command ring
+          ctx.strokeStyle = '#ffe56b';
+          ctx.lineWidth = 4 * alpha;
+          ctx.beginPath();
+          ctx.arc(0, 0, 14 + prog * 42, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Rotating 4-point cartoon glint star
+          ctx.rotate(prog * 1.4);
+          ctx.fillStyle = '#fffce0';
+          ctx.strokeStyle = p.ink;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI) / 4;
+            const r = i % 2 === 0 ? 28 * (1 - prog * 0.4) : 8 * (1 - prog * 0.4);
+            if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 3c. Roar Sonic Wave Arcs radiating from Pharaoh's open beak during Solar Awakening / Battle Cry!
+        if (activePose === 'roar') {
+          ctx.save();
+          ctx.translate(-56, -26);
+          for (let r = 0; r < 2; r++) {
+            const cycle = (time * 3.1 + r * 0.5) % 1;
+            const alpha = (1 - cycle) * 0.8;
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = r === 0 ? '#ffe56b' : '#ff8c38';
+            ctx.lineWidth = 4.5 * (1 - cycle * 0.4);
+            ctx.beginPath();
+            ctx.arc(0, 0, 26 + cycle * 74, Math.PI * 0.68, Math.PI * 1.32);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 3d. Solar Channel Sparkles around raised weapons during Sun Ray beam!
+        if (activePose === 'beam') {
+          const pulse = 0.5 + 0.5 * Math.sin(time * 24);
+          ctx.save();
+          ctx.fillStyle = `rgba(255, 245, 168, ${0.45 + pulse * 0.45})`;
+          ctx.strokeStyle = p.ink;
+          ctx.lineWidth = 2;
+          const sparklePts = [
+            { x: -108, y: -96 },
+            { x: 42, y: -102 },
+          ];
+          for (let s = 0; s < sparklePts.length; s++) {
+            const pt = sparklePts[s];
+            ctx.save();
+            ctx.translate(pt.x, pt.y);
+            ctx.rotate(time * 8 * (s === 0 ? 1 : -1));
+            const rad = 11 + pulse * 6;
+            ctx.beginPath();
+            for (let i = 0; i < 8; i++) {
+              const a = (i * Math.PI) / 4;
+              const rr = i % 2 === 0 ? rad : rad * 0.35;
+              if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+              else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+
+        // 3e. Subtle glowing charge flare on forehead/eyes when winding up a volley!
+        if (boss.pose === 'volley_windup') {
+          const wp = boss.config.weakPointOffset;
+          const glowPulse = 0.55 + 0.45 * Math.sin(time * 32);
+          ctx.save();
+          ctx.fillStyle = `rgba(255, 224, 92, ${0.45 * glowPulse})`;
+          ctx.beginPath();
+          ctx.arc(wp.x, wp.y, 18 + glowPulse * 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
       return;
     }
@@ -1772,17 +1959,28 @@ export class CartoonRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Magnificent twirling handlebar mustache!
-    const twirl = Math.sin(time * 7) * 5;
+    // Magnificent twirling handlebar mustache (bristles aggressively during attacks/roar!)
+    const attacking = boss.pose !== 'idle';
+    const twirl = Math.sin(time * (attacking ? 18 : 7)) * (attacking ? 12 : 5);
+    const flare = boss.pose === 'roar' || boss.pose === 'mortar_launch' ? -10 : 0;
     ctx.fillStyle = cream;
     ctx.beginPath();
     ctx.moveTo(-42, 16);
-    ctx.quadraticCurveTo(-84, 8 + twirl, -98, 28 + twirl);
+    ctx.quadraticCurveTo(-84, 8 + twirl + flare, -104, 28 + twirl + flare);
     ctx.quadraticCurveTo(-72, 34, -40, 26);
-    ctx.quadraticCurveTo(-8, 36, 18, 22 - twirl);
+    ctx.quadraticCurveTo(-8, 36, 18, 22 - twirl + flare);
     ctx.quadraticCurveTo(-4, 8, -42, 16);
     ctx.fill();
     ctx.stroke();
+
+    // Cannon barrel flare when firing volley or mortar!
+    if ((boss.pose === 'volley_strike' || boss.pose === 'mortar_launch') && !flash) {
+      ctx.fillStyle = '#fff394';
+      ctx.beginPath();
+      ctx.arc(-62, 78, 16 + Math.sin(time * 40) * 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // Brass Pickelhaube helmet spike on top
     ctx.fillStyle = gold;
@@ -1802,8 +2000,9 @@ export class CartoonRenderer {
     const trim = flash ? '#ffffff' : p.bossTrim;
     const wp = boss.config.weakPointOffset;
 
-    // Flapping mechanical wing
-    const flap = Math.sin(time * 6) * 0.28;
+    // Flapping mechanical wing (flaps vigorously on attacks!)
+    const owlActive = boss.pose !== 'idle';
+    const flap = Math.sin(time * (owlActive ? 18 : 6)) * (owlActive ? 0.55 : 0.28);
     ctx.save();
     ctx.translate(45, -10);
     ctx.rotate(flap);
@@ -1861,12 +2060,24 @@ export class CartoonRenderer {
     ctx.lineTo(wp.x + Math.cos(time * 1.2) * 12, wp.y + Math.sin(time * 1.2) * 12);
     ctx.stroke();
 
-    // Brass beak
+    // Brass beak (snaps wide open during volleys, beam & roar!)
+    const beakOpen =
+      boss.pose === 'roar' || boss.pose === 'beam_fire' || boss.pose === 'volley_strike'
+        ? 14
+        : boss.mouthOpenAmount * 12;
     ctx.fillStyle = trim;
     ctx.beginPath();
     ctx.moveTo(-66, -24);
-    ctx.lineTo(-96, -8);
-    ctx.lineTo(-62, 6);
+    ctx.lineTo(-98, -12 - beakOpen * 0.45);
+    ctx.lineTo(-64, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-66, -6);
+    ctx.lineTo(-94, 4 + beakOpen * 0.65);
+    ctx.lineTo(-62, 8 + beakOpen * 0.35);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -1879,13 +2090,26 @@ export class CartoonRenderer {
     const gold = flash ? '#ffffff' : p.bossTrim;
     const wp = boss.config.weakPointOffset;
 
-    // Cactus arm holding revolver
-    const aim = Math.sin(time * 4) * 12;
+    // Cactus arm holding revolver (thrusts forward with recoil on attack!)
+    const armThrust =
+      boss.pose === 'volley_strike' || boss.pose === 'summon_blade' || boss.pose === 'summon_pillar'
+        ? -26
+        : boss.pose === 'volley_windup'
+          ? 14
+          : 0;
+    const aim = Math.sin(time * 4) * 12 + (boss.pose === 'mortar_launch' ? -24 : 0);
     ctx.fillStyle = green;
     ctx.beginPath();
-    ctx.roundRect(-114, -20 + aim, 58, 34, 14);
+    ctx.roundRect(-114 + armThrust, -20 + aim, 58, 34, 14);
     ctx.fill();
     ctx.stroke();
+    if (boss.pose === 'volley_strike' && !flash) {
+      ctx.fillStyle = '#fff599';
+      ctx.beginPath();
+      ctx.arc(-122 + armThrust, -3 + aim, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // Main tall Saguaro trunk
     ctx.beginPath();
@@ -1903,15 +2127,16 @@ export class CartoonRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Giant Sombrero
+    // Giant Sombrero (pops up excitedly on roar & mortar launch!)
+    const hatLift = boss.pose === 'roar' || boss.pose === 'mortar_launch' ? -22 : 0;
     ctx.fillStyle = gold;
     ctx.beginPath();
-    ctx.ellipse(4, -104, 108, 26, -0.06, 0, Math.PI * 2);
+    ctx.ellipse(4, -104 + hatLift, 108, 26, -0.06, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = red;
     ctx.beginPath();
-    ctx.arc(4, -108, 48, Math.PI, 0);
+    ctx.arc(4, -108 + hatLift, 48, Math.PI, 0);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -1966,12 +2191,14 @@ export class CartoonRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Brass trumpet snout
+    // Brass trumpet snout (flares wide on volley/roar!)
+    const hornFlare =
+      boss.pose === 'volley_strike' || boss.pose === 'roar' ? 16 : boss.pose === 'volley_windup' ? -6 : 0;
     ctx.fillStyle = gold;
     ctx.beginPath();
     ctx.moveTo(-66, 8);
-    ctx.lineTo(-116, -12);
-    ctx.lineTo(-116, 36);
+    ctx.lineTo(-116 - hornFlare * 0.7, -12 - hornFlare);
+    ctx.lineTo(-116 - hornFlare * 0.7, 36 + hornFlare);
     ctx.lineTo(-66, 24);
     ctx.closePath();
     ctx.fill();
@@ -2038,8 +2265,10 @@ export class CartoonRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Giant puffy white Chef Toque hat!
-    const puff = Math.sin(time * 5) * 4;
+    // Giant puffy white Chef Toque hat (pops up like a boiling kettle lid on mortar/beam/roar!)
+    const hatPop =
+      boss.pose === 'mortar_launch' || boss.pose === 'beam_fire' || boss.pose === 'roar' ? -24 : 0;
+    const puff = Math.sin(time * (hatPop !== 0 ? 18 : 5)) * (hatPop !== 0 ? 7 : 4) + hatPop;
     ctx.fillStyle = white;
     ctx.beginPath();
     ctx.arc(-32, -118 + puff, 32, 0, Math.PI * 2);
@@ -2047,8 +2276,8 @@ export class CartoonRenderer {
     ctx.arc(42, -116 + puff, 30, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillRect(-52, -102, 110, 28);
-    ctx.strokeRect(-52, -102, 110, 28);
+    ctx.fillRect(-52, -102 + hatPop, 110, 28);
+    ctx.strokeRect(-52, -102 + hatPop, 110, 28);
 
     // Molten Core WEAK POINT
     ctx.fillStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
@@ -2127,10 +2356,11 @@ export class CartoonRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Wide theatrical grin
+    // Wide theatrical grin (stretches wide on attacks & roar!)
+    const grinR = boss.pose === 'roar' || boss.pose === 'volley_strike' || boss.pose === 'beam_fire' ? 40 : 32;
     ctx.fillStyle = '#fffef0';
     ctx.beginPath();
-    ctx.arc(-8, 22, 32, 0.15, Math.PI - 0.15);
+    ctx.arc(-8, 22, grinR, 0.15, Math.PI - 0.15);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
