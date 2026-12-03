@@ -157,6 +157,7 @@ export interface BossState {
   pose: BossAttackPose;
   poseTimer: number;
   poseDuration: number;
+  poseCooldownTimer: number; // Calm idle breathing room enforced between signature moves
   posePopTimer: number;
   poseOffsetX: number;
   poseOffsetY: number;

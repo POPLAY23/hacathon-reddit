@@ -569,7 +569,7 @@ export class PharaohBehavior {
     cadence: number,
     cb: PharaohBehaviorCallbacks
   ): void {
-    // Handle second staggered hand launch in Phase 2 / higher Endless Fury
+    // Handle second staggered hand launch in Phase 2 / higher Endless Fury (seamlessly extends current Spear Command pose!)
     if (this.staggeredPendingCount > 0) {
       this.staggeredLaunchTimer -= dt;
       if (this.staggeredLaunchTimer <= 0) {
@@ -577,7 +577,7 @@ export class PharaohBehavior {
         const launched = this.startAimingIdleHand(boss, altY);
         if (launched) {
           this.lastLaunchTargetY = altY;
-          cb.onRequestPose('rocket_command', 0.65);
+          cb.onRequestPose('rocket_command', 0.92);
         }
         this.staggeredPendingCount = Math.max(0, this.staggeredPendingCount - 1);
         this.staggeredLaunchTimer = 0.45;
@@ -587,22 +587,29 @@ export class PharaohBehavior {
 
     this.rocketCooldown -= dt * cadence;
     if (this.rocketCooldown <= 0) {
+      // Turn-based boss rhythm: wait until boss has finished any active signature move & idle breathing room!
+      if (boss.pose !== 'idle' || boss.poseCooldownTimer > 0 || boss.telegraphTimer > 0) {
+        return;
+      }
+
       const idleHands = this.rocketHands.filter((h) => h.state === 'IDLE_FLOAT' && h.materializeProgress >= 0.9);
       if (idleHands.length > 0) {
         const firstTargetY = Math.max(76, Math.min(PLAY_FLOOR_Y - 70, player.y));
         const launched = this.startAimingIdleHand(boss, firstTargetY);
         if (launched) {
           this.lastLaunchTargetY = firstTargetY;
-          cb.onRequestPose('rocket_command', 0.68);
-          if (tier >= 2 && idleHands.length >= 2) {
+          const isDouble = tier >= 2 && idleHands.length >= 2;
+          // Hold the Spear Command pose cleanly across aim + launch (extended for staggered double-launch)
+          cb.onRequestPose('rocket_command', isDouble ? 1.45 : 1.05);
+          if (isDouble) {
             this.staggeredPendingCount = 1;
             this.staggeredLaunchTimer = 0.45;
           }
-          const baseCd = tier >= 3 ? 2.6 : tier === 2 ? 3.05 : 3.6;
+          const baseCd = tier >= 3 ? 3.2 : tier === 2 ? 3.8 : 4.4;
           this.rocketCooldown = baseCd * (0.9 + Math.random() * 0.2);
         }
       } else {
-        this.rocketCooldown = 0.6;
+        this.rocketCooldown = 0.7;
       }
     }
   }
@@ -734,7 +741,6 @@ export class PharaohBehavior {
           hand.rotation = 0;
           hand.smokeAccum = 0;
           cb.onRocketLaunch();
-          cb.onRequestPose('rocket_command', 0.45);
           cb.addShake(3);
           cb.spawnHitSparks(hand.x + 34 * hand.scale, hand.y, '#ffbe3d', 8);
         }
