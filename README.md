@@ -1,6 +1,6 @@
 # Daily Boss Blitz
 
-A vibrant 1930s cartoon / Cuphead-inspired 2D horizontal shoot-'em-up web game built for the **Reddit Hackathon (Devvit Web)** using **React, TypeScript, Tailwind CSS, and HTML5 Canvas 2D**.
+A vibrant 1930s vintage cartoon 2D horizontal shoot-'em-up web game built for the **Reddit Hackathon (Devvit Web)** using **React, TypeScript, Tailwind CSS, and HTML5 Canvas 2D**.
 
 ---
 

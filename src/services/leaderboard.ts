@@ -106,7 +106,7 @@ const STORAGE_KEY_PREFIX = 'dbb_leaderboard_v1';
 
 const MOCK_REDDITORS: readonly { name: string; color: string }[] = [
   { name: 'u/InkwellAce', color: '#f5b038' },
-  { name: 'u/CupheadCactus', color: '#52a845' },
+  { name: 'u/SaguaroAce', color: '#52a845' },
   { name: 'u/BiplaneBandit', color: '#e0483e' },
   { name: 'u/SandstormDodger', color: '#2ff5e1' },
   { name: 'u/RubberHosePilot', color: '#a55ee0' },

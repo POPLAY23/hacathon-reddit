@@ -630,7 +630,7 @@ export class CartoonRenderer {
       const by = seg.y;
       const bh = seg.height;
 
-      // Theme-matched 1930s Cuphead 3D sandstone/stone colors (bright sunlit front + shaded 3D right facet)
+      // Theme-matched 1930s cartoon 3D sandstone/stone colors (bright sunlit front + shaded 3D right facet)
       const frontColor = hitWhite
         ? '#ffffff'
         : isDestructible
@@ -767,7 +767,7 @@ export class CartoonRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // 3. Gleaming golden electrum pyramidion tip cap (Cuphead desert-gold accent!)
+    // 3. Gleaming golden electrum pyramidion tip cap (1930s desert-gold accent!)
     if (!hitWhite) {
       const capLeftX = apexX + (x - apexX) * capT;
       const capMidX = apexX + (ridgeX - apexX) * capT;
@@ -2002,7 +2002,7 @@ export class CartoonRenderer {
   }
 
   /**
-   * BOSS #1: PHARAOH PILLAR — Flying 1930s Cuphead-style Ancient Pharaoh / Golden Colossus
+   * BOSS #1: PHARAOH PILLAR — Flying 1930s cartoon Ancient Pharaoh / Golden Colossus
    * Dynamically switches between 5 custom-drawn attack pose sprites + rubber-hose VFX!
    */
   private drawPharaohPillarBoss(
@@ -2036,7 +2036,7 @@ export class CartoonRenderer {
     // 1. ANIMATED GENIE MIST / SMOKE TAIL BELOW SCALLOPED SKIRT HEM (NO LEGS!)
     this.drawPharaohGenieTail(ctx, tailPhase, p.ink, flash);
 
-    // 2. CRISP 1930s CUPHEAD UPPER-HALF PHARAOH POSE SPRITE (falls back to idle if still loading)
+    // 2. CRISP 1930s CARTOON UPPER-HALF PHARAOH POSE SPRITE (falls back to idle if still loading)
     const activePose: PharaohSpritePose = this.pharaohPoseSprites[spritePose] ? spritePose : 'idle';
     const spriteImg = this.pharaohPoseSprites[activePose];
     if (spriteImg) {
@@ -2394,7 +2394,7 @@ export class CartoonRenderer {
     ctx.rotate(hand.rotation);
     ctx.scale(sc, sc);
 
-    // When idling behind the boss, draw the exact sliced 1930s Cuphead arm sprite!
+    // When idling behind the boss, draw the exact sliced 1930s cartoon arm sprite!
     const armSprite = this.pharaohArmSprites[hand.slotIndex];
     if (hand.state === 'IDLE_FLOAT' && armSprite) {
       const spriteScale = 0.31;
