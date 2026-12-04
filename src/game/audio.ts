@@ -38,6 +38,10 @@ export class RetroAudio {
   private brownNoiseBuffer: AudioBuffer | null = null;
   private softClipCurve: Float32Array<ArrayBuffer> | null = null;
 
+  // Decoded MP3 AudioBuffers for signature Pharaoh cues
+  private sampleBuffers: Partial<Record<'sunlightBeam' | 'absorbingSun' | 'bossRoar', AudioBuffer>> = {};
+  private samplesLoading = false;
+
   private volume: number = DEFAULT_VOLUME; // 0..100
   private muted: boolean = false;
 
@@ -161,6 +165,7 @@ export class RetroAudio {
       this.masterGain.connect(this.ctx.destination);
 
       this.initNoiseBuffers(this.ctx);
+      this.preloadSamples(this.ctx);
     }
 
     if (this.ctx.state === 'suspended') {
@@ -234,6 +239,50 @@ export class RetroAudio {
     this.softClipCurve = this.makeSoftClipCurve(22);
   }
 
+  private preloadSamples(ctx: AudioContext): void {
+    if (this.samplesLoading || typeof fetch === 'undefined') return;
+    this.samplesLoading = true;
+
+    const entries: { key: 'sunlightBeam' | 'absorbingSun' | 'bossRoar'; url: string }[] = [
+      { key: 'sunlightBeam', url: '/audio/sunlight-beam.mp3' },
+      { key: 'absorbingSun', url: '/audio/absorbing-the-sun.mp3' },
+      { key: 'bossRoar', url: '/audio/boss-roar.mp3' },
+    ];
+
+    for (const entry of entries) {
+      void fetch(entry.url)
+        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((buf) => ctx.decodeAudioData(buf))
+        .then((decoded) => {
+          this.sampleBuffers[entry.key] = decoded;
+        })
+        .catch(() => {
+          // Fallback to procedural Web Audio synthesis if fetch/decode fails
+        });
+    }
+  }
+
+  private playDecodedSample(
+    key: 'sunlightBeam' | 'absorbingSun' | 'bossRoar',
+    volume = 0.85
+  ): boolean {
+    const buffer = this.sampleBuffers[key];
+    const audio = this.getReadyBus();
+    if (!buffer || !audio) return false;
+
+    const { ctx, bus } = audio;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(volume, ctx.currentTime);
+
+    src.connect(gain);
+    gain.connect(bus);
+    src.start(ctx.currentTime);
+    return true;
+  }
+
   private makeSoftClipCurve(amount = 22): Float32Array<ArrayBuffer> {
     const samples = 1024;
     const curve = new Float32Array(new ArrayBuffer(samples * 4));
@@ -277,6 +326,7 @@ export class RetroAudio {
     }
     if (!this.whiteNoiseBuffer || !this.pinkNoiseBuffer || !this.brownNoiseBuffer) {
       this.initNoiseBuffers(this.ctx);
+      this.preloadSamples(this.ctx);
     }
     return { ctx: this.ctx, bus: this.compressor };
   }
@@ -815,8 +865,9 @@ export class RetroAudio {
     lfo.stop(now + activeDur + 0.01);
   }
 
-  /** Massive cinematic solar flare beam (thunder sub-crack + soft-clipped solar roar + low-passed 65Hz hum). */
+  /** Massive solar flare beam (uses Sunlight beam.mp3 with procedural fallback). */
   public playSunRayFire(): void {
+    if (this.playDecodedSample('sunlightBeam', 0.9)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -1121,11 +1172,10 @@ export class RetroAudio {
   // ============================================================================
 
   /**
-   * Phase 2 Solar Awakening Transition:
-   * - Phase A (0.0s - 0.6s): Reverse-style brown noise vacuum inhale (lowpass 1200Hz -> 150Hz)
-   * - Phase B (0.6s+): Massive sub-bass shockwave drop (120Hz -> 28Hz over 0.8s) + low-passed rumble + Pharaoh roar
+   * Phase 2 Solar Awakening Transition (uses absorbing the sun.mp3 with procedural fallback).
    */
   public playSolarAwakening(_siphonDuration = 1.1): void {
+    if (this.playDecodedSample('absorbingSun', 0.92)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -1234,6 +1284,7 @@ export class RetroAudio {
    * formant-filtered breath noise, soft-saturated sub-bass throat growl, and stone-temple echo.
    */
   public playPharaohRoar(type: PharaohRoarType): void {
+    if (type === 'intro' && this.playDecodedSample('bossRoar', 0.9)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
