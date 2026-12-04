@@ -1386,44 +1386,39 @@ export class CartoonRenderer {
     const isSunRay = beam.fromSun;
 
     if (beam.warningTimer > 0) {
-      // Pulsing cartoon telegraph danger strip starting directly from the sun (or boss)!
+      // Soft pulsing danger glow strip (no hard dashed outline borders!)
       const pulse = 0.5 + 0.5 * Math.sin(time * 26);
-      const alpha = 0.2 + pulse * 0.32;
+      const alpha = 0.16 + pulse * 0.24;
       const stripWidth = isSunRay ? originX : VIRTUAL_WIDTH;
-      ctx.fillStyle = isSunRay
-        ? `rgba(255, 196, 48, ${alpha})`
-        : `rgba(255, 64, 48, ${alpha})`;
+      const warnGrad = ctx.createLinearGradient(0, beam.y - beam.height / 2, 0, beam.y + beam.height / 2);
+      if (isSunRay) {
+        warnGrad.addColorStop(0, 'rgba(255, 196, 48, 0)');
+        warnGrad.addColorStop(0.25, `rgba(255, 196, 48, ${alpha})`);
+        warnGrad.addColorStop(0.5, `rgba(255, 240, 150, ${alpha * 1.25})`);
+        warnGrad.addColorStop(0.75, `rgba(255, 196, 48, ${alpha})`);
+        warnGrad.addColorStop(1, 'rgba(255, 196, 48, 0)');
+      } else {
+        warnGrad.addColorStop(0, 'rgba(255, 64, 48, 0)');
+        warnGrad.addColorStop(0.25, `rgba(255, 64, 48, ${alpha})`);
+        warnGrad.addColorStop(0.5, `rgba(255, 150, 90, ${alpha * 1.2})`);
+        warnGrad.addColorStop(0.75, `rgba(255, 64, 48, ${alpha})`);
+        warnGrad.addColorStop(1, 'rgba(255, 64, 48, 0)');
+      }
+      ctx.fillStyle = warnGrad;
       ctx.fillRect(0, beam.y - beam.height / 2, stripWidth, beam.height);
 
-      ctx.strokeStyle = pulse > 0.5 ? '#ffdf4d' : '#ff3d2e';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([16, 10]);
-      ctx.beginPath();
-      ctx.moveTo(0, beam.y - beam.height / 2);
-      ctx.lineTo(stripWidth, beam.y - beam.height / 2);
-      ctx.moveTo(0, beam.y + beam.height / 2);
-      ctx.lineTo(stripWidth, beam.y + beam.height / 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // When fired from Pharaoh's moving sun disc, draw a blazing charge-up ring directly on the sun itself!
+      // Pure glowing solar charge core on the sun disc (no ink outline)
       if (isSunRay) {
         const chargeProg = 1 - beam.warningTimer / Math.max(0.01, beam.maxWarning);
-        const coreR = 14 + chargeProg * 28 + pulse * 6;
-        ctx.fillStyle = 'rgba(255, 250, 190, 0.75)';
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 3;
+        const coreR = 16 + chargeProg * 30 + pulse * 6;
+        const chargeGrad = ctx.createRadialGradient(originX, beam.y, 4, originX, beam.y, coreR * 1.35);
+        chargeGrad.addColorStop(0, 'rgba(255, 255, 235, 0.95)');
+        chargeGrad.addColorStop(0.55, 'rgba(255, 224, 96, 0.65)');
+        chargeGrad.addColorStop(1, 'rgba(255, 168, 40, 0)');
+        ctx.fillStyle = chargeGrad;
         ctx.beginPath();
-        ctx.arc(originX, beam.y, coreR, 0, Math.PI * 2);
+        ctx.arc(originX, beam.y, coreR * 1.35, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
-
-        // Converging solar lens ring
-        ctx.strokeStyle = '#ffdf4d';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(originX, beam.y, Math.max(8, (1 - chargeProg) * 76 + 18), 0, Math.PI * 2);
-        ctx.stroke();
       }
 
       // Warning exclamation emblem
@@ -1442,41 +1437,42 @@ export class CartoonRenderer {
       ctx.textBaseline = 'middle';
       ctx.fillText('!', warnX, beam.y + 1);
     } else if (beam.activeTimer > 0) {
-      // Full-screen firing Sun Ray / laser beam directly out of originX!
+      // Full-screen glowing Sun Ray / plasma beam directly out of originX (clean, no dark outer borders!)
       const wobble = Math.sin(time * 55) * 5;
       const h = beam.height + wobble;
+      const glowH = h * 1.45;
 
-      // Outer ink border
-      ctx.fillStyle = ink;
-      ctx.fillRect(0, beam.y - h / 2 - 4, originX, h + 8);
+      // Soft luminous outer solar aura (replaces harsh black ink border)
+      const beamGrad = ctx.createLinearGradient(0, beam.y - glowH / 2, 0, beam.y + glowH / 2);
+      beamGrad.addColorStop(0, 'rgba(255, 170, 38, 0)');
+      beamGrad.addColorStop(0.18, beam.color);
+      beamGrad.addColorStop(0.5, '#fffef4');
+      beamGrad.addColorStop(0.82, beam.color);
+      beamGrad.addColorStop(1, 'rgba(255, 170, 38, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(0, beam.y - glowH / 2, originX, glowH);
 
-      // Colored cartoon solar plasma body
-      ctx.fillStyle = beam.color;
-      ctx.fillRect(0, beam.y - h / 2, originX, h);
-
-      // Hot white core
-      ctx.fillStyle = '#fffef0';
-      ctx.fillRect(0, beam.y - h * 0.26, originX, h * 0.52);
+      // Bright incandescent hot core
+      ctx.fillStyle = '#fffef4';
+      ctx.fillRect(0, beam.y - h * 0.24, originX, h * 0.48);
 
       // Crackling speed lines streaming leftward from the sun
-      ctx.strokeStyle = isSunRay ? '#ffae2b' : beam.color;
+      ctx.strokeStyle = isSunRay ? 'rgba(255, 184, 54, 0.8)' : beam.color;
       ctx.lineWidth = 2.5;
       for (let i = 0; i < 4; i++) {
         const lx = (time * 1200 + i * 210) % Math.max(100, originX);
         ctx.beginPath();
-        ctx.moveTo(originX - lx, beam.y - h * 0.34);
-        ctx.lineTo(originX - lx - 48, beam.y + h * 0.34);
+        ctx.moveTo(originX - lx, beam.y - h * 0.3);
+        ctx.lineTo(originX - lx - 48, beam.y + h * 0.3);
         ctx.stroke();
       }
 
-      // Blazing rotating starburst origin flare right on the sun disc itself!
+      // Blazing rotating starburst origin flare right on the sun disc (no ink outline!)
       if (isSunRay) {
         ctx.save();
         ctx.translate(originX, beam.y);
         ctx.rotate(time * 16);
-        ctx.fillStyle = '#fff6b0';
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 3.5;
+        ctx.fillStyle = 'rgba(255, 246, 176, 0.92)';
         ctx.beginPath();
         for (let i = 0; i < 16; i++) {
           const ang = (i * Math.PI) / 8;
@@ -1488,11 +1484,10 @@ export class CartoonRenderer {
         }
         ctx.closePath();
         ctx.fill();
-        ctx.stroke();
 
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(0, 0, h * 0.34, 0, Math.PI * 2);
+        ctx.arc(0, 0, h * 0.38, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -2326,47 +2321,24 @@ export class CartoonRenderer {
       if (idleOnly && hand.state !== 'IDLE_FLOAT') continue;
       if (!idleOnly && hand.state === 'IDLE_FLOAT') continue;
 
-      // Dashed guided-lock telegraph sightline along missile's aimed heading during AIMING
+      // Small lock-on warning emblem right beside aiming rocket (trajectory line removed)
       if (hand.state === 'AIMING') {
         const pulse = 0.5 + 0.5 * Math.sin(time * 32);
         const dirX = -Math.cos(hand.rotation);
         const dirY = -Math.sin(hand.rotation);
-        const startX = hand.x + dirX * 28 * hand.scale;
-        const startY = hand.y + dirY * 28 * hand.scale;
-        const endX = startX + dirX * 920;
-        const endY = startY + dirY * 920;
-
+        const warnX = Math.max(40, Math.min(VIRTUAL_WIDTH - 40, hand.x + dirX * 52 * hand.scale));
+        const warnY = Math.max(36, Math.min(VIRTUAL_HEIGHT - 56, hand.y + dirY * 52 * hand.scale));
         ctx.save();
-        if (hand.guided) {
-          ctx.strokeStyle = hand.aimLocked
-            ? `rgba(47, 245, 225, ${0.65 + pulse * 0.35})`
-            : `rgba(47, 245, 225, ${0.38 + pulse * 0.28})`;
-        } else {
-          ctx.strokeStyle = hand.aimLocked
-            ? `rgba(255, 115, 38, ${0.55 + pulse * 0.35})`
-            : `rgba(255, 220, 92, ${0.32 + pulse * 0.25})`;
-        }
-        ctx.lineWidth = hand.aimLocked ? 3.5 : 2.5;
-        ctx.setLineDash(hand.guided ? [10, 6] : [14, 10]);
-        ctx.beginPath();
-        ctx.moveTo(startX, startY);
-        ctx.lineTo(endX, endY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Small cartoon lock-on warning emblem along sightline near launch point
-        const warnX = Math.max(40, Math.min(VIRTUAL_WIDTH - 40, hand.x + dirX * 56 * hand.scale));
-        const warnY = Math.max(36, Math.min(VIRTUAL_HEIGHT - 56, hand.y + dirY * 56 * hand.scale));
         ctx.fillStyle = hand.guided ? '#2ff5e1' : hand.aimLocked ? '#ff6a2b' : '#ffe052';
         ctx.strokeStyle = ink;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(warnX, warnY, 11 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.arc(warnX, warnY, 10 + pulse * 2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
         ctx.fillStyle = ink;
-        ctx.font = 'bold 16px Bangers, sans-serif';
+        ctx.font = 'bold 15px Bangers, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(hand.guided ? '◎' : '!', warnX, warnY + 1);

@@ -897,75 +897,133 @@ export class RetroAudio {
     core.stop(now + dur + 0.03);
   }
 
-  /** Mechanical lock-on click + jet/thruster ignition whoosh (sharper tracking whistle for homing). */
-  public playRocketLaunch(isHoming = true): void {
+  /** Crisp mechanical lock-on click/servo whirr when a rocket hand begins aiming. */
+  public playRocketAim(isHoming = true): void {
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
     const now = ctx.currentTime;
 
-    // 1. Crisp mechanical lock-on latch click
-    const click = this.createNoiseSource(ctx, false);
-    const cHp = ctx.createBiquadFilter();
-    cHp.type = 'bandpass';
-    cHp.frequency.setValueAtTime(isHoming ? 3200 : 2100, now);
-    cHp.Q.value = 4.0;
-    const cGain = ctx.createGain();
-    cGain.gain.setValueAtTime(0.26, now);
-    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
-    click.connect(cHp);
-    cHp.connect(cGain);
-    cGain.connect(bus);
-    click.start(now, this.randomNoiseOffset(false), 0.035);
+    // Mechanical latch snap
+    this.emitFilteredNoise(ctx, bus, now, 0.035, 'bandpass', isHoming ? 1900 : 1400, 3.0, 0.24);
 
-    // 2. Jet/thruster ignition whoosh (0.028s after click)
-    const ignStart = now + 0.028;
-    const dur = 0.42;
-    const jet = this.createNoiseSource(ctx, false);
-    const jetBp = ctx.createBiquadFilter();
-    jetBp.type = 'bandpass';
-    jetBp.Q.value = isHoming ? 1.8 : 1.25;
-    jetBp.frequency.setValueAtTime(340, ignStart);
-    jetBp.frequency.exponentialRampToValueAtTime(isHoming ? 2200 : 1550, ignStart + 0.14);
-    jetBp.frequency.exponentialRampToValueAtTime(460, ignStart + dur);
+    // Subtle pneumatic servo whirr (soft low-passed triangle)
+    const servo = ctx.createOscillator();
+    servo.type = 'triangle';
+    servo.frequency.setValueAtTime(isHoming ? 220 : 165, now + 0.02);
+    servo.frequency.exponentialRampToValueAtTime(isHoming ? 410 : 250, now + 0.18);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(950, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.005, now + 0.02);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+
+    servo.connect(lp);
+    lp.connect(gain);
+    gain.connect(bus);
+    servo.start(now + 0.02);
+    servo.stop(now + 0.22);
+  }
+
+  /** Bold, punchy rocket ignition thump + roaring soft-clipped jet afterburner whoosh. */
+  public playRocketLaunch(isHoming = true): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    const dur = 0.78;
+
+    // 1. Punchy rocket launch ignition thump (chest-felt kick)
+    const kick = ctx.createOscillator();
+    kick.type = 'sine';
+    kick.frequency.setValueAtTime(isHoming ? 195 : 170, now);
+    kick.frequency.exponentialRampToValueAtTime(44, now + 0.22);
+    const kickGain = ctx.createGain();
+    kickGain.gain.setValueAtTime(0.56, now);
+    kickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    kick.connect(kickGain);
+    kickGain.connect(bus);
+    kick.start(now);
+    kick.stop(now + 0.28);
+
+    // 2. Full-bodied roaring jet afterburner (brown + white noise through sweeping lowpass + soft-clip)
+    const brown = this.createBrownNoiseSource(ctx);
+    const white = this.createNoiseSource(ctx, false);
+    const whiteTrim = ctx.createGain();
+    whiteTrim.gain.setValueAtTime(0.45, now);
+
+    const jetLp = ctx.createBiquadFilter();
+    jetLp.type = 'lowpass';
+    jetLp.Q.setValueAtTime(1.8, now);
+    jetLp.frequency.setValueAtTime(340, now);
+    jetLp.frequency.exponentialRampToValueAtTime(isHoming ? 1150 : 980, now + 0.11);
+    jetLp.frequency.exponentialRampToValueAtTime(360, now + dur);
+
+    const clipper = this.createSoftClipper(ctx);
+    const postLp = ctx.createBiquadFilter();
+    postLp.type = 'lowpass';
+    postLp.frequency.setValueAtTime(1180, now);
 
     const jetGain = ctx.createGain();
-    jetGain.gain.setValueAtTime(0.005, ignStart);
-    jetGain.gain.linearRampToValueAtTime(0.32, ignStart + 0.065);
-    jetGain.gain.exponentialRampToValueAtTime(0.001, ignStart + dur);
+    jetGain.gain.setValueAtTime(0.01, now);
+    jetGain.gain.linearRampToValueAtTime(0.52, now + 0.055);
+    jetGain.gain.setValueAtTime(0.42, now + 0.26);
+    jetGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
-    jet.connect(jetBp);
-    jetBp.connect(jetGain);
+    brown.connect(jetLp);
+    white.connect(whiteTrim);
+    whiteTrim.connect(jetLp);
+    jetLp.connect(clipper);
+    clipper.connect(postLp);
+    postLp.connect(jetGain);
     jetGain.connect(bus);
-    jet.start(ignStart, this.randomNoiseOffset(false), dur + 0.02);
 
-    // 3. Thruster turbine whistle (guided missile gets sharper pulsing seeker whistle)
-    const osc = ctx.createOscillator();
-    osc.type = isHoming ? 'sawtooth' : 'triangle';
-    const oBp = ctx.createBiquadFilter();
-    oBp.type = 'bandpass';
-    oBp.frequency.setValueAtTime(isHoming ? 1150 : 520, ignStart);
-    oBp.Q.value = isHoming ? 3.2 : 1.5;
+    brown.start(now, this.randomBrownNoiseOffset(), dur + 0.03);
+    white.start(now, this.randomNoiseOffset(false), dur + 0.03);
 
+    // 3. Jet turbine streak (warm low-passed triangle; homing missile gets modulated seeker flutter)
+    const turb = ctx.createOscillator();
+    turb.type = 'triangle';
     if (isHoming) {
-      osc.frequency.setValueAtTime(420, ignStart);
-      osc.frequency.exponentialRampToValueAtTime(980, ignStart + 0.12);
-      osc.frequency.exponentialRampToValueAtTime(560, ignStart + 0.36);
+      turb.frequency.setValueAtTime(310, now);
+      turb.frequency.exponentialRampToValueAtTime(640, now + 0.16);
+      turb.frequency.exponentialRampToValueAtTime(340, now + 0.62);
     } else {
-      osc.frequency.setValueAtTime(190, ignStart);
-      osc.frequency.exponentialRampToValueAtTime(440, ignStart + 0.11);
-      osc.frequency.exponentialRampToValueAtTime(140, ignStart + 0.34);
+      turb.frequency.setValueAtTime(210, now);
+      turb.frequency.exponentialRampToValueAtTime(390, now + 0.14);
+      turb.frequency.exponentialRampToValueAtTime(145, now + 0.56);
     }
 
-    const oGain = ctx.createGain();
-    oGain.gain.setValueAtTime(isHoming ? 0.15 : 0.12, ignStart);
-    oGain.gain.exponentialRampToValueAtTime(0.001, ignStart + 0.38);
+    const turbLp = ctx.createBiquadFilter();
+    turbLp.type = 'lowpass';
+    turbLp.frequency.setValueAtTime(1050, now);
 
-    osc.connect(oBp);
-    oBp.connect(oGain);
-    oGain.connect(bus);
-    osc.start(ignStart);
-    osc.stop(ignStart + 0.4);
+    const turbGain = ctx.createGain();
+    turbGain.gain.setValueAtTime(0.01, now);
+    turbGain.gain.linearRampToValueAtTime(isHoming ? 0.24 : 0.18, now + 0.06);
+    turbGain.gain.exponentialRampToValueAtTime(0.001, now + 0.64);
+
+    if (isHoming) {
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(20, now);
+      const lfoAmt = ctx.createGain();
+      lfoAmt.gain.setValueAtTime(28, now);
+      lfo.connect(lfoAmt);
+      lfoAmt.connect(turb.frequency);
+      lfo.start(now);
+      lfo.stop(now + 0.66);
+    }
+
+    turb.connect(turbLp);
+    turbLp.connect(turbGain);
+    turbGain.connect(bus);
+    turb.start(now);
+    turb.stop(now + 0.66);
   }
 
   /** Metallic clang/damage tick when the player shoots a rocket hand. */

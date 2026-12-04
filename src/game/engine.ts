@@ -210,6 +210,9 @@ export class GameEngine {
         retroAudio.setWindIntensity(2);
         this.emitHudSnapshot();
       },
+      onRocketAim: (isHoming) => {
+        retroAudio.playRocketAim(isHoming);
+      },
       onRocketLaunch: (isHoming) => {
         retroAudio.playRocketLaunch(isHoming);
       },

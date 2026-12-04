@@ -50,6 +50,7 @@ export interface PharaohBehaviorCallbacks {
   onSolarAbsorbStart: (duration: number) => void;
   onPowerUpGrowth: () => void;
   onPhase2Complete: () => void;
+  onRocketAim: (isHoming: boolean) => void;
   onRocketLaunch: (isHoming: boolean) => void;
   onRocketDestroyed: (bonusDamage: number, superCharge: number, x: number, y: number) => void;
   onRocketHitPlayer: () => void;
@@ -578,7 +579,7 @@ export class PharaohBehavior {
       if (this.staggeredLaunchTimer <= 0) {
         const altY = this.chooseDistinctTargetY(player.y, this.lastLaunchTargetY);
         const isFinalGuided = this.staggeredPendingCount === 1;
-        const launched = this.startAimingIdleHand(boss, altY, isFinalGuided);
+        const launched = this.startAimingIdleHand(boss, altY, isFinalGuided, cb);
         if (launched) {
           this.lastLaunchTargetY = altY;
           cb.onRequestPose('rocket_command', 0.95);
@@ -610,7 +611,7 @@ export class PharaohBehavior {
         const firstTargetY = Math.max(76, Math.min(PLAY_FLOOR_Y - 70, player.y));
         // Phase 1 (1 rocket): guided! Phase 2 (3 rockets): first 2 go straight toward player, 3rd is guided!
         const firstIsGuided = totalToLaunch === 1;
-        const launched = this.startAimingIdleHand(boss, firstTargetY, firstIsGuided);
+        const launched = this.startAimingIdleHand(boss, firstTargetY, firstIsGuided, cb);
         if (launched) {
           this.lastLaunchTargetY = firstTargetY;
           // Hold the Spear Command pose cleanly across aim + launch (extended for 3-rocket salvo!)
@@ -639,7 +640,12 @@ export class PharaohBehavior {
     return Math.max(minY, Math.min(maxY, previousY + offset));
   }
 
-  private startAimingIdleHand(boss: BossState, targetY: number, guided: boolean): boolean {
+  private startAimingIdleHand(
+    boss: BossState,
+    targetY: number,
+    guided: boolean,
+    cb: PharaohBehaviorCallbacks
+  ): boolean {
     const candidates = this.rocketHands.filter(
       (h) => h.state === 'IDLE_FLOAT' && h.materializeProgress >= 0.9
     );
@@ -665,6 +671,7 @@ export class PharaohBehavior {
     hand.hitboxHalfH = 12 * this.bossScale;
 
     hand.x = Math.min(hand.x, boss.x + 115 * this.bossScale);
+    cb.onRocketAim(guided);
     return true;
   }
 
