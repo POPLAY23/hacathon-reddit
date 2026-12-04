@@ -87,6 +87,7 @@ export class GameEngine {
   private hitsTaken = 0;
   private superTickTimer = 0;
   private superWasReady = false;
+  private phase1TauntTriggered = false;
 
   private shakeMagnitude = 0;
   private shakeX = 0;
@@ -196,22 +197,24 @@ export class GameEngine {
         this.flashAlpha = Math.max(this.flashAlpha, alpha);
       },
       onSolarAbsorbStart: (duration) => {
-        retroAudio.playSolarAbsorb(duration);
+        retroAudio.playSolarAwakening(duration);
+        retroAudio.setWindIntensity(2);
       },
       onPowerUpGrowth: () => {
-        retroAudio.playPowerUpChord();
+        retroAudio.playSolarAwakeningBurst();
       },
       onPhase2Complete: () => {
         this.bannerText = 'PHASE 2 — FIGHT!';
         this.bannerTimer = 1.1;
         this.requestBossPose('roar', 0.65, true);
+        retroAudio.setWindIntensity(2);
         this.emitHudSnapshot();
       },
-      onRocketLaunch: () => {
-        retroAudio.playRocketWhoosh();
+      onRocketLaunch: (isHoming) => {
+        retroAudio.playRocketLaunch(isHoming);
       },
       onRocketDamaged: () => {
-        retroAudio.playHit(false);
+        retroAudio.playRocketHit();
       },
       onRocketHitPlayer: () => {
         this.damagePlayer();
@@ -220,7 +223,7 @@ export class GameEngine {
         this.requestBossPose(pose, duration, force);
       },
       onRocketDestroyed: (bonusDamage, superCharge) => {
-        retroAudio.playRocketExplode();
+        retroAudio.playRocketDestroy();
         this.addSuperCharge(superCharge);
         if (!this.boss.defeated && !this.isBossPhaseTransitionActive()) {
           this.boss.totalDamageTaken += bonusDamage;
@@ -230,17 +233,20 @@ export class GameEngine {
           if (!this.boss.immortal) {
             this.boss.hp = Math.max(0, this.boss.hp - bonusDamage);
           }
+          this.checkPharaohPhase1Taunt();
           if (this.checkPharaohPhase2Trigger()) {
             return;
           }
           if (!this.boss.immortal && this.boss.hp <= 0) {
             this.boss.defeated = true;
             this.boss.defeatTimer = 1.45;
+            this.requestBossPose('roar', 1.5, true);
             this.clearHostileHazards();
             this.bannerText = 'A KNOCKOUT!';
             this.bannerTimer = 1.45;
             this.flashAlpha = 0.55;
             this.addShake(16);
+            retroAudio.playPharaohRoar('defeat');
             retroAudio.playBossDefeat();
             this.spawnExplosion(this.boss.x, this.boss.y, '#ffe55c', 32);
           }
@@ -294,7 +300,7 @@ export class GameEngine {
       waveFreq: 0,
       age: 0,
       color: '#ffd447',
-      style: 'ankh',
+      style: 'chakram',
     }));
 
     this.beams = Array.from({ length: 4 }, () => ({
@@ -405,6 +411,7 @@ export class GameEngine {
 
   public previewBoss(bossId: BossId): void {
     this.phase = 'ready';
+    retroAudio.stopDesertWind();
     this.boss = this.createInitialBoss(bossId, this.mode);
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForPreview(this.boss);
@@ -431,6 +438,7 @@ export class GameEngine {
     this.hitsTaken = 0;
     this.superTickTimer = 0;
     this.superWasReady = false;
+    this.phase1TauntTriggered = false;
     this.shakeMagnitude = 0;
     this.flashAlpha = 0;
     this.bannerText = 'READY? WALLOP!';
@@ -444,6 +452,10 @@ export class GameEngine {
       this.pharaohBehavior.resetForStageStart(this.boss);
       this.bannerText = 'READY? WALLOP!';
       this.bannerTimer = 1.25;
+      retroAudio.startDesertWind(1);
+      retroAudio.playPharaohRoar('intro');
+    } else {
+      retroAudio.stopDesertWind();
     }
     // Kick off the fight with an intimidating opening battle-cry pose!
     this.requestBossPose('roar', 0.85, true);
@@ -461,6 +473,7 @@ export class GameEngine {
   public pause(): void {
     if (this.phase === 'playing') {
       this.phase = 'paused';
+      retroAudio.setWindPaused(true);
       this.emitHudSnapshot();
     }
   }
@@ -469,6 +482,7 @@ export class GameEngine {
     if (this.phase === 'paused') {
       this.phase = 'playing';
       this.lastFrameTime = performance.now();
+      retroAudio.setWindPaused(false);
       this.emitHudSnapshot();
     }
   }
@@ -481,6 +495,7 @@ export class GameEngine {
   }
 
   public destroy(): void {
+    retroAudio.stopDesertWind();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -1145,7 +1160,7 @@ export class GameEngine {
           b.telegraphTimer = 0.85;
           b.telegraphY = sunLock.y;
           this.requestBossPose('beam_charge', 0.9, true);
-          retroAudio.playTelegraph();
+          retroAudio.playSunRayCharge();
         } else {
           const beamY = Math.max(85, Math.min(PLAY_FLOOR_Y - 75, this.player.y));
           this.spawnBeamHazard(beamY, 770, false);
@@ -1154,7 +1169,7 @@ export class GameEngine {
           b.telegraphTimer = 0.85;
           b.telegraphY = beamY;
           this.requestBossPose('beam_charge', 0.9, true);
-          retroAudio.playTelegraph();
+          retroAudio.playSunRayCharge();
         }
       } else if (chosen === 'mortar_drop') {
         b.telegraphType = 'mortar';
@@ -1226,6 +1241,7 @@ export class GameEngine {
     const isWave = b.telegraphY === 1;
     if (isWave) {
       const count = b.enraged || this.escalationLevel >= 3 ? 5 : 4;
+      retroAudio.playKhopeshSlash(count);
       for (let i = 0; i < count; i++) {
         const yOff = (i - (count - 1) / 2) * 58;
         this.spawnProjectile({
@@ -1250,6 +1266,7 @@ export class GameEngine {
       const dy = this.player.y - originY;
       const baseAngle = Math.atan2(dy, dx);
       const count = b.enraged || this.escalationLevel >= 3 ? 5 : 3;
+      retroAudio.playKhopeshSlash(count);
       const spreadStep = 0.21;
       const speed = 310 * Math.min(1.45, speedMult);
 
@@ -1318,6 +1335,7 @@ export class GameEngine {
     slot.speed = cfg.baseScrollSpeed * speedMult;
     slot.segments = segments;
     slot.passed = false;
+    retroAudio.playObeliskSpawn();
   }
 
   private buildColumnSegments(
@@ -1417,6 +1435,7 @@ export class GameEngine {
     slot.age = 0;
     slot.color = cfg.palette.bladeColor;
     slot.style = cfg.bladeStyle;
+    retroAudio.playBladeSpinSpawn();
   }
 
   private spawnBeamHazard(y: number, originX = 770, fromSun = false): void {
@@ -1491,7 +1510,7 @@ export class GameEngine {
         beam.warningTimer -= dt;
         if (beam.warningTimer <= 0) {
           this.addShake(7);
-          retroAudio.playSuperBlast();
+          retroAudio.playSunRayFire();
         }
       } else if (beam.activeTimer > 0) {
         beam.activeTimer -= dt;
@@ -1556,11 +1575,10 @@ export class GameEngine {
               if (seg.destructible) {
                 seg.hp -= proj.damage;
                 seg.hitFlash = 0.08;
-                retroAudio.playHit(false);
                 if (seg.hp <= 0) {
                   seg.destroyed = true;
                   this.addSuperCharge(16);
-                  retroAudio.playBlockBreak();
+                  retroAudio.playObeliskDestroy();
                   this.spawnBlockDebris(
                     pillar.x + pillar.width / 2,
                     seg.y + seg.height / 2,
@@ -1568,6 +1586,7 @@ export class GameEngine {
                   );
                   this.spawnFloatingText(pillar.x + pillar.width / 2, seg.y + seg.height / 2, 'BREAK!', '#ffe55c', 0.95);
                 } else {
+                  retroAudio.playObeliskHit();
                   // Chipping stone crumbs & dust puff when block enters Damaged stage!
                   this.spawnHitSparks(proj.x, proj.y, '#ffe899', 4);
                   for (let c = 0; c < 3; c++) {
@@ -1646,6 +1665,23 @@ export class GameEngine {
     }
   }
 
+  private checkPharaohPhase1Taunt(): void {
+    const b = this.boss;
+    if (
+      this.isPharaohBoss() &&
+      this.pharaohBehavior.isPhase1() &&
+      !this.phase1TauntTriggered &&
+      !b.immortal &&
+      b.hp > 0 &&
+      b.hp <= b.maxHp * 0.5
+    ) {
+      this.phase1TauntTriggered = true;
+      this.requestBossPose('roar', 0.52, true);
+      retroAudio.playPharaohRoar('taunt');
+      this.addShake(5);
+    }
+  }
+
   private damageBoss(amount: number, weakPoint: boolean, hitX: number, hitY: number, grantSuper: boolean): void {
     const b = this.boss;
     if (b.defeated || this.isBossPhaseTransitionActive()) return;
@@ -1681,6 +1717,8 @@ export class GameEngine {
       b.hp = Math.max(0, b.hp - amount);
     }
 
+    this.checkPharaohPhase1Taunt();
+
     // Check Pharaoh Phase 2 Solar Absorption trigger (Boss Hunt after defeating Phase 1, or Endless Fury at 10k!)
     if (this.checkPharaohPhase2Trigger()) {
       return;
@@ -1695,6 +1733,9 @@ export class GameEngine {
       this.bannerTimer = 1.45;
       this.flashAlpha = 0.55;
       this.addShake(16);
+      if (this.isPharaohBoss()) {
+        retroAudio.playPharaohRoar('defeat');
+      }
       retroAudio.playBossDefeat();
       this.spawnExplosion(b.x, b.y, '#ffe55c', 32);
       this.emitHudSnapshot();
@@ -1748,6 +1789,7 @@ export class GameEngine {
 
   private finishRun(won: boolean): void {
     this.phase = won ? 'victory' : 'defeat';
+    retroAudio.stopDesertWind();
     this.emitHudSnapshot();
 
     const schedule = getDailySchedule();

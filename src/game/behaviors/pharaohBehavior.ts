@@ -50,7 +50,7 @@ export interface PharaohBehaviorCallbacks {
   onSolarAbsorbStart: (duration: number) => void;
   onPowerUpGrowth: () => void;
   onPhase2Complete: () => void;
-  onRocketLaunch: () => void;
+  onRocketLaunch: (isHoming: boolean) => void;
   onRocketDestroyed: (bonusDamage: number, superCharge: number, x: number, y: number) => void;
   onRocketHitPlayer: () => void;
   onRocketDamaged: () => void;
@@ -768,7 +768,7 @@ export class PharaohBehavior {
           hand.vx = Math.cos(launchAngle) * initialSpeed;
           hand.vy = Math.sin(launchAngle) * initialSpeed;
           hand.smokeAccum = 0;
-          cb.onRocketLaunch();
+          cb.onRocketLaunch(hand.guided);
           cb.addShake(3);
           const cuffX = hand.x + Math.cos(hand.rotation) * 34 * hand.scale;
           const cuffY = hand.y + Math.sin(hand.rotation) * 34 * hand.scale;

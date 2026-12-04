@@ -1,9 +1,12 @@
 import React from 'react';
 import { EngineStateSnapshot, SUPER_SEGMENTS } from '../game/types';
+import { VolumeControl } from './VolumeControl';
 
 interface HudOverlayProps {
   hud: EngineStateSnapshot;
+  volume: number;
   muted: boolean;
+  onVolumeChange: (nextVolume: number) => void;
   onToggleMute: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -14,7 +17,9 @@ interface HudOverlayProps {
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
+  volume,
   muted,
+  onVolumeChange,
   onToggleMute,
   onPause,
   onResume,
@@ -139,32 +144,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
 
-        {/* TOP RIGHT: Sound & Pause Controls */}
+        {/* TOP RIGHT: Volume Slider & Pause Controls */}
         <div className="pointer-events-auto flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onToggleMute}
-            title={muted ? 'Unmute SFX' : 'Mute SFX'}
-            className="cartoon-btn flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-[#f5deb3] text-[#1b110a]"
-          >
-            {muted ? (
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                <line x1="23" y1="9" x2="17" y2="15" />
-                <line x1="17" y1="9" x2="23" y2="15" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                <path d="M15.54 8.46a5 5 0 010 7.07" />
-                <path d="M19.07 4.93a10 10 0 010 14.14" />
-              </svg>
-            )}
-          </button>
+          <VolumeControl
+            volume={volume}
+            muted={muted}
+            onVolumeChange={onVolumeChange}
+            onToggleMute={onToggleMute}
+          />
 
           <button
             type="button"
-            onClick={hud.phase === 'paused' ? onResume : onPause}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (hud.phase === 'paused') onResume();
+              else onPause();
+            }}
             title="Pause (Esc / P)"
             className="cartoon-btn flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-[#ffe078] text-[#1b110a]"
           >

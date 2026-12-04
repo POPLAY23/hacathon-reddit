@@ -58,3 +58,32 @@
   background: radial-gradient(circle at center, transparent 58%, rgba(20, 12, 6, 0.45) 100%);
   pointer-events: none;
 }
+
+/* Egyptian-gold arcade volume slider thumb */
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ffe066;
+  border: 2px solid #1b110a;
+  box-shadow: 0 1px 0 #1b110a;
+  cursor: pointer;
+  transition: transform 80ms ease;
+}
+
+.volume-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #fff1a6;
+}
+
+.volume-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ffe066;
+  border: 2px solid #1b110a;
+  box-shadow: 0 1px 0 #1b110a;
+  cursor: pointer;
+}

@@ -40,7 +40,7 @@ export type ProjectileShape =
   | 'card';
 
 export type BladeStyle =
-  | 'ankh'
+  | 'chakram'
   | 'propeller'
   | 'gear'
   | 'cactus'

@@ -17,7 +17,7 @@ export const BOSS_CONFIGS: readonly BossConfig[] = [
     gapHeight: 148,
     attackPool: ['segmented_pillar', 'spinning_blade', 'aimed_volley', 'sweeping_beam'],
     projectileShape: 'scarab',
-    bladeStyle: 'ankh',
+    bladeStyle: 'chakram',
     weakPointOffset: { x: -42, y: -48, radius: 30 },
     bodyHitbox: { width: 175, height: 310 },
     badgeColor: '#f5b038',

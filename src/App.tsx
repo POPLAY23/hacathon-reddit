@@ -50,6 +50,7 @@ export const App: React.FC = () => {
   const [hud, setHud] = useState<EngineStateSnapshot>(INITIAL_HUD);
   const [lastResult, setLastResult] = useState<RunResult | null>(null);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [volume, setVolume] = useState(() => retroAudio.getVolume());
   const [muted, setMuted] = useState(() => retroAudio.isMuted());
   const [username, setUsername] = useState<string>(() => {
     try {
@@ -75,9 +76,17 @@ export const App: React.FC = () => {
     engineRef.current = engine;
   }, []);
 
+  const handleVolumeChange = useCallback((nextVolume: number) => {
+    retroAudio.unlock();
+    retroAudio.setVolume(nextVolume);
+    setVolume(retroAudio.getVolume());
+    setMuted(retroAudio.isMuted());
+  }, []);
+
   const handleToggleMute = useCallback(() => {
     retroAudio.unlock();
     const nextMuted = retroAudio.toggleMute();
+    setVolume(retroAudio.getVolume());
     setMuted(nextMuted);
   }, []);
 
@@ -141,12 +150,14 @@ export const App: React.FC = () => {
             schedule={schedule}
             selectedBossId={activeBossId}
             isDevOverride={devBossOverride !== null}
+            volume={volume}
             muted={muted}
             onStartMode={handleStartMode}
             onOpenLeaderboard={() => {
               retroAudio.playUiClick();
               setLeaderboardOpen(true);
             }}
+            onVolumeChange={handleVolumeChange}
             onToggleMute={handleToggleMute}
             onSelectDevBoss={(bId) => {
               retroAudio.playUiClick();
@@ -158,7 +169,9 @@ export const App: React.FC = () => {
         {screen === 'playing' && (
           <HudOverlay
             hud={hud}
+            volume={volume}
             muted={muted}
+            onVolumeChange={handleVolumeChange}
             onToggleMute={handleToggleMute}
             onPause={() => engineRef.current?.pause()}
             onResume={() => engineRef.current?.resume()}

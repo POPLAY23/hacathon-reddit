@@ -2,14 +2,17 @@ import React, { useState } from 'react';
 import { BOSS_CONFIGS, getBossConfig } from '../game/bosses';
 import { DAY_NAMES } from '../game/dailyScheduler';
 import { BossId, DailyScheduleInfo, GameMode } from '../game/types';
+import { VolumeControl } from './VolumeControl';
 
 interface ModeSelectMenuProps {
   schedule: DailyScheduleInfo;
   selectedBossId: BossId;
   isDevOverride: boolean;
+  volume: number;
   muted: boolean;
   onStartMode: (mode: GameMode) => void;
   onOpenLeaderboard: () => void;
+  onVolumeChange: (nextVolume: number) => void;
   onToggleMute: () => void;
   onSelectDevBoss: (bossId: BossId | null) => void;
 }
@@ -18,9 +21,11 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
   schedule,
   selectedBossId,
   isDevOverride,
+  volume,
   muted,
   onStartMode,
   onOpenLeaderboard,
+  onVolumeChange,
   onToggleMute,
   onSelectDevBoss,
 }) => {
@@ -53,14 +58,12 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
           >
             🏆 LEADERBOARD
           </button>
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="cartoon-btn rounded-xl bg-[#f5deb3] px-2.5 py-1.5 text-sm font-bold text-[#1b110a]"
-            title={muted ? 'Unmute SFX' : 'Mute SFX'}
-          >
-            {muted ? '🔇' : '🔊'}
-          </button>
+          <VolumeControl
+            volume={volume}
+            muted={muted}
+            onVolumeChange={onVolumeChange}
+            onToggleMute={onToggleMute}
+          />
           {isDevMode && (
             <button
               type="button"

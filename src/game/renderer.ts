@@ -1299,8 +1299,8 @@ export class CartoonRenderer {
     ctx.strokeStyle = ink;
     ctx.lineWidth = 3;
 
-    if (blade.style === 'ankh') {
-      // 4-pointed golden spinning Ankh / Sun-scarab buzzsaw!
+    if (blade.style === 'chakram') {
+      // 8-toothed Golden Chakram / Solar Blade buzzsaw!
       const teeth = 8;
       ctx.beginPath();
       for (let i = 0; i < teeth * 2; i++) {
@@ -2007,7 +2007,7 @@ export class CartoonRenderer {
   }
 
   /**
-   * BOSS #1: PHARAOH / RA — Flying 1930s Cuphead-style Genie Upper-Half Sun God (No Legs!)
+   * BOSS #1: PHARAOH PILLAR — Flying 1930s Cuphead-style Ancient Pharaoh / Golden Colossus
    * Dynamically switches between 5 custom-drawn attack pose sprites + rubber-hose VFX!
    */
   private drawPharaohPillarBoss(
