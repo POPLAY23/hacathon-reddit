@@ -874,9 +874,9 @@ export class RetroAudio {
     lfo.stop(now + activeDur + 0.01);
   }
 
-  /** Massive solar flare beam (uses Sunlight beam.mp3 trimmed to match 0.65s beam visual). */
+  /** Massive solar flare beam (uses adjuststes beam sound V2.mp3 with procedural fallback). */
   public playSunRayFire(): void {
-    if (this.playDecodedSample('sunlightBeam', 0.9, 0.68)) return;
+    if (this.playDecodedSample('sunlightBeam', 0.9)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
