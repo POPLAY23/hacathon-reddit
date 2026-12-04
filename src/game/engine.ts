@@ -1156,7 +1156,7 @@ export class GameEngine {
       if (chosen === 'sweeping_beam') {
         if (this.isPharaohBoss()) {
           // Sun Ray fires directly from the moving personal sun disc itself, NOT the boss!
-          const sunLock = this.pharaohBehavior.lockSunForBeam(0.85 + 0.65);
+          const sunLock = this.pharaohBehavior.lockSunForBeam(0.85 + 1.15);
           this.spawnBeamHazard(sunLock.y, sunLock.originX, true);
           b.telegraphType = 'beam';
           b.telegraphDuration = 0.85;
@@ -1204,7 +1204,7 @@ export class GameEngine {
       if (!this.isPharaohBoss()) {
         b.mouthOpenAmount = 1;
       }
-      this.requestBossPose('beam_fire', 0.72, true);
+      this.requestBossPose('beam_fire', 1.2, true);
       this.addShake(6);
       return;
     }
@@ -1452,8 +1452,8 @@ export class GameEngine {
     slot.height = fromSun ? 58 : 54;
     slot.maxWarning = 0.85;
     slot.warningTimer = 0.85;
-    slot.maxActive = 0.65;
-    slot.activeTimer = 0.65;
+    slot.maxActive = 1.15;
+    slot.activeTimer = 1.15;
     slot.color = this.boss.config.palette.beamColor;
   }
 
