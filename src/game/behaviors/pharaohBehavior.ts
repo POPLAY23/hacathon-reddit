@@ -140,6 +140,7 @@ export class PharaohBehavior {
       vy: 0,
       rotation: slot.idleRot,
       scale: PHARAOH_PHASE1_SCALE,
+      guided: true,
       hp: ROCKET_HAND_MAX_HP,
       maxHp: ROCKET_HAND_MAX_HP,
       hitFlashTimer: 0,
@@ -571,12 +572,13 @@ export class PharaohBehavior {
     cadence: number,
     cb: PharaohBehaviorCallbacks
   ): void {
-    // Handle staggered multi-rocket salvo launches in Phase 2 (all 3 rockets!)
+    // Handle staggered multi-rocket salvo launches in Phase 2 (2 straight-line aimed + 1 final guided missile!)
     if (this.staggeredPendingCount > 0) {
       this.staggeredLaunchTimer -= dt;
       if (this.staggeredLaunchTimer <= 0) {
         const altY = this.chooseDistinctTargetY(player.y, this.lastLaunchTargetY);
-        const launched = this.startAimingIdleHand(boss, altY);
+        const isFinalGuided = this.staggeredPendingCount === 1;
+        const launched = this.startAimingIdleHand(boss, altY, isFinalGuided);
         if (launched) {
           this.lastLaunchTargetY = altY;
           cb.onRequestPose('rocket_command', 0.95);
@@ -604,11 +606,13 @@ export class PharaohBehavior {
       }
 
       if (idleHands.length > 0) {
+        const totalToLaunch = wantsTriple ? Math.min(3, idleHands.length) : 1;
         const firstTargetY = Math.max(76, Math.min(PLAY_FLOOR_Y - 70, player.y));
-        const launched = this.startAimingIdleHand(boss, firstTargetY);
+        // Phase 1 (1 rocket): guided! Phase 2 (3 rockets): first 2 go straight toward player, 3rd is guided!
+        const firstIsGuided = totalToLaunch === 1;
+        const launched = this.startAimingIdleHand(boss, firstTargetY, firstIsGuided);
         if (launched) {
           this.lastLaunchTargetY = firstTargetY;
-          const totalToLaunch = wantsTriple ? Math.min(3, idleHands.length) : 1;
           // Hold the Spear Command pose cleanly across aim + launch (extended for 3-rocket salvo!)
           cb.onRequestPose('rocket_command', totalToLaunch >= 3 ? 1.85 : 1.05);
           if (totalToLaunch > 1) {
@@ -635,7 +639,7 @@ export class PharaohBehavior {
     return Math.max(minY, Math.min(maxY, previousY + offset));
   }
 
-  private startAimingIdleHand(boss: BossState, targetY: number): boolean {
+  private startAimingIdleHand(boss: BossState, targetY: number, guided: boolean): boolean {
     const candidates = this.rocketHands.filter(
       (h) => h.state === 'IDLE_FLOAT' && h.materializeProgress >= 0.9
     );
@@ -649,6 +653,7 @@ export class PharaohBehavior {
     hand.aimDuration = 0.62;
     hand.aimLocked = false;
     hand.aimLockedY = targetY;
+    hand.guided = guided;
     hand.maxHp = ROCKET_HAND_MAX_HP;
     hand.hp = ROCKET_HAND_MAX_HP;
     hand.respawnDuration = this.phaseState === 'PHASE_2' ? 2.5 : 3.2;
@@ -729,11 +734,13 @@ export class PharaohBehavior {
           hand.y += (hand.aimLockedY - hand.y) * Math.min(1, dt * 16);
         }
 
-        // Point the guided missile nose directly toward the player as it locks on!
-        const toPlayerAngle = Math.atan2(player.y - hand.y, player.x - hand.x);
-        let aimRot = ((toPlayerAngle - Math.PI + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-        aimRot = Math.max(-0.68, Math.min(0.68, aimRot));
-        hand.rotation = lerpAngle(hand.rotation, aimRot, Math.min(1, dt * 12));
+        // Aim nose toward the player's position; freeze heading once aimLocked so straight-line rockets telegraph cleanly!
+        if (!hand.aimLocked || hand.guided) {
+          const toPlayerAngle = Math.atan2(player.y - hand.y, player.x - hand.x);
+          let aimRot = ((toPlayerAngle - Math.PI + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          aimRot = Math.max(-0.82, Math.min(0.82, aimRot));
+          hand.rotation = lerpAngle(hand.rotation, aimRot, Math.min(1, dt * 14));
+        }
 
         if (Math.random() < 0.45) {
           const cuffX = hand.x + Math.cos(hand.rotation) * 34 * hand.scale;
@@ -745,7 +752,9 @@ export class PharaohBehavior {
             vy: Math.sin(hand.rotation) * (60 + Math.random() * 80) + (Math.random() - 0.5) * 60,
             size: 4 + Math.random() * 4,
             life: 0.2 + Math.random() * 0.12,
-            color: Math.random() < 0.5 ? '#ffaa2b' : '#fff399',
+            color: hand.guided
+              ? Math.random() < 0.5 ? '#2ff5e1' : '#ff5978'
+              : Math.random() < 0.5 ? '#ffaa2b' : '#fff399',
             shape: 'spark',
             outline: true,
           });
@@ -755,7 +764,7 @@ export class PharaohBehavior {
           hand.state = 'ROCKET_FLYING';
           hand.stateTimer = 0;
           const launchAngle = Math.PI + hand.rotation;
-          const initialSpeed = 245;
+          const initialSpeed = hand.guided ? 245 : 290;
           hand.vx = Math.cos(launchAngle) * initialSpeed;
           hand.vy = Math.sin(launchAngle) * initialSpeed;
           hand.smokeAccum = 0;
@@ -763,18 +772,20 @@ export class PharaohBehavior {
           cb.addShake(3);
           const cuffX = hand.x + Math.cos(hand.rotation) * 34 * hand.scale;
           const cuffY = hand.y + Math.sin(hand.rotation) * 34 * hand.scale;
-          cb.spawnHitSparks(cuffX, cuffY, '#ffbe3d', 8);
+          cb.spawnHitSparks(cuffX, cuffY, hand.guided ? '#2ff5e1' : '#ffbe3d', 8);
         }
       } else if (hand.state === 'ROCKET_FLYING') {
         hand.stateTimer += dt;
 
-        // Guided homing missile steering with fair arcade turn-rate cap & close-pass cutoff!
-        const maxSpeed = this.phaseState === 'PHASE_2' ? 535 : 490;
-        const accel = 460;
+        // Straight-line aimed rockets hold their exact locked trajectory; guided rockets curve toward the player!
+        const maxSpeed = hand.guided
+          ? this.phaseState === 'PHASE_2' ? 535 : 490
+          : 580;
+        const accel = hand.guided ? 460 : 540;
         const curSpeed = Math.min(maxSpeed, Math.hypot(hand.vx, hand.vy) + accel * dt);
         let heading = Math.atan2(hand.vy, hand.vx);
 
-        const canHome = hand.x > player.x + 48 && hand.stateTimer < 2.25;
+        const canHome = hand.guided && hand.x > player.x + 48 && hand.stateTimer < 2.25;
         if (canHome) {
           const desired = Math.atan2(player.y - hand.y, player.x - hand.x);
           let diff = ((desired - heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;

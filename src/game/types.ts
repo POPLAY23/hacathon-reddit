@@ -295,6 +295,7 @@ export interface RocketHandEntity {
   vy: number;
   rotation: number; // 0 = pointing horizontally left
   scale: number;
+  guided: boolean; // true = homing guided missile, false = straight-line aimed shot
   hp: number;
   maxHp: number;
   hitFlashTimer: number;

@@ -2337,11 +2337,17 @@ export class CartoonRenderer {
         const endY = startY + dirY * 920;
 
         ctx.save();
-        ctx.strokeStyle = hand.aimLocked
-          ? `rgba(255, 115, 38, ${0.55 + pulse * 0.35})`
-          : `rgba(255, 220, 92, ${0.32 + pulse * 0.25})`;
+        if (hand.guided) {
+          ctx.strokeStyle = hand.aimLocked
+            ? `rgba(47, 245, 225, ${0.65 + pulse * 0.35})`
+            : `rgba(47, 245, 225, ${0.38 + pulse * 0.28})`;
+        } else {
+          ctx.strokeStyle = hand.aimLocked
+            ? `rgba(255, 115, 38, ${0.55 + pulse * 0.35})`
+            : `rgba(255, 220, 92, ${0.32 + pulse * 0.25})`;
+        }
         ctx.lineWidth = hand.aimLocked ? 3.5 : 2.5;
-        ctx.setLineDash([14, 10]);
+        ctx.setLineDash(hand.guided ? [10, 6] : [14, 10]);
         ctx.beginPath();
         ctx.moveTo(startX, startY);
         ctx.lineTo(endX, endY);
@@ -2351,7 +2357,7 @@ export class CartoonRenderer {
         // Small cartoon lock-on warning emblem along sightline near launch point
         const warnX = Math.max(40, Math.min(VIRTUAL_WIDTH - 40, hand.x + dirX * 56 * hand.scale));
         const warnY = Math.max(36, Math.min(VIRTUAL_HEIGHT - 56, hand.y + dirY * 56 * hand.scale));
-        ctx.fillStyle = hand.aimLocked ? '#ff6a2b' : '#ffe052';
+        ctx.fillStyle = hand.guided ? '#2ff5e1' : hand.aimLocked ? '#ff6a2b' : '#ffe052';
         ctx.strokeStyle = ink;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
@@ -2363,7 +2369,7 @@ export class CartoonRenderer {
         ctx.font = 'bold 16px Bangers, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('!', warnX, warnY + 1);
+        ctx.fillText(hand.guided ? '◎' : '!', warnX, warnY + 1);
         ctx.restore();
       }
 
@@ -2437,8 +2443,8 @@ export class CartoonRenderer {
       const flicker = Math.sin(hand.flamePhase) * 9;
       const flicker2 = Math.cos(hand.flamePhase * 1.35) * 6;
 
-      // Outer orange-red cartoon flame with thick black outline
-      ctx.fillStyle = '#ff5a1f';
+      // Outer cartoon flame (electric turquoise for guided seeker, fiery orange-red for straight rockets!)
+      ctx.fillStyle = hand.guided ? '#18d4c8' : '#ff5a1f';
       ctx.beginPath();
       ctx.moveTo(28, -12);
       ctx.quadraticCurveTo(58 + flicker * 0.5, -18, 86 + flicker, 0);
@@ -2447,8 +2453,8 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Middle bright golden flame
-      ctx.fillStyle = '#ffd23f';
+      // Middle bright flame
+      ctx.fillStyle = hand.guided ? '#94fff6' : '#ffd23f';
       ctx.beginPath();
       ctx.moveTo(29, -8);
       ctx.quadraticCurveTo(50, -11, 68 + flicker2, 0);
@@ -2466,11 +2472,13 @@ export class CartoonRenderer {
       ctx.fill();
     }
 
-    // 2. ORANGE-GOLD TELEGRAPH CHARGE GLOW AT DETACHED CUFF WHEN AIMING
+    // 2. TELEGRAPH CHARGE GLOW AT DETACHED CUFF WHEN AIMING
     if (isAiming) {
       const glowPulse = 0.65 + 0.35 * Math.sin(time * 28);
       ctx.save();
-      ctx.fillStyle = `rgba(255, 165, 38, ${0.48 * glowPulse})`;
+      ctx.fillStyle = hand.guided
+        ? `rgba(47, 245, 225, ${0.52 * glowPulse})`
+        : `rgba(255, 165, 38, ${0.48 * glowPulse})`;
       ctx.beginPath();
       ctx.arc(30, 0, 22 + glowPulse * 6, 0, Math.PI * 2);
       ctx.fill();
