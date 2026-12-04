@@ -264,22 +264,31 @@ export class RetroAudio {
 
   private playDecodedSample(
     key: 'sunlightBeam' | 'absorbingSun' | 'bossRoar',
-    volume = 0.85
+    volume = 0.85,
+    maxDuration?: number
   ): boolean {
     const buffer = this.sampleBuffers[key];
     const audio = this.getReadyBus();
     if (!buffer || !audio) return false;
 
     const { ctx, bus } = audio;
+    const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, ctx.currentTime);
+    gain.gain.setValueAtTime(volume, now);
 
     src.connect(gain);
     gain.connect(bus);
-    src.start(ctx.currentTime);
+    src.start(now);
+
+    if (maxDuration !== undefined && maxDuration > 0.1 && buffer.duration > maxDuration) {
+      const fadeStart = now + Math.max(0.05, maxDuration - 0.14);
+      gain.gain.setValueAtTime(volume, fadeStart);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + maxDuration);
+      src.stop(now + maxDuration + 0.02);
+    }
     return true;
   }
 
@@ -865,9 +874,9 @@ export class RetroAudio {
     lfo.stop(now + activeDur + 0.01);
   }
 
-  /** Massive solar flare beam (uses Sunlight beam.mp3 with procedural fallback). */
+  /** Massive solar flare beam (uses Sunlight beam.mp3 trimmed to match 0.65s beam visual). */
   public playSunRayFire(): void {
-    if (this.playDecodedSample('sunlightBeam', 0.9)) return;
+    if (this.playDecodedSample('sunlightBeam', 0.9, 0.68)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
