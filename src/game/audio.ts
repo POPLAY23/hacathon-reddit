@@ -32,9 +32,11 @@ export class RetroAudio {
   private compressor: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
 
-  // Pre-allocated noise buffers reused across all SFX and looping ambience
+  // Pre-allocated noise buffers & saturation curve reused across all SFX and looping ambience
   private whiteNoiseBuffer: AudioBuffer | null = null;
   private pinkNoiseBuffer: AudioBuffer | null = null;
+  private brownNoiseBuffer: AudioBuffer | null = null;
+  private softClipCurve: Float32Array<ArrayBuffer> | null = null;
 
   private volume: number = DEFAULT_VOLUME; // 0..100
   private muted: boolean = false;
@@ -209,6 +211,60 @@ export class RetroAudio {
       pinkData[endIdx] = pinkData[endIdx] * (1 - t) + pinkData[i] * t;
     }
     this.pinkNoiseBuffer = pinkBuf;
+
+    // 3. Seamless 4-second brown noise buffer for deep, warm sub-rumbles & solar flares
+    const brownLen = Math.floor(sampleRate * 4);
+    const brownBuf = ctx.createBuffer(1, brownLen, sampleRate);
+    const brownData = brownBuf.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < brownLen; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      brownData[i] = Math.max(-1, Math.min(1, lastOut * 3.4));
+    }
+    const brownFade = Math.min(Math.floor(sampleRate * 0.25), Math.floor(brownLen / 4));
+    for (let i = 0; i < brownFade; i++) {
+      const t = i / brownFade;
+      const endIdx = brownLen - brownFade + i;
+      brownData[endIdx] = brownData[endIdx] * (1 - t) + brownData[i] * t;
+    }
+    this.brownNoiseBuffer = brownBuf;
+
+    // 4. Pre-baked warm soft-clipping WaveShaper curve
+    this.softClipCurve = this.makeSoftClipCurve(22);
+  }
+
+  private makeSoftClipCurve(amount = 22): Float32Array<ArrayBuffer> {
+    const samples = 1024;
+    const curve = new Float32Array(new ArrayBuffer(samples * 4));
+    const k = Math.max(1, amount);
+    for (let i = 0; i < samples; i++) {
+      const x = (i * 2) / samples - 1;
+      curve[i] = ((Math.PI + k) * x) / (Math.PI + k * Math.abs(x));
+    }
+    return curve;
+  }
+
+  private createSoftClipper(ctx: AudioContext): WaveShaperNode {
+    if (!this.softClipCurve) {
+      this.softClipCurve = this.makeSoftClipCurve(22);
+    }
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.softClipCurve;
+    shaper.oversample = '2x';
+    return shaper;
+  }
+
+  private createBrownNoiseSource(ctx: AudioContext): AudioBufferSourceNode {
+    const src = ctx.createBufferSource();
+    src.buffer = this.brownNoiseBuffer;
+    src.loop = true;
+    return src;
+  }
+
+  private randomBrownNoiseOffset(): number {
+    if (!this.brownNoiseBuffer) return 0;
+    return Math.random() * Math.max(0.1, this.brownNoiseBuffer.duration - 0.1);
   }
 
   private getReadyBus(): { ctx: AudioContext; bus: AudioNode } | null {
@@ -219,7 +275,7 @@ export class RetroAudio {
     if (!this.ctx || !this.compressor || this.ctx.state !== 'running') {
       return null;
     }
-    if (!this.whiteNoiseBuffer || !this.pinkNoiseBuffer) {
+    if (!this.whiteNoiseBuffer || !this.pinkNoiseBuffer || !this.brownNoiseBuffer) {
       this.initNoiseBuffers(this.ctx);
     }
     return { ctx: this.ctx, bus: this.compressor };
@@ -676,144 +732,169 @@ export class RetroAudio {
     }
   }
 
-  /** Rising high-energy static hum/whine lasting exactly 0.85s while Sun Ray locks & warns. */
+  /** Warm 0.85s solar power draw + sizzling crackling plasma, cutting cleanly 20ms before fire. */
   public playSunRayCharge(): void {
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
     const now = ctx.currentTime;
-    const dur = 0.85;
+    const activeDur = 0.83; // Leaves a 20ms breath before the 0.85s blast hits
 
-    // 1. Rising turbine/energy whine (pair of detuned non-harmonic oscillators)
-    const freqs = [
-      { start: 118, end: 760, type: 'sawtooth' as OscillatorType, peak: 0.14 },
-      { start: 173, end: 1130, type: 'triangle' as OscillatorType, peak: 0.11 },
-    ];
-    for (const f of freqs) {
-      const osc = ctx.createOscillator();
-      osc.type = f.type;
-      osc.frequency.setValueAtTime(f.start, now);
-      osc.frequency.exponentialRampToValueAtTime(f.end, now + dur);
+    // Layer 1: Deep warm power draw (sine + triangle sweeping 90Hz -> 280Hz)
+    const drawFilter = ctx.createBiquadFilter();
+    drawFilter.type = 'lowpass';
+    drawFilter.frequency.setValueAtTime(520, now);
+    drawFilter.frequency.linearRampToValueAtTime(860, now + activeDur);
 
-      const filt = ctx.createBiquadFilter();
-      filt.type = 'bandpass';
-      filt.frequency.setValueAtTime(f.start * 2.2, now);
-      filt.frequency.exponentialRampToValueAtTime(f.end * 2.4, now + dur);
-      filt.Q.value = 2.5;
+    const drawGain = ctx.createGain();
+    drawGain.gain.setValueAtTime(0.005, now);
+    drawGain.gain.exponentialRampToValueAtTime(0.28, now + activeDur - 0.02);
+    drawGain.gain.linearRampToValueAtTime(0.0001, now + activeDur);
 
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(f.peak, now + dur * 0.88);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    const sineOsc = ctx.createOscillator();
+    sineOsc.type = 'sine';
+    sineOsc.frequency.setValueAtTime(90, now);
+    sineOsc.frequency.exponentialRampToValueAtTime(280, now + activeDur);
 
-      osc.connect(filt);
-      filt.connect(gain);
-      gain.connect(bus);
-      osc.start(now);
-      osc.stop(now + dur + 0.01);
-    }
+    const triOsc = ctx.createOscillator();
+    triOsc.type = 'triangle';
+    triOsc.frequency.setValueAtTime(90, now);
+    triOsc.frequency.exponentialRampToValueAtTime(280, now + activeDur);
 
-    // 2. Rising static crackle hiss with subtle 24Hz energy flutter
-    const stat = this.createNoiseSource(ctx, false);
+    const triMix = ctx.createGain();
+    triMix.gain.setValueAtTime(0.55, now);
+
+    sineOsc.connect(drawFilter);
+    triOsc.connect(triMix);
+    triMix.connect(drawFilter);
+    drawFilter.connect(drawGain);
+    drawGain.connect(bus);
+
+    sineOsc.start(now);
+    triOsc.start(now);
+    sineOsc.stop(now + activeDur + 0.01);
+    triOsc.stop(now + activeDur + 0.01);
+
+    // Layer 2: Sizzling crackling solar plasma (pink/white noise through 400Hz -> 1600Hz bandpass + 18Hz tremolo LFO)
+    const plasmaPink = this.createNoiseSource(ctx, true);
+    const plasmaWhite = this.createNoiseSource(ctx, false);
+    const whiteTrim = ctx.createGain();
+    whiteTrim.gain.setValueAtTime(0.45, now);
+
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(600, now);
-    bp.frequency.exponentialRampToValueAtTime(4200, now + dur);
-    bp.Q.value = 2.0;
+    bp.frequency.setValueAtTime(400, now);
+    bp.frequency.exponentialRampToValueAtTime(1600, now + activeDur);
+    bp.Q.value = 3.6;
 
-    const flutterGain = ctx.createGain();
-    flutterGain.gain.setValueAtTime(0.65, now);
+    const tremoloGain = ctx.createGain();
+    tremoloGain.gain.setValueAtTime(0.7, now);
     const lfo = ctx.createOscillator();
     lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(24, now);
-    const lfoAmt = ctx.createGain();
-    lfoAmt.gain.setValueAtTime(0.3, now);
-    lfo.connect(lfoAmt);
-    lfoAmt.connect(flutterGain.gain);
+    lfo.frequency.setValueAtTime(18, now);
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.setValueAtTime(0.28, now);
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(tremoloGain.gain);
 
-    const sGain = ctx.createGain();
-    sGain.gain.setValueAtTime(0.001, now);
-    sGain.gain.linearRampToValueAtTime(0.24, now + dur * 0.92);
-    sGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    const plasmaEnv = ctx.createGain();
+    plasmaEnv.gain.setValueAtTime(0.005, now);
+    plasmaEnv.gain.exponentialRampToValueAtTime(0.32, now + activeDur - 0.02);
+    plasmaEnv.gain.linearRampToValueAtTime(0.0001, now + activeDur);
 
-    stat.connect(bp);
-    bp.connect(flutterGain);
-    flutterGain.connect(sGain);
-    sGain.connect(bus);
+    plasmaPink.connect(bp);
+    plasmaWhite.connect(whiteTrim);
+    whiteTrim.connect(bp);
+    bp.connect(tremoloGain);
+    tremoloGain.connect(plasmaEnv);
+    plasmaEnv.connect(bus);
 
-    stat.start(now, this.randomNoiseOffset(false), dur + 0.01);
+    plasmaPink.start(now, this.randomNoiseOffset(true), activeDur + 0.01);
+    plasmaWhite.start(now, this.randomNoiseOffset(false), activeDur + 0.01);
     lfo.start(now);
-    lfo.stop(now + dur + 0.01);
+    lfo.stop(now + activeDur + 0.01);
   }
 
-  /** Massive, searing full-screen Sun Ray beam blast (sawtooth/noise roar + heavy low-end impact). */
+  /** Massive cinematic solar flare beam (thunder sub-crack + soft-clipped solar roar + low-passed 65Hz hum). */
   public playSunRayFire(): void {
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
     const now = ctx.currentTime;
-    const dur = 0.68;
+    const dur = 0.72;
 
-    // 1. Heavy low-end concussive beam ignition impact
-    const punch = ctx.createOscillator();
-    punch.type = 'triangle';
-    punch.frequency.setValueAtTime(115, now);
-    punch.frequency.exponentialRampToValueAtTime(34, now + 0.28);
-    const pGain = ctx.createGain();
-    pGain.gain.setValueAtTime(0.45, now);
-    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-    punch.connect(pGain);
-    pGain.connect(bus);
-    punch.start(now);
-    punch.stop(now + 0.34);
+    // Layer 1: Initial chest-thumping thunder crack (sine pitch drop 160Hz -> 35Hz in 0.25s)
+    const thunder = ctx.createOscillator();
+    thunder.type = 'sine';
+    thunder.frequency.setValueAtTime(160, now);
+    thunder.frequency.exponentialRampToValueAtTime(35, now + 0.25);
 
-    // 2. Layered searing sawtooth beam roar with jitter modulation
-    const beamOsc1 = ctx.createOscillator();
-    beamOsc1.type = 'sawtooth';
-    beamOsc1.frequency.setValueAtTime(108, now);
-    beamOsc1.frequency.linearRampToValueAtTime(86, now + dur);
+    const tGain = ctx.createGain();
+    tGain.gain.setValueAtTime(0.62, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
 
-    const beamOsc2 = ctx.createOscillator();
-    beamOsc2.type = 'sawtooth';
-    beamOsc2.frequency.setValueAtTime(167, now);
-    beamOsc2.frequency.linearRampToValueAtTime(124, now + dur);
+    thunder.connect(tGain);
+    tGain.connect(bus);
+    thunder.start(now);
+    thunder.stop(now + 0.36);
 
-    const beamLp = ctx.createBiquadFilter();
-    beamLp.type = 'lowpass';
-    beamLp.frequency.setValueAtTime(2800, now);
-    beamLp.frequency.exponentialRampToValueAtTime(720, now + dur);
+    // Layer 2: Raging solar roar (brown noise + low-passed white noise @ 900Hz Q=2 through soft-clip WaveShaper)
+    const brown = this.createBrownNoiseSource(ctx);
+    const white = this.createNoiseSource(ctx, false);
 
-    const beamGain = ctx.createGain();
-    beamGain.gain.setValueAtTime(0.24, now);
-    beamGain.gain.setValueAtTime(0.22, now + dur * 0.72);
-    beamGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    const whiteMix = ctx.createGain();
+    whiteMix.gain.setValueAtTime(0.42, now);
 
-    beamOsc1.connect(beamLp);
-    beamOsc2.connect(beamLp);
-    beamLp.connect(beamGain);
-    beamGain.connect(bus);
-    beamOsc1.start(now);
-    beamOsc2.start(now);
-    beamOsc1.stop(now + dur + 0.02);
-    beamOsc2.stop(now + dur + 0.02);
+    const roarLp = ctx.createBiquadFilter();
+    roarLp.type = 'lowpass';
+    roarLp.frequency.setValueAtTime(900, now);
+    roarLp.Q.setValueAtTime(2.0, now);
 
-    // 3. Searing full-spectrum plasma/heat noise roar
-    const roarNoise = this.createNoiseSource(ctx, false);
-    const nBp = ctx.createBiquadFilter();
-    nBp.type = 'bandpass';
-    nBp.frequency.setValueAtTime(1650, now);
-    nBp.frequency.exponentialRampToValueAtTime(520, now + dur);
-    nBp.Q.value = 0.75;
+    const clipper = this.createSoftClipper(ctx);
+    const postLp = ctx.createBiquadFilter();
+    postLp.type = 'lowpass';
+    postLp.frequency.setValueAtTime(1100, now);
+    postLp.frequency.exponentialRampToValueAtTime(420, now + dur);
 
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.38, now);
-    nGain.gain.setValueAtTime(0.32, now + dur * 0.7);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    const roarEnv = ctx.createGain();
+    roarEnv.gain.setValueAtTime(0.01, now);
+    roarEnv.gain.linearRampToValueAtTime(0.46, now + 0.03);
+    roarEnv.gain.setValueAtTime(0.4, now + dur * 0.58);
+    roarEnv.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
-    roarNoise.connect(nBp);
-    nBp.connect(nGain);
-    nGain.connect(bus);
-    roarNoise.start(now, this.randomNoiseOffset(false), dur + 0.02);
+    brown.connect(roarLp);
+    white.connect(whiteMix);
+    whiteMix.connect(roarLp);
+    roarLp.connect(clipper);
+    clipper.connect(postLp);
+    postLp.connect(roarEnv);
+    roarEnv.connect(bus);
+
+    brown.start(now, this.randomBrownNoiseOffset(), dur + 0.03);
+    white.start(now, this.randomNoiseOffset(false), dur + 0.03);
+
+    // Layer 3: Heavy sub core hum (65Hz sawtooth heavily low-passed at 280Hz — weight without harsh treble)
+    const core = ctx.createOscillator();
+    core.type = 'sawtooth';
+    core.frequency.setValueAtTime(65, now);
+    core.frequency.linearRampToValueAtTime(58, now + dur);
+
+    const coreLp = ctx.createBiquadFilter();
+    coreLp.type = 'lowpass';
+    coreLp.frequency.setValueAtTime(280, now);
+    coreLp.Q.setValueAtTime(1.2, now);
+
+    const coreEnv = ctx.createGain();
+    coreEnv.gain.setValueAtTime(0.01, now);
+    coreEnv.gain.linearRampToValueAtTime(0.32, now + 0.04);
+    coreEnv.gain.setValueAtTime(0.28, now + dur * 0.62);
+    coreEnv.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    core.connect(coreLp);
+    coreLp.connect(coreEnv);
+    coreEnv.connect(bus);
+    core.start(now);
+    core.stop(now + dur + 0.03);
   }
 
   /** Mechanical lock-on click + jet/thruster ignition whoosh (sharper tracking whistle for homing). */
@@ -982,88 +1063,117 @@ export class RetroAudio {
   // ============================================================================
 
   /**
-   * Deep vacuum/absorption inward whoosh building into a massive shockwave boom
-   * and a layered Ancient Pharaoh Colossus roar as he grows into Phase 2.
+   * Phase 2 Solar Awakening Transition:
+   * - Phase A (0.0s - 0.6s): Reverse-style brown noise vacuum inhale (lowpass 1200Hz -> 150Hz)
+   * - Phase B (0.6s+): Massive sub-bass shockwave drop (120Hz -> 28Hz over 0.8s) + low-passed rumble + Pharaoh roar
    */
-  public playSolarAwakening(siphonDuration = 1.1): void {
+  public playSolarAwakening(_siphonDuration = 1.1): void {
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
     const now = ctx.currentTime;
-    const siphonDur = Math.max(0.45, siphonDuration);
+    const inhaleDur = 0.6;
 
-    // 1. Inward vacuum absorption whoosh (rising pink + white noise swell)
-    const vacNoise = this.createNoiseSource(ctx, true);
-    const vacBp = ctx.createBiquadFilter();
-    vacBp.type = 'bandpass';
-    vacBp.frequency.setValueAtTime(160, now);
-    vacBp.frequency.exponentialRampToValueAtTime(1550, now + siphonDur);
-    vacBp.Q.setValueAtTime(1.4, now);
-    vacBp.Q.linearRampToValueAtTime(4.2, now + siphonDur);
+    // Phase A (0.0s - 0.6s): Reverse-style brown noise vacuum inhale swell
+    const inhale = this.createBrownNoiseSource(ctx);
+    const inhaleLp = ctx.createBiquadFilter();
+    inhaleLp.type = 'lowpass';
+    inhaleLp.frequency.setValueAtTime(1200, now);
+    inhaleLp.frequency.exponentialRampToValueAtTime(150, now + inhaleDur);
+    inhaleLp.Q.setValueAtTime(1.4, now);
 
-    const vacGain = ctx.createGain();
-    vacGain.gain.setValueAtTime(0.005, now);
-    vacGain.gain.exponentialRampToValueAtTime(0.42, now + siphonDur * 0.94);
-    vacGain.gain.exponentialRampToValueAtTime(0.001, now + siphonDur + 0.04);
+    const inhaleGain = ctx.createGain();
+    inhaleGain.gain.setValueAtTime(0.01, now);
+    inhaleGain.gain.exponentialRampToValueAtTime(0.6, now + inhaleDur - 0.015);
+    inhaleGain.gain.linearRampToValueAtTime(0.0001, now + inhaleDur);
 
-    vacNoise.connect(vacBp);
-    vacBp.connect(vacGain);
-    vacGain.connect(bus);
-    vacNoise.start(now, this.randomNoiseOffset(true), siphonDur + 0.06);
+    inhale.connect(inhaleLp);
+    inhaleLp.connect(inhaleGain);
+    inhaleGain.connect(bus);
+    inhale.start(now, this.randomBrownNoiseOffset(), inhaleDur + 0.02);
 
-    // 2. Deep inward pressure turbine hum rising into the peak
-    const hum = ctx.createOscillator();
-    hum.type = 'sawtooth';
-    hum.frequency.setValueAtTime(58, now);
-    hum.frequency.exponentialRampToValueAtTime(220, now + siphonDur);
+    // Phase B (at +0.6s): Shockwave sub-bass drop + rumble burst + Ancient Pharaoh roar
+    const hitTime = now + inhaleDur;
 
-    const humLp = ctx.createBiquadFilter();
-    humLp.type = 'lowpass';
-    humLp.frequency.setValueAtTime(180, now);
-    humLp.frequency.exponentialRampToValueAtTime(980, now + siphonDur);
+    // Massive sub-bass drop (120Hz -> 28Hz over 0.8s)
+    const subDrop = ctx.createOscillator();
+    subDrop.type = 'sine';
+    subDrop.frequency.setValueAtTime(120, hitTime);
+    subDrop.frequency.exponentialRampToValueAtTime(28, hitTime + 0.8);
 
-    const humGain = ctx.createGain();
-    humGain.gain.setValueAtTime(0.005, now);
-    humGain.gain.linearRampToValueAtTime(0.24, now + siphonDur * 0.92);
-    humGain.gain.exponentialRampToValueAtTime(0.001, now + siphonDur + 0.04);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.62, hitTime);
+    subGain.gain.exponentialRampToValueAtTime(0.001, hitTime + 0.85);
 
-    hum.connect(humLp);
-    humLp.connect(humGain);
-    humGain.connect(bus);
-    hum.start(now);
-    hum.stop(now + siphonDur + 0.05);
+    subDrop.connect(subGain);
+    subGain.connect(bus);
+    subDrop.start(hitTime);
+    subDrop.stop(hitTime + 0.88);
+
+    // Burst of soft-clipped low-passed brown rumble noise
+    const blastNoise = this.createBrownNoiseSource(ctx);
+    const blastLp = ctx.createBiquadFilter();
+    blastLp.type = 'lowpass';
+    blastLp.frequency.setValueAtTime(680, hitTime);
+    blastLp.frequency.exponentialRampToValueAtTime(140, hitTime + 0.72);
+    blastLp.Q.setValueAtTime(1.6, hitTime);
+
+    const blastClip = this.createSoftClipper(ctx);
+    const blastPostLp = ctx.createBiquadFilter();
+    blastPostLp.type = 'lowpass';
+    blastPostLp.frequency.setValueAtTime(850, hitTime);
+
+    const blastGain = ctx.createGain();
+    blastGain.gain.setValueAtTime(0.5, hitTime);
+    blastGain.gain.exponentialRampToValueAtTime(0.001, hitTime + 0.75);
+
+    blastNoise.connect(blastLp);
+    blastLp.connect(blastClip);
+    blastClip.connect(blastPostLp);
+    blastPostLp.connect(blastGain);
+    blastGain.connect(bus);
+    blastNoise.start(hitTime, this.randomBrownNoiseOffset(), 0.78);
+
+    // Layer in the full temple-echoed Ancient Pharaoh intro roar right on the shockwave
+    this.emitPharaohRoarInternal(ctx, bus, hitTime + 0.04, 'intro', 1.05);
   }
 
-  /** Massive shockwave boom + colossal roar triggered at the exact Phase 2 growth burst. */
+  /** Warm low-end growth surge accent triggered at Phase 2 physical scale burst. */
   public playSolarAwakeningBurst(): void {
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
     const now = ctx.currentTime;
 
-    // 1. Massive concussive shockwave sub-boom
-    const shock = ctx.createOscillator();
-    shock.type = 'sine';
-    shock.frequency.setValueAtTime(120, now);
-    shock.frequency.exponentialRampToValueAtTime(26, now + 0.55);
-    const sGain = ctx.createGain();
-    sGain.gain.setValueAtTime(0.55, now);
-    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
-    shock.connect(sGain);
-    sGain.connect(bus);
-    shock.start(now);
-    shock.stop(now + 0.6);
+    const punch = ctx.createOscillator();
+    punch.type = 'sine';
+    punch.frequency.setValueAtTime(110, now);
+    punch.frequency.exponentialRampToValueAtTime(30, now + 0.48);
+    const pGain = ctx.createGain();
+    pGain.gain.setValueAtTime(0.45, now);
+    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+    punch.connect(pGain);
+    pGain.connect(bus);
+    punch.start(now);
+    punch.stop(now + 0.55);
 
-    // 2. Wide expanding pressure wave burst
-    this.emitFilteredNoise(ctx, bus, now, 0.48, 'lowpass', 1450, 0.7, 0.42);
-
-    // 3. Layered Ancient Pharaoh Colossus roar right behind the shockwave
-    this.emitPharaohRoarInternal(ctx, bus, now + 0.06, 'intro', 1.15);
+    const rumble = this.createBrownNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, now);
+    lp.frequency.exponentialRampToValueAtTime(120, now + 0.45);
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(0.38, now);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    rumble.connect(lp);
+    lp.connect(rGain);
+    rGain.connect(bus);
+    rumble.start(now, this.randomBrownNoiseOffset(), 0.5);
   }
 
   /**
-   * Synthesized deep, resonant Ancient Pharaoh / Golden Colossus roar
-   * (layered low pitch-bent oscillators + vocal-formant filtered noise, zero melody).
+   * Deep, gravelly Ancient Pharaoh / Golden Colossus roar built primarily from
+   * formant-filtered breath noise, soft-saturated sub-bass throat growl, and stone-temple echo.
    */
   public playPharaohRoar(type: PharaohRoarType): void {
     const audio = this.getReadyBus();
@@ -1079,94 +1189,180 @@ export class RetroAudio {
     type: PharaohRoarType,
     volumeScale: number
   ): void {
-    const dur = type === 'taunt' ? 0.52 : type === 'defeat' ? 1.38 : 0.88;
-    const startPitch = type === 'taunt' ? 132 : type === 'defeat' ? 124 : 112;
-    const peakPitch = type === 'taunt' ? 168 : type === 'defeat' ? 110 : 148;
-    const endPitch = type === 'taunt' ? 78 : type === 'defeat' ? 42 : 68;
+    const dur = type === 'taunt' ? 0.55 : type === 'defeat' ? 1.6 : 1.2;
 
-    // Formant filter bank (F1 chest resonance + F2 guttural throat snarl)
-    const f1 = ctx.createBiquadFilter();
-    f1.type = 'bandpass';
-    f1.Q.value = 3.2;
-    f1.frequency.setValueAtTime(340, start);
-    f1.frequency.linearRampToValueAtTime(type === 'defeat' ? 240 : 540, start + dur * 0.35);
-    f1.frequency.exponentialRampToValueAtTime(210, start + dur);
+    // Shared dry roar mix bus (feeds both direct output and ancient stone-temple echo)
+    const roarMix = ctx.createGain();
+    roarMix.gain.setValueAtTime(0.001, start);
+    if (type === 'intro') {
+      // Full 1.2s deep rising-then-falling roar
+      roarMix.gain.linearRampToValueAtTime(0.55 * volumeScale, start + 0.24);
+      roarMix.gain.setValueAtTime(0.52 * volumeScale, start + 0.65);
+      roarMix.gain.exponentialRampToValueAtTime(0.001, start + dur);
+    } else if (type === 'taunt') {
+      // Short, punchy 0.55s aggressive growl
+      roarMix.gain.linearRampToValueAtTime(0.58 * volumeScale, start + 0.08);
+      roarMix.gain.exponentialRampToValueAtTime(0.001, start + dur);
+    } else {
+      // Slow 1.6s descending groan fading out into stone rubble
+      roarMix.gain.linearRampToValueAtTime(0.52 * volumeScale, start + 0.18);
+      roarMix.gain.exponentialRampToValueAtTime(0.001, start + dur);
+    }
 
-    const f2 = ctx.createBiquadFilter();
-    f2.type = 'bandpass';
-    f2.Q.value = 4.0;
-    f2.frequency.setValueAtTime(920, start);
-    f2.frequency.linearRampToValueAtTime(type === 'taunt' ? 1420 : 1180, start + dur * 0.32);
-    f2.frequency.exponentialRampToValueAtTime(480, start + dur);
-
-    const roarBus = ctx.createGain();
-    roarBus.gain.setValueAtTime(0.001, start);
-    roarBus.gain.linearRampToValueAtTime(0.42 * volumeScale, start + Math.min(0.11, dur * 0.18));
-    roarBus.gain.setValueAtTime(0.36 * volumeScale, start + dur * 0.65);
-    roarBus.gain.exponentialRampToValueAtTime(0.001, start + dur);
-
-    // Guttural vocal-cord LFO flutter (18-24Hz growl roughness)
-    const growlLfo = ctx.createOscillator();
-    growlLfo.type = 'sine';
-    growlLfo.frequency.setValueAtTime(type === 'taunt' ? 25 : 19, start);
-    const growlDepth = ctx.createGain();
-    growlDepth.gain.setValueAtTime(14, start);
-
+    // Layer 1: Throat Growl (detuned 55Hz & 58Hz sawtooths -> soft-clip WaveShaper -> steep 320Hz lowpass)
     const osc1 = ctx.createOscillator();
     osc1.type = 'sawtooth';
-    osc1.frequency.setValueAtTime(startPitch, start);
-    osc1.frequency.linearRampToValueAtTime(peakPitch, start + dur * 0.25);
-    osc1.frequency.exponentialRampToValueAtTime(endPitch, start + dur);
-
     const osc2 = ctx.createOscillator();
     osc2.type = 'sawtooth';
-    osc2.frequency.setValueAtTime(startPitch * 0.71, start);
-    osc2.frequency.linearRampToValueAtTime(peakPitch * 0.71, start + dur * 0.25);
-    osc2.frequency.exponentialRampToValueAtTime(endPitch * 0.68, start + dur);
 
-    growlLfo.connect(growlDepth);
-    growlDepth.connect(osc1.frequency);
-    growlDepth.connect(osc2.frequency);
+    if (type === 'intro') {
+      osc1.frequency.setValueAtTime(55, start);
+      osc1.frequency.linearRampToValueAtTime(62, start + 0.3);
+      osc1.frequency.exponentialRampToValueAtTime(42, start + dur);
 
-    // Breathy roar air-rush noise fed into the same formants
-    const breath = this.createNoiseSource(ctx, true);
-    const breathGain = ctx.createGain();
-    breathGain.gain.setValueAtTime(0.65, start);
+      osc2.frequency.setValueAtTime(58, start);
+      osc2.frequency.linearRampToValueAtTime(65.5, start + 0.3);
+      osc2.frequency.exponentialRampToValueAtTime(44.5, start + dur);
+    } else if (type === 'taunt') {
+      osc1.frequency.setValueAtTime(58, start);
+      osc1.frequency.exponentialRampToValueAtTime(45, start + dur);
 
-    osc1.connect(f1);
-    osc2.connect(f1);
-    osc1.connect(f2);
-    breath.connect(breathGain);
-    breathGain.connect(f1);
-    breathGain.connect(f2);
+      osc2.frequency.setValueAtTime(61.5, start);
+      osc2.frequency.exponentialRampToValueAtTime(48, start + dur);
+    } else {
+      osc1.frequency.setValueAtTime(55, start);
+      osc1.frequency.exponentialRampToValueAtTime(32, start + dur);
 
-    f1.connect(roarBus);
-    f2.connect(roarBus);
-    roarBus.connect(bus);
+      osc2.frequency.setValueAtTime(58, start);
+      osc2.frequency.exponentialRampToValueAtTime(34, start + dur);
+    }
+
+    const throatShaper = this.createSoftClipper(ctx);
+    const throatLp1 = ctx.createBiquadFilter();
+    throatLp1.type = 'lowpass';
+    throatLp1.frequency.setValueAtTime(320, start);
+    throatLp1.Q.setValueAtTime(1.4, start);
+
+    // Second cascaded lowpass at 320Hz for a steep, warm 24dB/oct sub-growl rolloff (zero kazoo buzz!)
+    const throatLp2 = ctx.createBiquadFilter();
+    throatLp2.type = 'lowpass';
+    throatLp2.frequency.setValueAtTime(320, start);
+    throatLp2.Q.setValueAtTime(0.8, start);
+
+    const throatGain = ctx.createGain();
+    throatGain.gain.setValueAtTime(0.48, start);
+
+    osc1.connect(throatShaper);
+    osc2.connect(throatShaper);
+    throatShaper.connect(throatLp1);
+    throatLp1.connect(throatLp2);
+    throatLp2.connect(throatGain);
+    throatGain.connect(roarMix);
 
     osc1.start(start);
     osc2.start(start);
-    growlLfo.start(start);
-    breath.start(start, this.randomNoiseOffset(true), dur + 0.03);
-    osc1.stop(start + dur + 0.03);
-    osc2.stop(start + dur + 0.03);
-    growlLfo.stop(start + dur + 0.03);
+    osc1.stop(start + dur + 0.04);
+    osc2.stop(start + dur + 0.04);
 
-    // For defeat knockout roar, layer collapsing stone rumble echoing underneath
+    // Layer 2: Breath & Raspy Roar (pink + white noise through two parallel formant bandpass filters, Q=4)
+    const pinkBreath = this.createNoiseSource(ctx, true);
+    const whiteBreath = this.createNoiseSource(ctx, false);
+    const whiteBreathTrim = ctx.createGain();
+    whiteBreathTrim.gain.setValueAtTime(0.35, start);
+
+    const formant1 = ctx.createBiquadFilter();
+    formant1.type = 'bandpass';
+    formant1.Q.setValueAtTime(4.0, start);
+    formant1.frequency.setValueAtTime(type === 'taunt' ? 490 : 450, start);
+    formant1.frequency.exponentialRampToValueAtTime(type === 'defeat' ? 190 : 250, start + dur);
+
+    const formant2 = ctx.createBiquadFilter();
+    formant2.type = 'bandpass';
+    formant2.Q.setValueAtTime(4.0, start);
+    formant2.frequency.setValueAtTime(type === 'taunt' ? 1020 : 950, start);
+    formant2.frequency.exponentialRampToValueAtTime(type === 'defeat' ? 420 : 550, start + dur);
+
+    const f1Gain = ctx.createGain();
+    f1Gain.gain.setValueAtTime(0.95, start);
+    const f2Gain = ctx.createGain();
+    f2Gain.gain.setValueAtTime(0.62, start);
+
+    pinkBreath.connect(formant1);
+    pinkBreath.connect(formant2);
+    whiteBreath.connect(whiteBreathTrim);
+    whiteBreathTrim.connect(formant1);
+    whiteBreathTrim.connect(formant2);
+
+    formant1.connect(f1Gain);
+    formant2.connect(f2Gain);
+    f1Gain.connect(roarMix);
+    f2Gain.connect(roarMix);
+
+    pinkBreath.start(start, this.randomNoiseOffset(true), dur + 0.04);
+    whiteBreath.start(start, this.randomNoiseOffset(false), dur + 0.04);
+
+    // Direct signal to compressor bus
+    roarMix.connect(bus);
+
+    // Layer 3: Ancient Stone Temple Echo (2-tap DelayNode @ 0.12s & 0.24s, feedback 0.25, lowpass 800Hz)
+    const echoLp = ctx.createBiquadFilter();
+    echoLp.type = 'lowpass';
+    echoLp.frequency.setValueAtTime(800, start);
+
+    const delay1 = ctx.createDelay(0.5);
+    delay1.delayTime.setValueAtTime(0.12, start);
+    const tap1Gain = ctx.createGain();
+    tap1Gain.gain.setValueAtTime(0.32, start);
+
+    const delay2 = ctx.createDelay(0.5);
+    delay2.delayTime.setValueAtTime(0.24, start);
+    const tap2Gain = ctx.createGain();
+    tap2Gain.gain.setValueAtTime(0.2, start);
+
+    const feedback = ctx.createGain();
+    feedback.gain.setValueAtTime(0.25, start);
+
+    // Fade echo tail cleanly so delay nodes don't ring indefinitely
+    const echoTail = ctx.createGain();
+    const echoEnd = start + dur + 0.85;
+    echoTail.gain.setValueAtTime(1.0, start);
+    echoTail.gain.setValueAtTime(1.0, start + dur + 0.45);
+    echoTail.gain.linearRampToValueAtTime(0.0001, echoEnd);
+
+    roarMix.connect(echoLp);
+    echoLp.connect(delay1);
+    delay1.connect(tap1Gain);
+    tap1Gain.connect(echoTail);
+
+    echoLp.connect(delay2);
+    delay2.connect(tap2Gain);
+    tap2Gain.connect(echoTail);
+
+    // Subtle darkened feedback loop
+    delay2.connect(feedback);
+    feedback.connect(echoLp);
+
+    echoTail.connect(bus);
+
+    // Defeat variation: fades smoothly into a heavy low stone-crumble brown noise rumble
     if (type === 'defeat') {
-      const crumble = this.createNoiseSource(ctx, true);
-      const cLp = ctx.createBiquadFilter();
-      cLp.type = 'lowpass';
-      cLp.frequency.setValueAtTime(520, start + 0.15);
-      cLp.frequency.exponentialRampToValueAtTime(110, start + dur);
-      const cGain = ctx.createGain();
-      cGain.gain.setValueAtTime(0.001, start + 0.15);
-      cGain.gain.linearRampToValueAtTime(0.32, start + 0.35);
-      cGain.gain.exponentialRampToValueAtTime(0.001, start + dur);
-      crumble.connect(cLp);
-      cLp.connect(cGain);
-      cGain.connect(bus);
-      crumble.start(start + 0.15, this.randomNoiseOffset(true), dur);
+      const crumbleStart = start + 0.35;
+      const crumbleDur = 1.45;
+      const crumble = this.createBrownNoiseSource(ctx);
+      const crumbleLp = ctx.createBiquadFilter();
+      crumbleLp.type = 'lowpass';
+      crumbleLp.frequency.setValueAtTime(420, crumbleStart);
+      crumbleLp.frequency.exponentialRampToValueAtTime(95, crumbleStart + crumbleDur);
+
+      const crumbleGain = ctx.createGain();
+      crumbleGain.gain.setValueAtTime(0.001, crumbleStart);
+      crumbleGain.gain.linearRampToValueAtTime(0.45 * volumeScale, crumbleStart + 0.3);
+      crumbleGain.gain.exponentialRampToValueAtTime(0.001, crumbleStart + crumbleDur);
+
+      crumble.connect(crumbleLp);
+      crumbleLp.connect(crumbleGain);
+      crumbleGain.connect(bus);
+      crumble.start(crumbleStart, this.randomBrownNoiseOffset(), crumbleDur + 0.03);
     }
   }
 
