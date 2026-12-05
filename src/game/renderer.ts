@@ -116,9 +116,34 @@ export class CartoonRenderer {
     roar: null,
   };
   private pharaohArmSprites: (HTMLImageElement | null)[] = [null, null, null];
+  private playerDragonSprite: HTMLImageElement | null = null;
+  private playerDragonFlashCanvas: HTMLCanvasElement | null = null;
 
   constructor() {
     this.loadPharaohSprites();
+    this.loadPlayerSprite();
+  }
+
+  private loadPlayerSprite(): void {
+    if (typeof Image === 'undefined') return;
+    const img = new Image();
+    img.src = '/sprites/player-dragon-rider.png';
+    img.onload = () => {
+      this.playerDragonSprite = img;
+      if (typeof document !== 'undefined') {
+        const off = document.createElement('canvas');
+        off.width = img.naturalWidth;
+        off.height = img.naturalHeight;
+        const octx = off.getContext('2d');
+        if (octx) {
+          octx.drawImage(img, 0, 0);
+          octx.globalCompositeOperation = 'source-in';
+          octx.fillStyle = '#ffffff';
+          octx.fillRect(0, 0, off.width, off.height);
+          this.playerDragonFlashCanvas = off;
+        }
+      }
+    };
   }
 
   private loadPharaohSprites(): void {
@@ -1564,6 +1589,35 @@ export class CartoonRenderer {
     ctx.rotate(player.tiltAngle);
 
     const hitWhite = player.hurtFlashTimer > 0;
+
+    // Render custom 2D Dragon Rider sprite when loaded
+    if (this.playerDragonSprite) {
+      const targetH = 94;
+      const aspect = this.playerDragonSprite.naturalWidth / Math.max(1, this.playerDragonSprite.naturalHeight);
+      const targetW = targetH * aspect;
+      const bobY = Math.sin(time * 8) * 1.6;
+
+      if (hitWhite && this.playerDragonFlashCanvas) {
+        ctx.drawImage(this.playerDragonFlashCanvas, -targetW * 0.5, -targetH * 0.52 + bobY, targetW, targetH);
+      } else {
+        ctx.drawImage(this.playerDragonSprite, -targetW * 0.5, -targetH * 0.52 + bobY, targetW, targetH);
+      }
+
+      // Muzzle flash burst at dragon's mouth
+      if (player.muzzleFlashTimer > 0) {
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.8;
+        ctx.fillStyle = '#fff599';
+        ctx.beginPath();
+        ctx.arc(targetW * 0.48, 4 + bobY, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+      return;
+    }
+
     const bodyRed = hitWhite ? '#ffffff' : '#e6392e';
     const bodyCream = hitWhite ? '#ffffff' : '#fff2cf';
     const wingYellow = hitWhite ? '#ffffff' : '#f7c143';
