@@ -2303,118 +2303,115 @@ export class CartoonRenderer {
         ctx.fill();
         ctx.stroke();
       }
+    } else {
+      const bodyRed = hitWhite ? '#ffffff' : '#e6392e';
+      const bodyCream = hitWhite ? '#ffffff' : '#fff2cf';
+      const wingYellow = hitWhite ? '#ffffff' : '#f7c143';
 
-      ctx.restore();
-      return;
-    }
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3.2;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
 
-    const bodyRed = hitWhite ? '#ffffff' : '#e6392e';
-    const bodyCream = hitWhite ? '#ffffff' : '#fff2cf';
-    const wingYellow = hitWhite ? '#ffffff' : '#f7c143';
-
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 3.2;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    // Fluttering vintage aviator scarf
-    const scarfWave = Math.sin(time * 22) * 5;
-    ctx.fillStyle = '#ffe55c';
-    ctx.beginPath();
-    ctx.moveTo(-10, -10);
-    ctx.quadraticCurveTo(-24, -14 + scarfWave, -36, -8 - scarfWave * 0.6);
-    ctx.lineTo(-32, -1 - scarfWave * 0.6);
-    ctx.quadraticCurveTo(-22, -6 + scarfWave, -10, -4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Tail fin
-    ctx.fillStyle = bodyRed;
-    ctx.beginPath();
-    ctx.moveTo(-24, -2);
-    ctx.lineTo(-33, -15);
-    ctx.lineTo(-20, -14);
-    ctx.lineTo(-14, -2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Fuselage (chubby 1930s cartoon biplane body)
-    ctx.fillStyle = bodyRed;
-    ctx.beginPath();
-    ctx.ellipse(0, 2, 26, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Cream racing stripe along fuselage
-    ctx.fillStyle = bodyCream;
-    ctx.beginPath();
-    ctx.roundRect(-18, -1, 36, 6, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Little cartoon pilot head & goggles sticking out of cockpit
-    ctx.fillStyle = bodyCream;
-    ctx.beginPath();
-    ctx.arc(-3, -11, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Aviator helmet cap
-    ctx.fillStyle = '#6b3e22';
-    ctx.beginPath();
-    ctx.arc(-4, -13, 9, Math.PI * 0.9, Math.PI * 2.05);
-    ctx.fill();
-    ctx.stroke();
-
-    // Goggles lens
-    ctx.fillStyle = '#75f0ff';
-    ctx.beginPath();
-    ctx.ellipse(3, -12, 4.2, 3.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Lower wing
-    ctx.fillStyle = wingYellow;
-    ctx.beginPath();
-    ctx.ellipse(2, 12, 16, 5.5, -0.08, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Nose engine cowling
-    ctx.fillStyle = wingYellow;
-    ctx.beginPath();
-    ctx.arc(22, 2, 7.5, -Math.PI * 0.55, Math.PI * 0.55);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Spinning propeller blur
-    const propH = 12 + Math.abs(Math.sin(player.propellerAngle)) * 7;
-    ctx.fillStyle = 'rgba(255, 252, 235, 0.85)';
-    ctx.beginPath();
-    ctx.ellipse(29, 2, 3.2, propH, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Muzzle flash burst
-    if (player.muzzleFlashTimer > 0) {
-      ctx.fillStyle = '#fff599';
+      // Fluttering vintage aviator scarf
+      const scarfWave = Math.sin(time * 22) * 5;
+      ctx.fillStyle = '#ffe55c';
       ctx.beginPath();
-      ctx.arc(36, 2, 7, 0, Math.PI * 2);
+      ctx.moveTo(-10, -10);
+      ctx.quadraticCurveTo(-24, -14 + scarfWave, -36, -8 - scarfWave * 0.6);
+      ctx.lineTo(-32, -1 - scarfWave * 0.6);
+      ctx.quadraticCurveTo(-22, -6 + scarfWave, -10, -4);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
+      // Tail fin
+      ctx.fillStyle = bodyRed;
+      ctx.beginPath();
+      ctx.moveTo(-24, -2);
+      ctx.lineTo(-33, -15);
+      ctx.lineTo(-20, -14);
+      ctx.lineTo(-14, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Fuselage (chubby 1930s cartoon biplane body)
+      ctx.fillStyle = bodyRed;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 26, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cream racing stripe along fuselage
+      ctx.fillStyle = bodyCream;
+      ctx.beginPath();
+      ctx.roundRect(-18, -1, 36, 6, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Little cartoon pilot head & goggles sticking out of cockpit
+      ctx.fillStyle = bodyCream;
+      ctx.beginPath();
+      ctx.arc(-3, -11, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Aviator helmet cap
+      ctx.fillStyle = '#6b3e22';
+      ctx.beginPath();
+      ctx.arc(-4, -13, 9, Math.PI * 0.9, Math.PI * 2.05);
+      ctx.fill();
+      ctx.stroke();
+
+      // Goggles lens
+      ctx.fillStyle = '#75f0ff';
+      ctx.beginPath();
+      ctx.ellipse(3, -12, 4.2, 3.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Lower wing
+      ctx.fillStyle = wingYellow;
+      ctx.beginPath();
+      ctx.ellipse(2, 12, 16, 5.5, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Nose engine cowling
+      ctx.fillStyle = wingYellow;
+      ctx.beginPath();
+      ctx.arc(22, 2, 7.5, -Math.PI * 0.55, Math.PI * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Spinning propeller blur
+      const propH = 12 + Math.abs(Math.sin(player.propellerAngle)) * 7;
+      ctx.fillStyle = 'rgba(255, 252, 235, 0.85)';
+      ctx.beginPath();
+      ctx.ellipse(29, 2, 3.2, propH, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Muzzle flash burst
+      if (player.muzzleFlashTimer > 0) {
+        ctx.fillStyle = '#fff599';
+        ctx.beginPath();
+        ctx.arc(36, 2, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     ctx.restore();
 
-    // Aegis Golden Barrier (SHIELD buff): rotating translucent golden ring around the plane
+    // Aegis Golden Barrier (SHIELD buff): rotating translucent golden ring around the player
     if (player.shieldTimer > 0) {
       const expiring = player.shieldTimer < 2.5;
       const flicker = expiring ? 0.52 + 0.48 * Math.sin(time * 24) : 1;
       const pulse = 0.5 + 0.5 * Math.sin(time * 7);
-      const shieldR = 39 + pulse * 2;
+      const shieldR = (this.playerDragonSprite ? 48 : 39) + pulse * 2;
       const rot = time * 2.4;
 
       ctx.save();
