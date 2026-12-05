@@ -1,5 +1,10 @@
 import { retroAudio } from './audio';
 import {
+  KITSUNE_ENDLESS_PHASE2_DAMAGE,
+  KitsuneBehavior,
+  KitsuneBehaviorCallbacks,
+} from './behaviors/kitsuneBehavior';
+import {
   PHARAOH_ENDLESS_PHASE2_DAMAGE,
   PharaohBehavior,
   PharaohBehaviorCallbacks,
@@ -51,10 +56,11 @@ const SUPER_DURATION = 1.15;
 const SUPER_TICK_INTERVAL = 0.085;
 const SUPER_TICK_DAMAGE = 28; // ~364 dmg total over 1.15s burst
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
-const POWERUP_DROP_CHANCE = 0.15;
+const POWERUP_DROP_CHANCE = 0.2;
 const POWERUP_ORB_SPEED = 110;
 const POWERUP_ORB_BOB_AMP = 12;
 const POWERUP_ORB_BOB_FREQ = 4.2;
+const POWERUP_MAGNET_RADIUS = 95;
 const POWERUP_TYPES: readonly PowerUpType[] = ['SPREAD', 'SHIELD', 'OVERDRIVE', 'REPAIR'];
 
 const BOSS_POSE_PRIORITY: Record<BossAttackPose, number> = {
@@ -112,6 +118,8 @@ export class GameEngine {
   private boss: BossState;
   private pharaohBehavior = new PharaohBehavior();
   private pharaohCallbacks: PharaohBehaviorCallbacks;
+  private kitsuneBehavior = new KitsuneBehavior();
+  private kitsuneCallbacks: KitsuneBehaviorCallbacks;
 
   // Pre-allocated object pools (zero GC spikes during active gameplay)
   private projectiles: Projectile[] = [];
@@ -144,10 +152,13 @@ export class GameEngine {
 
     this.initPools();
     this.pharaohCallbacks = this.createPharaohCallbacks();
+    this.kitsuneCallbacks = this.createKitsuneCallbacks();
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(initialBossId, 'boss_hunt');
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForPreview(this.boss);
+    } else if (this.isKitsuneBoss()) {
+      this.kitsuneBehavior.resetForPreview(this.boss);
     }
 
     // Start gentle idle preview loop for the title screen
@@ -159,43 +170,190 @@ export class GameEngine {
     return this.boss.config.slug === 'pharaoh_pillar';
   }
 
+  private isKitsuneBoss(): boolean {
+    return this.boss.config.slug === 'kitsune';
+  }
+
   private getBossScale(): number {
-    return this.isPharaohBoss() ? this.pharaohBehavior.getBossScale() : 1;
+    if (this.isPharaohBoss()) return this.pharaohBehavior.getBossScale();
+    if (this.isKitsuneBoss()) return this.kitsuneBehavior.getBossScale();
+    return 1;
   }
 
   private isBossPhaseTransitionActive(): boolean {
-    return this.isPharaohBoss() && this.pharaohBehavior.isAbsorbing();
+    return (
+      (this.isPharaohBoss() && this.pharaohBehavior.isAbsorbing()) ||
+      (this.isKitsuneBoss() && this.kitsuneBehavior.isTransitioning())
+    );
   }
 
-  private checkPharaohPhase2Trigger(): boolean {
-    if (!this.isPharaohBoss() || !this.pharaohBehavior.isPhase1()) return false;
+  private checkBossPhase2Trigger(): boolean {
     const b = this.boss;
 
-    if (b.immortal) {
-      // Endless Fury: trigger Solar Absorption Phase 2 at 10,000 damage!
-      if (b.totalDamageTaken >= PHARAOH_ENDLESS_PHASE2_DAMAGE) {
+    if (this.isPharaohBoss()) {
+      if (!this.pharaohBehavior.isPhase1()) return false;
+
+      if (b.immortal) {
+        // Endless Fury: trigger Solar Absorption Phase 2 at 10,000 damage!
+        if (b.totalDamageTaken >= PHARAOH_ENDLESS_PHASE2_DAMAGE) {
+          this.clearHostileHazards();
+          this.pharaohBehavior.triggerPhase2Absorb(b, this.pharaohCallbacks);
+          this.bannerText = '10K! SOLAR PHASE 2!';
+          this.bannerTimer = 2.1;
+          this.emitHudSnapshot();
+          return true;
+        }
+        return false;
+      }
+
+      // Boss Hunt: after defeating Phase 1 (10,000 HP -> 0), transition to Phase 2 (refills to half HP = 5,000)!
+      if (b.hp <= 0) {
+        b.hp = 0;
         this.clearHostileHazards();
         this.pharaohBehavior.triggerPhase2Absorb(b, this.pharaohCallbacks);
-        this.bannerText = '10K! SOLAR PHASE 2!';
-        this.bannerTimer = 2.1;
+        this.bannerText = 'PHASE 2: SOLAR AWAKENING!';
+        this.bannerTimer = 2.15;
+        this.emitHudSnapshot();
+        return true;
+      }
+
+      return false;
+    }
+
+    if (this.isKitsuneBoss()) {
+      if (!this.kitsuneBehavior.isPhase1()) return false;
+
+      if (b.immortal) {
+        // Endless Fury: trigger Lunar Phase Transition at 10,000 damage!
+        if (b.totalDamageTaken >= KITSUNE_ENDLESS_PHASE2_DAMAGE) {
+          this.clearHostileHazards(true);
+          this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
+          this.bannerText = '10K! LUNAR PHASE 2!';
+          this.bannerTimer = 2.25;
+          this.emitHudSnapshot();
+          return true;
+        }
+        return false;
+      }
+
+      // Boss Hunt: after dealing 10,000 damage (Phase 1 HP -> 0), trigger Lunar Awakening & refill to half HP (5,000)!
+      if (b.hp <= 0) {
+        b.hp = 0;
+        this.clearHostileHazards(true);
+        this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
+        this.bannerText = 'PHASE 2: LUNAR AWAKENING!';
+        this.bannerTimer = 2.25;
         this.emitHudSnapshot();
         return true;
       }
       return false;
     }
 
-    // Boss Hunt: after defeating Phase 1 (10,000 HP -> 0), transition to Phase 2 (refills to half HP = 5,000)!
+    // All other bosses share the same Phase 1 (10,000 HP) -> Phase 2 (half HP = 5,000 / 10k Endless) progression!
+    if (b.enraged) return false;
+
+    if (b.immortal) {
+      if (b.totalDamageTaken >= PHARAOH_ENDLESS_PHASE2_DAMAGE) {
+        b.enraged = true;
+        this.clearHostileHazards();
+        this.flashAlpha = 0.42;
+        this.addShake(11);
+        this.requestBossPose('roar', 1.0, true);
+        this.spawnExplosion(b.x, b.y, b.config.palette.uiAccent, 24);
+        retroAudio.playPowerUpChord();
+        this.bannerText = '10K! PHASE 2!';
+        this.bannerTimer = 1.65;
+        this.emitHudSnapshot();
+        return true;
+      }
+      return false;
+    }
+
     if (b.hp <= 0) {
-      b.hp = 0;
+      b.enraged = true;
+      b.hp = Math.round(b.maxHp * 0.5); // Refill to half max HP (5,000) for Phase 2!
       this.clearHostileHazards();
-      this.pharaohBehavior.triggerPhase2Absorb(b, this.pharaohCallbacks);
-      this.bannerText = 'PHASE 2: SOLAR AWAKENING!';
-      this.bannerTimer = 2.15;
+      this.flashAlpha = 0.45;
+      this.addShake(12);
+      this.requestBossPose('roar', 1.05, true);
+      this.spawnExplosion(b.x, b.y, b.config.palette.uiAccent, 26);
+      retroAudio.playPowerUpChord();
+      this.bannerText = 'PHASE 2!';
+      this.bannerTimer = 1.75;
       this.emitHudSnapshot();
       return true;
     }
 
     return false;
+  }
+
+  private createKitsuneCallbacks(): KitsuneBehaviorCallbacks {
+    return {
+      spawnParticle: (opts) => this.spawnParticle(opts),
+      spawnExplosion: (x, y, color, count) => this.spawnExplosion(x, y, color, count),
+      spawnHitSparks: (x, y, color, count) => this.spawnHitSparks(x, y, color, count),
+      spawnFloatingText: (x, y, text, color, scale) =>
+        this.spawnFloatingText(x, y, text, color, scale),
+      addShake: (amount) => this.addShake(amount),
+      setFlashAlpha: (alpha) => {
+        this.flashAlpha = Math.max(this.flashAlpha, alpha);
+      },
+      onHowlStart: () => {
+        retroAudio.playKitsuneHowl();
+      },
+      onTransformBurst: () => {
+        retroAudio.playKitsuneBurst();
+      },
+      onPhase2Complete: () => {
+        this.bannerText = 'NINE-TAILED SPIRIT — FIGHT!';
+        this.bannerTimer = 1.2;
+        this.emitHudSnapshot();
+      },
+      onTailTipDamaged: () => {
+        retroAudio.playHit(true);
+      },
+      onTailTipDestroyed: (bonusDamage, superCharge) => {
+        retroAudio.playKitsuneBurst();
+        this.addSuperCharge(superCharge);
+        if (!this.boss.defeated && !this.isBossPhaseTransitionActive()) {
+          this.boss.totalDamageTaken += bonusDamage;
+          this.comboCount += 1;
+          if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
+          this.comboTimer = 2.6;
+          if (!this.boss.immortal) {
+            this.boss.hp = Math.max(0, this.boss.hp - bonusDamage);
+            if (this.boss.hp <= 0) {
+              this.boss.defeated = true;
+              this.boss.defeatTimer = 1.45;
+              this.requestBossPose('roar', 1.5, true);
+              this.clearHostileHazards();
+              this.bannerText = 'A KNOCKOUT!';
+              this.bannerTimer = 1.45;
+              this.flashAlpha = 0.55;
+              this.addShake(16);
+              retroAudio.playBossDefeat();
+              this.spawnExplosion(this.boss.x, this.boss.y, '#ff8ae2', 32);
+            }
+          }
+          this.emitHudSnapshot();
+        }
+      },
+      onBiteTelegraph: () => {
+        retroAudio.playTelegraph();
+      },
+      onBiteSnap: () => {
+        retroAudio.playObeliskDestroy();
+      },
+      onTailRayCharge: () => {
+        retroAudio.playTelegraph();
+      },
+      onTailRayFire: () => {
+        retroAudio.playKitsuneBurst();
+      },
+      onDamagePlayer: () => {
+        this.damagePlayer();
+      },
+    };
   }
 
   private createPharaohCallbacks(): PharaohBehaviorCallbacks {
@@ -250,7 +408,7 @@ export class GameEngine {
             this.boss.hp = Math.max(0, this.boss.hp - bonusDamage);
           }
           this.checkPharaohPhase1Taunt();
-          if (this.checkPharaohPhase2Trigger()) {
+          if (this.checkBossPhase2Trigger()) {
             return;
           }
           if (!this.boss.immortal && this.boss.hp <= 0) {
@@ -478,6 +636,8 @@ export class GameEngine {
     this.boss = this.createInitialBoss(bossId, this.mode);
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForPreview(this.boss);
+    } else if (this.isKitsuneBoss()) {
+      this.kitsuneBehavior.resetForPreview(this.boss);
     }
     this.player = this.createInitialPlayer();
     this.clearEntities();
@@ -523,6 +683,11 @@ export class GameEngine {
       this.bannerTimer = 1.25;
       retroAudio.startDesertWind(1);
       retroAudio.playPharaohRoar('intro');
+    } else if (this.isKitsuneBoss()) {
+      this.kitsuneBehavior.resetForStageStart(this.boss);
+      this.bannerText = 'READY? WALLOP!';
+      this.bannerTimer = 1.25;
+      retroAudio.stopDesertWind();
     } else {
       retroAudio.stopDesertWind();
     }
@@ -618,7 +783,7 @@ export class GameEngine {
       if (this.isPharaohBoss()) {
         this.pharaohBehavior.updatePreview(clampedDt, this.boss);
       } else if (this.boss.config.slug === 'kitsune') {
-        this.boss.y = this.boss.baseY;
+        this.kitsuneBehavior.updatePreview(clampedDt, this.boss);
       } else {
         this.boss.y = this.boss.baseY + Math.sin(this.boss.animTime * 1.4) * 26;
       }
@@ -686,27 +851,38 @@ export class GameEngine {
       return;
     }
 
-    // Handle mid-fight Pharaoh Phase 2 Solar Absorption & Growth transition (player flies freely & invulnerable)
+    // Handle mid-fight boss phase transitions (Pharaoh Solar Absorption & Kitsune Lunar Phase Transition)
     if (this.isBossPhaseTransitionActive()) {
-      this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
       this.boss.animTime += dt;
-      this.updatePlayer(dt, true);
 
-      if (this.input.superPressed) {
-        this.input.superPressed = false;
-        this.pharaohBehavior.skipPhase2Absorb(this.boss, this.pharaohCallbacks);
+      if (this.isKitsuneBoss() && this.kitsuneBehavior.isTransitioning()) {
+        // Kitsune TRANSITIONING: pause obstacle scrolling, lock player movement & invulnerable!
+        this.player.vx = 0;
+        this.player.vy = 0;
+        this.player.tiltAngle *= Math.max(0, 1 - dt * 10);
+        this.player.animPhase += dt * 10;
+        this.player.propellerAngle += dt * 42;
+        this.kitsuneBehavior.update(dt, this.boss, this.player, this.kitsuneCallbacks);
       } else {
-        this.pharaohBehavior.update(
-          dt,
-          this.boss,
-          this.player,
-          this.mode,
-          this.escalationLevel,
-          1,
-          this.pharaohCallbacks
-        );
+        this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
+        this.updatePlayer(dt, true);
+
+        if (this.input.superPressed) {
+          this.input.superPressed = false;
+          this.pharaohBehavior.skipPhase2Absorb(this.boss, this.pharaohCallbacks);
+        } else {
+          this.pharaohBehavior.update(
+            dt,
+            this.boss,
+            this.player,
+            this.mode,
+            this.escalationLevel,
+            1,
+            this.pharaohCallbacks
+          );
+        }
+        this.updateBossPoseChoreography(dt);
       }
-      this.updateBossPoseChoreography(dt);
 
       this.updateParticles(dt);
       this.updateFloatingTexts(dt);
@@ -721,7 +897,7 @@ export class GameEngine {
 
     this.elapsedSeconds += dt;
 
-    // Endless Fury escalation every 15 seconds!
+    // Endless Fury escalation every 15 seconds! (All bosses enter Phase 2 at 10k damage via checkBossPhase2Trigger)
     if (this.mode === 'endless_fury') {
       const nextEsc = 1 + Math.floor(this.elapsedSeconds / 15);
       if (nextEsc > this.escalationLevel) {
@@ -730,20 +906,7 @@ export class GameEngine {
         this.bannerTimer = 1.4;
         this.addShake(8);
         retroAudio.playSuperReady();
-        if (this.escalationLevel >= 3 && !this.isPharaohBoss()) {
-          this.boss.enraged = true;
-        }
         this.emitHudSnapshot();
-      }
-    } else if (!this.isPharaohBoss()) {
-      // Boss Hunt enrage threshold at 40% HP (Pharaoh uses his dedicated Phase 2 Solar Absorption instead!)
-      if (!this.boss.enraged && this.boss.hp <= this.boss.maxHp * 0.4) {
-        this.boss.enraged = true;
-        this.bannerText = 'BOSS ENRAGED!';
-        this.bannerTimer = 1.25;
-        this.addShake(9);
-        this.requestBossPose('roar', 0.85, true);
-        retroAudio.playTelegraph();
       }
     }
 
@@ -925,14 +1088,14 @@ export class GameEngine {
     const outlineColor = this.boss.config.palette.ink;
 
     if (p.spreadTimer > 0) {
-      // Triple Sunburst: 3-way fan shot at -10°, 0°, +10°
+      // Triple Sunburst: 3-way fan shot at -10°, 0°, +10° straight from dragon's mouth
       const angles = [(-10 * Math.PI) / 180, 0, (10 * Math.PI) / 180];
       for (const ang of angles) {
         this.spawnProjectile({
           fromPlayer: true,
           isSuper: false,
-          x: p.x + 30,
-          y: p.y + 2,
+          x: p.x + 48,
+          y: p.y + 11,
           vx: Math.cos(ang) * speed,
           vy: Math.sin(ang) * speed,
           radius: 6.5,
@@ -949,8 +1112,8 @@ export class GameEngine {
     this.spawnProjectile({
       fromPlayer: true,
       isSuper: false,
-      x: p.x + 30,
-      y: p.y + 2,
+      x: p.x + 48,
+      y: p.y + 11,
       vx: speed,
       vy: (Math.random() - 0.5) * 16,
       radius: 6.5,
@@ -1029,7 +1192,7 @@ export class GameEngine {
       }
     }
 
-    // Shred flying Pharaoh Rocket Hands caught in the Super Beam
+    // Shred flying Pharaoh Rocket Hands or Phase 2 Kitsune glowing tail-tips caught in the Super Beam
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.applySuperBeamToRocketHands(
         p.x,
@@ -1037,6 +1200,14 @@ export class GameEngine {
         beamHalfH,
         55,
         this.pharaohCallbacks
+      );
+    } else if (this.isKitsuneBoss()) {
+      this.kitsuneBehavior.applySuperBeamToTailTips(
+        p.x,
+        p.y,
+        beamHalfH,
+        55,
+        this.kitsuneCallbacks
       );
     }
 
@@ -1271,8 +1442,8 @@ export class GameEngine {
         this.pharaohCallbacks
       );
     } else if (cfg.slug === 'kitsune') {
-      // Kitsune sits regally atop its carved stone shrine pedestal (grounded, subtle breathing in renderer)
-      b.y = b.baseY;
+      // Kitsune sits regally atop its carved stone shrine pedestal and updates Lunar Phase & shootable tail-tips
+      this.kitsuneBehavior.update(dt, b, this.player, this.kitsuneCallbacks);
     } else {
       const bobAmp = b.enraged ? 54 : 38;
       const bobSpeed = b.enraged ? 1.75 : 1.25;
@@ -1610,13 +1781,21 @@ export class GameEngine {
       orb.x -= orb.vx * dt;
       orb.y = orb.baseY + Math.sin(orb.age * POWERUP_ORB_BOB_FREQ) * POWERUP_ORB_BOB_AMP;
 
+      const dist = Math.hypot(orb.x - p.x, orb.y - p.y);
+      // Gentle magnetic pull when flying close so orbs feel rewarding and snappy to grab
+      if (dist > 1 && dist < POWERUP_MAGNET_RADIUS) {
+        const pull = (1 - dist / POWERUP_MAGNET_RADIUS) * 260 * dt;
+        orb.x += ((p.x - orb.x) / dist) * pull;
+        orb.baseY += ((p.y - orb.y) / dist) * pull;
+        orb.y = orb.baseY + Math.sin(orb.age * POWERUP_ORB_BOB_FREQ) * POWERUP_ORB_BOB_AMP;
+      }
+
       if (orb.x < -40 || orb.y < -60 || orb.y > VIRTUAL_HEIGHT + 60) {
         orb.active = false;
         continue;
       }
 
-      const dist = Math.hypot(orb.x - p.x, orb.y - p.y);
-      if (dist <= p.radius + orb.radius + 8) {
+      if (Math.hypot(orb.x - p.x, orb.y - p.y) <= p.radius + orb.radius + 10) {
         orb.active = false;
         this.applyPowerUp(orb.type);
       }
@@ -1886,7 +2065,7 @@ export class GameEngine {
         }
         if (hitPillar) continue;
 
-        // 1.5. Check collision against shootable Pharaoh Rocket Hands mid-flight
+        // 1.5. Check collision against shootable Pharaoh Rocket Hands or Phase 2 Kitsune glowing tail-tips
         if (
           this.isPharaohBoss() &&
           this.pharaohBehavior.tryDamageRocketHandAt(
@@ -1895,6 +2074,19 @@ export class GameEngine {
             proj.radius,
             proj.damage,
             this.pharaohCallbacks
+          )
+        ) {
+          proj.active = false;
+          continue;
+        }
+        if (
+          this.isKitsuneBoss() &&
+          this.kitsuneBehavior.tryDamageTailTipAt(
+            proj.x,
+            proj.y,
+            proj.radius,
+            proj.damage,
+            this.kitsuneCallbacks
           )
         ) {
           proj.active = false;
@@ -1990,8 +2182,8 @@ export class GameEngine {
 
     this.checkPharaohPhase1Taunt();
 
-    // Check Pharaoh Phase 2 Solar Absorption trigger (Boss Hunt after defeating Phase 1, or Endless Fury at 10k!)
-    if (this.checkPharaohPhase2Trigger()) {
+    // Check Boss Phase 2 trigger (Boss Hunt after defeating Phase 1 -> half HP, or Endless Fury at 10k!)
+    if (this.checkBossPhase2Trigger()) {
       return;
     }
 
@@ -2062,12 +2254,15 @@ export class GameEngine {
     }
   }
 
-  private clearHostileHazards(): void {
+  private clearHostileHazards(clearPillars = false): void {
     for (const proj of this.projectiles) {
       if (!proj.fromPlayer) proj.active = false;
     }
     for (const bl of this.blades) bl.active = false;
     for (const bm of this.beams) bm.active = false;
+    if (clearPillars) {
+      for (const pl of this.pillars) pl.active = false;
+    }
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.clearHostileHands();
     }
@@ -2380,6 +2575,7 @@ export class GameEngine {
       particles: this.particles,
       floatingTexts: this.floatingTexts,
       pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null,
+      kitsune: this.isKitsuneBoss() ? this.kitsuneBehavior.getRenderState() : null,
     });
   }
 }

@@ -2042,6 +2042,117 @@ export class RetroAudio {
     this.scheduleDisconnect(source, filter, gain);
     source.start(startTime, this.randomNoiseOffset(false), duration + 0.015);
   }
+
+  /**
+   * Dramatic, echoing guardian-wolf / kitsune howl for the Lunar Phase Transition!
+   */
+  public playKitsuneHowl(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus: out } = audio;
+    const now = ctx.currentTime;
+
+    // 3 echoing layers (main howl + 2 misty shrine delay taps)
+    const echoes = [
+      { delay: 0.0, vol: 0.24, pitchMult: 1.0 },
+      { delay: 0.28, vol: 0.12, pitchMult: 0.992 },
+      { delay: 0.58, vol: 0.06, pitchMult: 0.985 },
+    ];
+
+    for (const e of echoes) {
+      const t0 = now + e.delay;
+      const osc = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      sub.type = 'sine';
+
+      // Expressive wolf howl contour: low inhale -> rising mournful peak -> long eerie descent
+      osc.frequency.setValueAtTime(245 * e.pitchMult, t0);
+      osc.frequency.exponentialRampToValueAtTime(590 * e.pitchMult, t0 + 0.34);
+      osc.frequency.exponentialRampToValueAtTime(530 * e.pitchMult, t0 + 0.68);
+      osc.frequency.exponentialRampToValueAtTime(310 * e.pitchMult, t0 + 1.25);
+
+      sub.frequency.setValueAtTime(122.5 * e.pitchMult, t0);
+      sub.frequency.exponentialRampToValueAtTime(295 * e.pitchMult, t0 + 0.34);
+      sub.frequency.exponentialRampToValueAtTime(155 * e.pitchMult, t0 + 1.25);
+
+      filter.type = 'bandpass';
+      filter.Q.value = 2.6;
+      filter.frequency.setValueAtTime(420, t0);
+      filter.frequency.exponentialRampToValueAtTime(980, t0 + 0.38);
+      filter.frequency.exponentialRampToValueAtTime(480, t0 + 1.25);
+
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(e.vol, t0 + 0.22);
+      gain.gain.exponentialRampToValueAtTime(e.vol * 0.72, t0 + 0.72);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 1.28);
+
+      osc.connect(filter);
+      sub.connect(filter);
+      filter.connect(gain);
+      gain.connect(out);
+
+      this.scheduleDisconnect(osc, sub, filter, gain);
+      osc.start(t0);
+      sub.start(t0);
+      osc.stop(t0 + 1.32);
+      sub.stop(t0 + 1.32);
+    }
+
+    // Subtle moonlit wind rush underneath the howl
+    this.emitFilteredNoise(ctx, out, now, 1.2, 'bandpass', 620, 1.4, 0.08);
+  }
+
+  /**
+   * Heavy pink-gold lunar energy-burst impact when Kitsune transforms & returns to Phase 2 combat!
+   */
+  public playKitsuneBurst(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus: out } = audio;
+    const now = ctx.currentTime;
+
+    // 1. Deep resonant bass shockwave impact
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.48);
+    subGain.gain.setValueAtTime(0.32, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+    sub.connect(subGain);
+    subGain.connect(out);
+    this.scheduleDisconnect(sub, subGain);
+    sub.start(now);
+    sub.stop(now + 0.55);
+
+    // 2. Crisp fiery spirit-flame burst noise
+    this.emitFilteredNoise(ctx, out, now, 0.42, 'bandpass', 1100, 0.9, 0.24);
+
+    // 3. Ethereal Japanese pentatonic spirit chime chord (D5, F#5, A5, B5, D6)
+    const chimes = [587.33, 739.99, 880.0, 987.77, 1174.66];
+    chimes.forEach((freq, idx) => {
+      const start = now + idx * 0.035;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.015, start + 0.55);
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.11, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.62);
+
+      osc.connect(gain);
+      gain.connect(out);
+      this.scheduleDisconnect(osc, gain);
+      osc.start(start);
+      osc.stop(start + 0.65);
+    });
+  }
 }
 
 export const retroAudio = new RetroAudio();

@@ -3,6 +3,7 @@ import {
   BossConfig,
   BossState,
   FloatingText,
+  KitsuneRenderState,
   Particle,
   PharaohRenderState,
   PharaohSpritePose,
@@ -38,6 +39,7 @@ export interface RenderContextState {
   particles: Particle[];
   floatingTexts: FloatingText[];
   pharaoh: PharaohRenderState | null;
+  kitsune: KitsuneRenderState | null;
 }
 
 const GROUND_HEIGHT = 44;
@@ -122,8 +124,12 @@ export class CartoonRenderer {
   private pharaohArmSprites: (HTMLImageElement | null)[] = [null, null, null];
   private kitsuneBodySprite: HTMLImageElement | null = null;
   private kitsuneBodyFlashCanvas: HTMLCanvasElement | null = null;
+  private kitsunePhase1Sprite: HTMLImageElement | null = null;
+  private kitsunePhase1FlashCanvas: HTMLCanvasElement | null = null;
+  private kitsuneBgImage: HTMLImageElement | null = null;
   private playerDragonSprite: HTMLImageElement | null = null;
   private playerDragonFlashCanvas: HTMLCanvasElement | null = null;
+  private playerFireballSprite: HTMLImageElement | null = null;
   private dragonBodySprite: HTMLImageElement | null = null;
   private dragonBodyFlashCanvas: HTMLCanvasElement | null = null;
   private dragonWingSprite: HTMLImageElement | null = null;
@@ -195,6 +201,19 @@ export class CartoonRenderer {
         }
       }
     };
+
+    const phase1Img = new Image();
+    phase1Img.src = '/sprites/kitsune-phase1.png';
+    phase1Img.onload = () => {
+      this.kitsunePhase1Sprite = phase1Img;
+      this.kitsunePhase1FlashCanvas = this.bakeWhiteFlashCanvas(phase1Img);
+    };
+
+    const bgImg = new Image();
+    bgImg.src = '/backgrounds/kitsune-bg.jpg';
+    bgImg.onload = () => {
+      this.kitsuneBgImage = bgImg;
+    };
   }
 
   private loadPlayerSprite(): void {
@@ -206,6 +225,13 @@ export class CartoonRenderer {
     fallbackImg.onload = () => {
       this.playerDragonSprite = fallbackImg;
       this.playerDragonFlashCanvas = this.bakeWhiteFlashCanvas(fallbackImg);
+    };
+
+    // Swirling fiery dragon breath fireball projectile sprite
+    const fireballImg = new Image();
+    fireballImg.src = '/sprites/player-fireball.png';
+    fireballImg.onload = () => {
+      this.playerFireballSprite = fireballImg;
     };
 
     // Modular animated dragon body
@@ -281,27 +307,37 @@ export class CartoonRenderer {
     ctx.translate(state.shakeX, state.shakeY);
 
     // 1. Sky & Parallax World
-    this.drawSkyAndCelestial(ctx, boss.config, state.time, state.pharaoh);
-    this.drawClouds(ctx, boss.config, state.scrollDistance, state.pharaoh);
-    this.drawParallaxLayers(ctx, boss.config, state.scrollDistance, state.time);
+    if (boss.config.slug === 'kitsune' && this.kitsuneBgImage) {
+      this.drawKitsuneCustomBackground(ctx, state.time, state.scrollDistance, state.kitsune);
+    } else {
+      this.drawSkyAndCelestial(ctx, boss.config, state.time, state.pharaoh);
+      this.drawClouds(ctx, boss.config, state.scrollDistance, state.pharaoh);
+      this.drawParallaxLayers(ctx, boss.config, state.scrollDistance, state.time);
+    }
 
-    // 1.5. Pharaoh Solar Absorption energy beams (background sun -> boss personal sun)
+    // 1.5. Pharaoh Solar Absorption OR Kitsune Lantern-to-Moon energy beams
     if (state.pharaoh && state.pharaoh.absorptionBeamIntensity > 0.01) {
       this.drawSolarAbsorptionBeams(ctx, boss, state.pharaoh, state.time);
     }
+    if (state.kitsune && state.kitsune.lanternBeamIntensity > 0.01) {
+      this.drawKitsuneLanternMoonBeam(ctx, state.kitsune, state.time);
+    }
 
     // 2. Boss (anchored right side, behind pillars/foreground hazards for depth)
-    this.drawBoss(ctx, boss, state.time, state.pharaoh);
+    this.drawBoss(ctx, boss, state.time, state.pharaoh, state.kitsune);
 
     // 2.5. Idle floating Pharaoh Rocket Hands behind/beside boss
     if (state.pharaoh) {
       this.drawPharaohRocketHands(ctx, state.pharaoh, palette.ink, state.time, true);
     }
 
-    // 3. Beams (telegraph warnings & active beams)
+    // 3. Beams (telegraph warnings & active beams + Kitsune Tail Energy Ray)
     for (let i = 0; i < state.beams.length; i++) {
       const b = state.beams[i];
       if (b.active) this.drawBeam(ctx, b, palette.ink, state.time);
+    }
+    if (state.kitsune && state.kitsune.tailRayPhase !== 'idle') {
+      this.drawKitsuneTailEnergyRay(ctx, state.kitsune, palette.ink, state.time);
     }
 
     // 4. Modular Stacked Obelisk Pillars
@@ -313,7 +349,7 @@ export class CartoonRenderer {
     // 5. Spinning Blades
     for (let i = 0; i < state.blades.length; i++) {
       const blade = state.blades[i];
-      if (blade.active) this.drawBlade(ctx, blade, palette.ink);
+      if (blade.active) this.drawBlade(ctx, blade, palette.ink, state.kitsune, state.time);
     }
 
     // 5.5. Active Pharaoh Aiming & Flying Rocket Hands (in front of pillars for crisp readability)
@@ -372,6 +408,214 @@ export class CartoonRenderer {
     }
 
     this.drawVintageFrame(ctx, state.time);
+  }
+
+  private drawKitsuneCustomBackground(
+    ctx: CanvasRenderingContext2D,
+    time: number,
+    scrollDistance: number,
+    kitsune: KitsuneRenderState | null
+  ): void {
+    const img = this.kitsuneBgImage;
+    if (!img) return;
+
+    // Cover full virtual frame + shake padding while preserving original aspect ratio
+    const pad = 16;
+    const targetW = VIRTUAL_WIDTH + pad * 2;
+    const targetH = VIRTUAL_HEIGHT + pad * 2;
+    const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+    const viewAspect = targetW / targetH;
+
+    let drawW = targetW;
+    let drawH = targetH;
+    if (imgAspect > viewAspect) {
+      drawH = targetH;
+      drawW = targetH * imgAspect;
+    } else {
+      drawW = targetW;
+      drawH = targetW / imgAspect;
+    }
+
+    const dx = -pad - (drawW - targetW) * 0.5;
+    const dy = -pad - (drawH - targetH) * 0.5;
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+
+    const plumFactor = kitsune ? kitsune.plumSkyFactor : 0;
+    const moonScale = kitsune ? kitsune.moonScale : 1;
+    const moonGold = kitsune ? kitsune.moonGoldFactor : 0;
+    const petalStorm = kitsune ? kitsune.petalStormIntensity : 0;
+    const moonX = kitsune ? kitsune.moonWorldX : 298;
+    const moonY = kitsune ? kitsune.moonWorldY : 104;
+
+    // 1. Deep Twilight-Plum sky shift during Lunar Shift & Phase 2!
+    if (plumFactor > 0.01) {
+      ctx.save();
+      const plumGrad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
+      plumGrad.addColorStop(0, `rgba(62, 16, 78, ${0.52 * plumFactor})`);
+      plumGrad.addColorStop(0.55, `rgba(98, 28, 96, ${0.34 * plumFactor})`);
+      plumGrad.addColorStop(1, `rgba(48, 14, 58, ${0.22 * plumFactor})`);
+      ctx.fillStyle = plumGrad;
+      ctx.fillRect(-pad, -pad, targetW, targetH);
+      ctx.restore();
+    }
+
+    // 2. Expanding Luminous Pale-Gold Moon with shimmering halo rings & glowing mist (Phase 1 = natural bg moon, Phase 2 = 1.5x gold!)
+    if (moonGold > 0.01 || moonScale > 1.01) {
+      ctx.save();
+      ctx.translate(moonX, moonY);
+      const baseR = 46 * moonScale;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 3.8);
+
+      // Luminous lunar mist
+      const mistR = baseR * (2.35 + pulse * 0.2);
+      const mistGrad = ctx.createRadialGradient(0, 0, baseR * 0.4, 0, 0, mistR);
+      mistGrad.addColorStop(0, `rgba(255, 236, 158, ${0.52 * moonGold})`);
+      mistGrad.addColorStop(0.5, `rgba(255, 168, 224, ${0.24 * moonGold})`);
+      mistGrad.addColorStop(1, 'rgba(180, 72, 190, 0)');
+      ctx.fillStyle = mistGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, mistR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Counter-rotating shimmering golden-pink halo rings
+      ctx.save();
+      ctx.rotate(time * 0.35);
+      ctx.strokeStyle = `rgba(255, 230, 145, ${0.65 * moonGold})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 1.24, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.rotate(-time * 0.25);
+      ctx.strokeStyle = `rgba(255, 148, 230, ${0.5 * moonGold})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([8, 12]);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 1.45, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Expanded luminous pale-gold moon disc with crisp dark ink rim
+      ctx.globalAlpha = Math.min(1, moonGold * 1.15);
+      const discGrad = ctx.createRadialGradient(-baseR * 0.2, -baseR * 0.2, 4, 0, 0, baseR);
+      discGrad.addColorStop(0, '#fffce6');
+      discGrad.addColorStop(0.65, '#ffeaa0');
+      discGrad.addColorStop(1, '#f5c962');
+      ctx.fillStyle = discGrad;
+      ctx.strokeStyle = '#1b110a';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Swirling pink sakura petals & violet-pink kitsunebi spirit flames (light in Phase 1, heavy storm in Phase 2!)
+    const totalParticles = Math.round(10 + petalStorm * 28);
+    ctx.save();
+    for (let i = 0; i < totalParticles; i++) {
+      const speed = (28 + (i % 5) * 14) * (1 + petalStorm * 0.9);
+      const px =
+        VIRTUAL_WIDTH + 24 - ((scrollDistance * 0.16 + time * speed + i * 97) % (VIRTUAL_WIDTH + 68));
+      const py =
+        34 +
+        ((i * 67) % (VIRTUAL_HEIGHT - GROUND_HEIGHT - 64)) +
+        Math.sin(time * (1.5 + (i % 3) * 0.5) + i * 1.7) * (12 + petalStorm * 14);
+      const rot = time * (1.4 + (i % 3) * 0.6) + i;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      const isKitsunebi = petalStorm > 0.2 && i % 3 === 0;
+      if (isKitsunebi) {
+        // Violet-pink spirit flame ("kitsunebi")
+        const pulse = 0.6 + 0.4 * Math.sin(time * 6 + i);
+        const r = (5.5 + (i % 3) * 1.5) * (0.65 + 0.35 * petalStorm);
+        ctx.fillStyle = `rgba(218, 92, 255, ${0.48 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 138, 226, ${0.85 * pulse})`;
+        ctx.strokeStyle = '#1b110a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff5fc';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Swirling pink sakura petal
+        ctx.fillStyle = `rgba(255, 178, 224, ${0.55 + petalStorm * 0.35})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 4.8 + petalStorm * 1.6, 2.3 + petalStorm * 0.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawKitsuneLanternMoonBeam(
+    ctx: CanvasRenderingContext2D,
+    kitsune: KitsuneRenderState,
+    time: number
+  ): void {
+    const startX = kitsune.lanternWorldX;
+    const startY = kitsune.lanternWorldY;
+    const endX = kitsune.moonWorldX;
+    const endY = kitsune.moonWorldY;
+    const intensity = kitsune.lanternBeamIntensity;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // 3 curved, swirling pink-gold spiritual energy ribbons arcing upward from jaw lantern -> upper-left moon
+    for (let i = 0; i < 3; i++) {
+      const midX = (startX + endX) * 0.5 + Math.sin(time * 8 + i * 2.1) * 28;
+      const midY = Math.min(startY, endY) - 48 - i * 18 + Math.cos(time * 7 + i) * 18;
+
+      ctx.strokeStyle = `rgba(255, 118, 224, ${0.44 * intensity})`;
+      ctx.lineWidth = (20 - i * 4) * (0.65 + 0.35 * intensity);
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(midX, midY, endX, endY);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 236, 168, ${0.86 * intensity})`;
+      ctx.lineWidth = (7.5 - i * 1.5) * intensity;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(midX, midY, endX, endY);
+      ctx.stroke();
+    }
+
+    // Racing pink-gold spirit beads climbing the arc into the moon
+    for (let b = 0; b < 6; b++) {
+      const prog = (time * 2.3 + b / 6) % 1;
+      const inv = 1 - prog;
+      const midX = (startX + endX) * 0.5;
+      const midY = Math.min(startY, endY) - 56;
+      const px = inv * inv * startX + 2 * inv * prog * midX + prog * prog * endX;
+      const py = inv * inv * startY + 2 * inv * prog * midY + prog * prog * endY;
+      const r = (6 + Math.sin(prog * Math.PI) * 8) * intensity;
+
+      ctx.fillStyle = b % 2 === 0 ? '#ffe88c' : '#ff8ae2';
+      ctx.strokeStyle = '#1b110a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(2, r), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   private drawSkyAndCelestial(
@@ -1083,6 +1327,11 @@ export class CartoonRenderer {
     cfg: BossConfig,
     time: number
   ): void {
+    if (cfg.slug === 'kitsune') {
+      this.drawKitsuneToriiPillar(ctx, pillar, cfg, time);
+      return;
+    }
+
     const p = cfg.palette;
     const x = pillar.x;
     const w = pillar.width;
@@ -1207,6 +1456,612 @@ export class CartoonRenderer {
         );
       }
     }
+
+    ctx.restore();
+  }
+
+  /**
+   * Boss #2 (Kitsune): Cursed Japanese Shrine Gate (Torii) modular pillar in 1930s cartoon ink style.
+   * Features curved dark-tiled pagoda roof eaves with golden finials, vermilion lacquered timber columns,
+   * twisted shimenawa rope with swaying white shide & torn crimson banners/ofuda talismans, mossy stone base,
+   * and 3-stage splintering wood destruction.
+   */
+  private drawKitsuneToriiPillar(
+    ctx: CanvasRenderingContext2D,
+    pillar: PillarObstacle,
+    cfg: BossConfig,
+    time: number
+  ): void {
+    const ink = cfg.palette.ink;
+    const x = pillar.x;
+    const w = pillar.width;
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    for (let i = 0; i < pillar.segments.length; i++) {
+      const seg = pillar.segments[i];
+
+      if (seg.destroyed) {
+        if (seg.isGroundBase) {
+          this.drawToriiDestroyedBaseRubble(ctx, x, seg.y + seg.height, w, ink);
+        }
+        continue;
+      }
+
+      const isDestructible = seg.destructible;
+      const hpRatio = isDestructible ? Math.max(0, seg.hp / Math.max(1, seg.maxHp)) : 1;
+      const damageStage = !isDestructible ? 0 : hpRatio < 0.38 ? 2 : hpRatio < 0.72 ? 1 : 0;
+      const hitWhite = seg.hitFlash > 0;
+      const jitterX = damageStage === 2 ? Math.sin(time * 55 + seg.rubbleSeed) * 1.5 : 0;
+      const bx = x + jitterX;
+      const by = seg.y;
+      const bh = seg.height;
+      const frontW = Math.round(w * 0.76);
+      const sideW = w - frontW;
+      const glyphGlow = isDestructible && !hitWhite ? 0.65 + 0.35 * Math.sin(time * 8 + i) : 0;
+      const blockPowerUp: PowerUpType | null = isDestructible ? (seg.powerUp ?? null) : null;
+
+      if (seg.blockKind === 'ceiling_base') {
+        this.drawToriiPagodaRoofCap(ctx, bx, by, w, bh, frontW, sideW, false, ink, isDestructible, damageStage, hitWhite, glyphGlow, blockPowerUp, time);
+      } else if (seg.blockKind === 'pyramidion_up') {
+        this.drawToriiPagodaRoofCap(ctx, bx, by, w, bh, frontW, sideW, true, ink, isDestructible, damageStage, hitWhite, glyphGlow, blockPowerUp, time);
+      } else if (seg.blockKind === 'pyramidion_down') {
+        this.drawToriiLintelWithTalismans(ctx, bx, by, w, bh, frontW, sideW, ink, isDestructible, damageStage, hitWhite, glyphGlow, blockPowerUp, time, seg.rubbleSeed);
+      } else if (seg.blockKind === 'cat_base') {
+        this.drawToriiMossyStoneBase(ctx, bx, by, w, bh, frontW, sideW, ink, isDestructible, damageStage, hitWhite, glyphGlow, blockPowerUp, time);
+      } else {
+        this.drawToriiTimberSegment(ctx, bx, by, w, bh, frontW, sideW, ink, isDestructible, damageStage, hitWhite, glyphGlow, blockPowerUp, time, seg.rubbleSeed);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawToriiTimberSegment(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frontW: number,
+    sideW: number,
+    ink: string,
+    isDestructible: boolean,
+    damageStage: number,
+    hitWhite: boolean,
+    glyphGlow: number,
+    powerUp: PowerUpType | null,
+    time: number,
+    seed: number
+  ): void {
+    const frontColor = hitWhite ? '#ffffff' : isDestructible ? '#f5f1e8' : '#a32f24';
+    const sideColor = hitWhite ? '#efefef' : isDestructible ? '#cbc4b8' : '#5e1711';
+    const highlightColor = hitWhite ? '#ffffff' : isDestructible ? '#ffffff' : '#d65a45';
+
+    // Main sunlit vermilion timber face
+    ctx.fillStyle = frontColor;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.rect(x, y, frontW, h);
+    ctx.fill();
+    ctx.stroke();
+
+    // Shaded 3D right facet
+    ctx.fillStyle = sideColor;
+    ctx.beginPath();
+    ctx.rect(x + frontW, y, sideW, h);
+    ctx.fill();
+    ctx.stroke();
+
+    if (!hitWhite) {
+      // Sunlit left bevel highlight
+      ctx.fillStyle = highlightColor;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(x + 3, y + 3, 5, Math.max(2, h - 6));
+      ctx.globalAlpha = 1;
+
+      // Vertical hand-inked wood grain streaks
+      ctx.strokeStyle = 'rgba(22, 8, 6, 0.36)';
+      ctx.lineWidth = 1.6;
+      const g1 = x + frontW * (0.28 + ((seed * 7) % 10) * 0.015);
+      const g2 = x + frontW * (0.68 - ((seed * 11) % 10) * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(g1, y + 5);
+      ctx.lineTo(g1 - 1.5, y + h - 5);
+      ctx.moveTo(g2, y + 8);
+      ctx.lineTo(g2 + 1, y + h - 7);
+      ctx.stroke();
+
+      // Top & bottom dark iron/timber joint bands
+      ctx.fillStyle = '#302b30';
+      ctx.fillRect(x + 1.5, y + 1.5, w - 3, 4);
+      if (h > 42) {
+        ctx.fillRect(x + 1.5, y + h - 5.5, w - 3, 4);
+      }
+
+      // Center emblem: Power-Up emblem, glowing shootable Ofuda seal, or subtle iron brace
+      const cx = x + frontW * 0.5;
+      const cy = y + h * 0.5;
+      if (isDestructible && powerUp && h >= 16) {
+        const scale = Math.max(0.72, Math.min(1.08, Math.min(frontW / 48, h / 54)));
+        this.drawPowerUpBlockEmblem(ctx, cx, cy, powerUp, ink, time, glyphGlow, scale);
+      } else if (isDestructible && h >= 26) {
+        this.drawToriiOfudaSeal(ctx, cx, cy, Math.min(1, h / 58), ink, glyphGlow);
+      } else if (h >= 38) {
+        // Weathered rope wrap around solid timber
+        ctx.strokeStyle = '#c4a464';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(x + 2, cy - 3);
+        ctx.quadraticCurveTo(x + frontW * 0.5, cy + 3, x + w - 2, cy - 2);
+        ctx.stroke();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+    }
+
+    if (damageStage > 0 && !hitWhite) {
+      this.drawObeliskDamageOverlay(ctx, x, y, w, h, damageStage, ink, isDestructible);
+    }
+  }
+
+  private drawToriiPagodaRoofCap(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frontW: number,
+    sideW: number,
+    roofOnTop: boolean,
+    ink: string,
+    isDestructible: boolean,
+    damageStage: number,
+    hitWhite: boolean,
+    glyphGlow: number,
+    powerUp: PowerUpType | null,
+    time: number
+  ): void {
+    const roofH = Math.max(20, Math.min(34, Math.round(h * 0.48)));
+    const shaftH = Math.max(10, h - roofH);
+    const shaftY = roofOnTop ? y + roofH : y + roofH;
+
+    // 1. Vermilion (or white breakable) timber shaft & lintel below the curved roof
+    this.drawToriiTimberSegment(
+      ctx,
+      x,
+      shaftY,
+      w,
+      shaftH,
+      frontW,
+      sideW,
+      ink,
+      isDestructible,
+      damageStage,
+      hitWhite,
+      glyphGlow,
+      null,
+      time,
+      19.3
+    );
+
+    // 2. Under-eave crossbeam (kasagi) jutting slightly past pillar
+    const eaveOverhang = 13;
+    const beamY = y + roofH - 8;
+    ctx.fillStyle = hitWhite ? '#ffffff' : isDestructible ? '#e6e0d5' : '#8c241b';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(x - eaveOverhang + 3, beamY, w + (eaveOverhang - 3) * 2, 10, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. Curved Dark Charcoal-Slate Pagoda Tile Roof with upturned eaves!
+    const roofTopY = y + 2;
+    const roofBotY = y + roofH - 4;
+    const leftTipX = x - eaveOverhang - 4;
+    const rightTipX = x + w + eaveOverhang + 4;
+
+    ctx.fillStyle = hitWhite ? '#ffffff' : '#323742';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x - 4, roofTopY);
+    ctx.lineTo(x + w + 4, roofTopY);
+    ctx.quadraticCurveTo(x + w + 8, roofBotY - 5, rightTipX, roofBotY - 8);
+    ctx.quadraticCurveTo(x + w + 8, roofBotY + 3, x + w + 6, roofBotY + 2);
+    ctx.lineTo(x - 6, roofBotY + 2);
+    ctx.quadraticCurveTo(x - 8, roofBotY + 3, leftTipX, roofBotY - 8);
+    ctx.quadraticCurveTo(x - 8, roofBotY - 5, x - 4, roofTopY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (!hitWhite) {
+      // Shaded lower tile band
+      ctx.fillStyle = '#20242d';
+      ctx.fillRect(x - 5, roofBotY - 5, w + 10, 6);
+
+      // Ribbed ceramic roof tile ridges
+      ctx.strokeStyle = '#525969';
+      ctx.lineWidth = 1.6;
+      const tileCount = 6;
+      for (let t = 1; t < tileCount; t++) {
+        const tx = x - 2 + ((w + 4) * t) / tileCount;
+        ctx.beginPath();
+        ctx.moveTo(tx, roofTopY + 2);
+        ctx.lineTo(tx + (t < tileCount / 2 ? -2.5 : 2.5), roofBotY);
+        ctx.stroke();
+      }
+
+      // Golden Shachihoko / Ridge Corner Finials (#f2c952)
+      ctx.fillStyle = '#f2c952';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      for (const fx of [x - 4, x + w + 4]) {
+        ctx.beginPath();
+        ctx.moveTo(fx, roofTopY + 1);
+        ctx.quadraticCurveTo(fx + (fx < x + w * 0.5 ? -6 : 6), roofTopY - 10, fx + (fx < x + w * 0.5 ? 2 : -2), roofTopY - 8);
+        ctx.quadraticCurveTo(fx + (fx < x + w * 0.5 ? 4 : -4), roofTopY - 2, fx, roofTopY + 1);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Gold-framed wooden shrine plaque — OR bright Power-Up emblem cleanly layered on top!
+      if (isDestructible && powerUp) {
+        const cx = x + frontW * 0.5;
+        const cy = shaftY + shaftH * 0.52;
+        const scale = Math.max(0.75, Math.min(1.05, shaftH / 46));
+        this.drawPowerUpBlockEmblem(ctx, cx, cy, powerUp, ink, time, glyphGlow, scale);
+      } else if (shaftH >= 20) {
+        const pw = 18;
+        const ph = Math.min(24, shaftH + 4);
+        const px = x + frontW * 0.5 - pw * 0.5;
+        const py = beamY + 2;
+        ctx.fillStyle = '#d9aa42';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeRect(px, py, pw, ph);
+        ctx.fillStyle = '#2c211b';
+        ctx.fillRect(px + 3, py + 3, pw - 6, ph - 6);
+
+        // Stylized gold kanji strokes
+        ctx.strokeStyle = '#ffe585';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(px + 5.5, py + 7);
+        ctx.lineTo(px + pw - 5.5, py + 7);
+        ctx.moveTo(px + pw * 0.5, py + 5);
+        ctx.lineTo(px + pw * 0.5, py + ph - 5.5);
+        ctx.moveTo(px + 6, py + ph * 0.62);
+        ctx.lineTo(px + pw - 6, py + ph * 0.62);
+        ctx.stroke();
+      }
+    }
+  }
+
+  private drawToriiLintelWithTalismans(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frontW: number,
+    sideW: number,
+    ink: string,
+    isDestructible: boolean,
+    damageStage: number,
+    hitWhite: boolean,
+    glyphGlow: number,
+    powerUp: PowerUpType | null,
+    time: number,
+    seed: number
+  ): void {
+    // 1. Upper vermilion (or white breakable) timber segment
+    this.drawToriiTimberSegment(
+      ctx,
+      x,
+      y,
+      w,
+      h,
+      frontW,
+      sideW,
+      ink,
+      isDestructible,
+      damageStage,
+      hitWhite,
+      glyphGlow,
+      null,
+      time,
+      seed
+    );
+
+    // 2. Jutting lower Torii crossbeam (nuki) right at the top edge of the fly-through gap
+    const beamH = Math.min(14, Math.max(9, h * 0.24));
+    const beamY = y + h - beamH;
+    const overhang = 11;
+    ctx.fillStyle = hitWhite ? '#ffffff' : isDestructible ? '#e6e0d5' : '#8f251b';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(x - overhang, beamY, w + overhang * 2, beamH, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (hitWhite) return;
+
+    // 2.5. Draw Power-Up emblem prominently above the crossbeam so nothing covers it!
+    if (isDestructible && powerUp) {
+      const cx = x + frontW * 0.5;
+      const cy = y + Math.max(16, (h - beamH) * 0.5);
+      const scale = Math.max(0.75, Math.min(1.05, (h - beamH) / 48));
+      this.drawPowerUpBlockEmblem(ctx, cx, cy, powerUp, ink, time, glyphGlow, scale);
+    }
+
+    // 3. Twisted Shimenawa sacred hemp rope sagging gently across the lintel
+    const ropeY = beamY + beamH * 0.65;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 7.5;
+    ctx.beginPath();
+    ctx.moveTo(x - overhang + 2, ropeY - 2);
+    ctx.quadraticCurveTo(x + w * 0.5, ropeY + 9, x + w + overhang - 2, ropeY - 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#d4b472';
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+
+    // 4. Gently swaying torn crimson banners, white zig-zag shide & yellow paper ofuda talisman hanging into the top of the gap!
+    const sway = Math.sin(time * 4.5 + seed) * 3.5;
+
+    // Left torn crimson shrine banner
+    ctx.save();
+    ctx.translate(x - 2, ropeY + 2);
+    ctx.rotate(sway * 0.03);
+    ctx.fillStyle = '#7d2f28';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-7, 0);
+    ctx.lineTo(7, 0);
+    ctx.lineTo(6, 18);
+    ctx.lineTo(1, 14);
+    ctx.lineTo(-4, 20);
+    ctx.lineTo(-7, 15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Faded golden ink symbol on banner
+    ctx.strokeStyle = '#e5cfa0';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-3, 5);
+    ctx.lineTo(3, 5);
+    ctx.moveTo(0, 5);
+    ctx.lineTo(-1, 12);
+    ctx.stroke();
+    ctx.restore();
+
+    // Center hanging yellow-cream Ofuda talisman scroll
+    ctx.save();
+    ctx.translate(x + w * 0.5, ropeY + 6);
+    ctx.rotate(-sway * 0.035);
+    ctx.fillStyle = isDestructible ? '#fff0b8' : '#e8d8a8';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    ctx.fillRect(-5.5, 0, 11, 19);
+    ctx.strokeRect(-5.5, 0, 11, 19);
+    ctx.strokeStyle = isDestructible ? '#c92a7b' : '#2a1d17';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 3);
+    ctx.lineTo(0, 15);
+    ctx.moveTo(-3, 6);
+    ctx.lineTo(3, 6);
+    ctx.moveTo(-2.5, 11);
+    ctx.lineTo(2.5, 11);
+    ctx.stroke();
+    ctx.restore();
+
+    // Right white zig-zag paper Shide lightning streamer
+    ctx.save();
+    ctx.translate(x + w + 2, ropeY + 2);
+    ctx.rotate(sway * 0.04);
+    ctx.fillStyle = '#f7f2e4';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(-3, 0);
+    ctx.lineTo(3, 0);
+    ctx.lineTo(1, 6);
+    ctx.lineTo(5, 7);
+    ctx.lineTo(0, 14);
+    ctx.lineTo(4, 15);
+    ctx.lineTo(-2, 21);
+    ctx.lineTo(-5, 14);
+    ctx.lineTo(-1, 13);
+    ctx.lineTo(-4, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawToriiMossyStoneBase(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    frontW: number,
+    sideW: number,
+    ink: string,
+    isDestructible: boolean,
+    damageStage: number,
+    hitWhite: boolean,
+    glyphGlow: number,
+    powerUp: PowerUpType | null,
+    time: number
+  ): void {
+    const baseH = Math.max(24, Math.min(38, Math.round(h * 0.44)));
+    const shaftH = Math.max(10, h - baseH);
+
+    // 1. Upper vermilion timber shaft rising out of the stone collar
+    this.drawToriiTimberSegment(
+      ctx,
+      x,
+      y,
+      w,
+      shaftH,
+      frontW,
+      sideW,
+      ink,
+      isDestructible,
+      damageStage,
+      hitWhite,
+      glyphGlow,
+      powerUp,
+      time,
+      41.7
+    );
+
+    const collarY = y + shaftH;
+    const collarH = Math.round(baseH * 0.34);
+    const stoneY = collarY + collarH;
+    const stoneH = baseH - collarH;
+
+    // 2. Dark charcoal iron/stone base collar (nemaki)
+    ctx.fillStyle = hitWhite ? '#ffffff' : '#353940';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(x - 4, collarY, w + 8, collarH, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. Stepped weathered grey shrine stone pedestal
+    ctx.fillStyle = hitWhite ? '#ffffff' : '#7b807a';
+    ctx.beginPath();
+    ctx.moveTo(x - 8, stoneY);
+    ctx.lineTo(x + w + 8, stoneY);
+    ctx.lineTo(x + w + 14, stoneY + stoneH);
+    ctx.lineTo(x - 14, stoneY + stoneH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (!hitWhite) {
+      // Shaded right stone facet
+      ctx.fillStyle = '#535852';
+      ctx.beginPath();
+      ctx.moveTo(x + frontW + 2, stoneY + 1.5);
+      ctx.lineTo(x + w + 7, stoneY + 1.5);
+      ctx.lineTo(x + w + 12.5, stoneY + stoneH - 1.5);
+      ctx.lineTo(x + frontW + 4, stoneY + stoneH - 1.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Vibrant 1930s green moss patches creeping across the stone pedestal!
+      ctx.fillStyle = '#5f8048';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(x - 3, stoneY + stoneH - 5, 8, 4.5, -0.15, 0, Math.PI * 2);
+      ctx.ellipse(x + w * 0.45, stoneY + 4, 10, 3.8, 0.1, 0, Math.PI * 2);
+      ctx.ellipse(x + w + 4, stoneY + stoneH - 4, 7, 4, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Lighter moss highlight dots
+      ctx.fillStyle = '#84ad64';
+      ctx.beginPath();
+      ctx.arc(x - 4, stoneY + stoneH - 6, 2.3, 0, Math.PI * 2);
+      ctx.arc(x + w * 0.42, stoneY + 3.5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawToriiOfudaSeal(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    scale: number,
+    ink: string,
+    glow: number
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    // Pulsing cursed spirit aura ("SHOOT ME!")
+    ctx.fillStyle = `rgba(255, 110, 214, ${0.22 + glow * 0.25})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing yellow-cream paper talisman tag nailed onto the destructible wood
+    ctx.rotate(-0.08);
+    ctx.fillStyle = '#fff3c4';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(-9, -15, 18, 30);
+    ctx.strokeRect(-9, -15, 18, 30);
+
+    // Magenta-red sacred seal runes
+    ctx.strokeStyle = '#d92b7a';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-4, -9);
+    ctx.lineTo(4, -9);
+    ctx.moveTo(0, -11);
+    ctx.lineTo(0, 10);
+    ctx.moveTo(-5, -1);
+    ctx.lineTo(5, -1);
+    ctx.moveTo(-4, 6);
+    ctx.lineTo(4, 6);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  private drawToriiDestroyedBaseRubble(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    floorY: number,
+    w: number,
+    ink: string
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.6;
+
+    // Shattered mossy stone base slab
+    ctx.fillStyle = '#6b706a';
+    ctx.beginPath();
+    ctx.moveTo(x - 14, floorY);
+    ctx.lineTo(x - 8, floorY - 12);
+    ctx.lineTo(x + w * 0.35, floorY - 8);
+    ctx.lineTo(x + w * 0.65, floorY - 14);
+    ctx.lineTo(x + w + 12, floorY - 9);
+    ctx.lineTo(x + w + 15, floorY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Splintered vermilion timber stump chunks
+    ctx.fillStyle = '#a32f24';
+    ctx.beginPath();
+    ctx.moveTo(x + 6, floorY - 10);
+    ctx.lineTo(x + 14, floorY - 21);
+    ctx.lineTo(x + 24, floorY - 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
     ctx.restore();
   }
@@ -2055,16 +2910,24 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawBlade(ctx: CanvasRenderingContext2D, blade: SpinningBlade, ink: string): void {
+  private drawBlade(
+    ctx: CanvasRenderingContext2D,
+    blade: SpinningBlade,
+    ink: string,
+    kitsune: KitsuneRenderState | null = null,
+    time = 0
+  ): void {
     ctx.save();
     ctx.translate(blade.x, blade.y);
 
     // Subtle motion swoosh ring
-    ctx.beginPath();
-    ctx.arc(0, 0, blade.radius + 5, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 250, 210, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    if (blade.style !== 'fox_fire') {
+      ctx.beginPath();
+      ctx.arc(0, 0, blade.radius + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 250, 210, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
 
     ctx.rotate(blade.rotation);
     ctx.fillStyle = blade.color;
@@ -2112,25 +2975,99 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
     } else if (blade.style === 'fox_fire') {
-      // Swirling 3-tail sakura-magenta kitsune foxfire pinwheel (tomoe spirit-fire)
-      for (let b = 0; b < 3; b++) {
-        ctx.save();
-        ctx.rotate((b * Math.PI * 2) / 3);
-        ctx.fillStyle = '#ff6cd8';
+      // Kitsune's thrown lunar orb: Dark Eclipsed Moon in Phase 1 -> Shining Luminous Moon in Phase 2!
+      const isShining = Boolean(kitsune && kitsune.useSpiritForm);
+      const r = blade.radius;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 12);
+
+      if (isShining) {
+        // PHASE 2: Shining Luminous Pale-Gold Moon with glowing aura & spinning shine rays!
+        const glow = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 2.1);
+        glow.addColorStop(0, 'rgba(255, 252, 220, 0.92)');
+        glow.addColorStop(0.45, 'rgba(255, 214, 102, 0.55)');
+        glow.addColorStop(0.75, 'rgba(255, 130, 224, 0.25)');
+        glow.addColorStop(1, 'rgba(255, 120, 220, 0)');
+        ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.moveTo(0, -6);
-        ctx.quadraticCurveTo(blade.radius * 0.72, -blade.radius * 0.52, blade.radius * 1.05, 0);
-        ctx.quadraticCurveTo(blade.radius * 0.56, blade.radius * 0.42, 0, 6);
+        ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spinning 8-point golden sunburst shine rays
+        ctx.fillStyle = '#fff5b8';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < 16; i++) {
+          const ang = (i * Math.PI) / 8;
+          const sr = i % 2 === 0 ? r + 8 + pulse * 3 : r * 0.78;
+          const px = Math.cos(ang) * sr;
+          const py = Math.sin(ang) * sr;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.restore();
+
+        // Radiant full moon disc
+        const moonGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
+        moonGrad.addColorStop(0, '#ffffff');
+        moonGrad.addColorStop(0.55, '#fff3b0');
+        moonGrad.addColorStop(1, '#f2b844');
+        ctx.fillStyle = moonGrad;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Soft warm craters
+        ctx.fillStyle = 'rgba(214, 146, 46, 0.35)';
+        ctx.beginPath();
+        ctx.arc(-r * 0.28, -r * 0.16, r * 0.2, 0, Math.PI * 2);
+        ctx.arc(r * 0.26, r * 0.22, r * 0.22, 0, Math.PI * 2);
+        ctx.arc(r * 0.18, -r * 0.34, r * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // PHASE 1: Dark Eclipsed Moon with shadowed craters & eerie silver eclipse rim!
+        const darkGlow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.7);
+        darkGlow.addColorStop(0, 'rgba(110, 128, 178, 0.42)');
+        darkGlow.addColorStop(0.6, 'rgba(34, 42, 72, 0.32)');
+        darkGlow.addColorStop(1, 'rgba(18, 22, 42, 0)');
+        ctx.fillStyle = darkGlow;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Dark charcoal-indigo moon disc
+        const darkGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
+        darkGrad.addColorStop(0, '#363f5e');
+        darkGrad.addColorStop(0.6, '#1c2238');
+        darkGrad.addColorStop(1, '#0e1120');
+        ctx.fillStyle = darkGrad;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Deep shadowed craters
+        ctx.fillStyle = 'rgba(8, 10, 18, 0.58)';
+        ctx.beginPath();
+        ctx.arc(-r * 0.3, -r * 0.15, r * 0.21, 0, Math.PI * 2);
+        ctx.arc(r * 0.24, r * 0.24, r * 0.24, 0, Math.PI * 2);
+        ctx.arc(r * 0.2, -r * 0.32, r * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp silver-slate eclipse crescent rim highlight
+        ctx.strokeStyle = 'rgba(188, 208, 245, 0.65)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 3, -Math.PI * 0.82, Math.PI * 0.12);
+        ctx.stroke();
       }
-      ctx.fillStyle = '#fff5fc';
-      ctx.beginPath();
-      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
     } else {
       // Classic toothed cartoon gear / buzzsaw / wheel / spiky tumbleweed
       const teeth = blade.style === 'gear' ? 8 : 10;
@@ -2274,17 +3211,18 @@ export class CartoonRenderer {
 
   private drawPlayerSuperBeam(ctx: CanvasRenderingContext2D, player: PlayerState, time: number, ink: string): void {
     ctx.save();
-    const startX = player.x + 28;
+    const startX = player.x + 42;
+    const beamY = player.y + 6;
     const beamH = 56 + Math.sin(time * 60) * 8;
 
     // Outer ink casing
     ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.roundRect(startX, player.y - beamH / 2 - 5, VIRTUAL_WIDTH - startX, beamH + 10, 26);
+    ctx.roundRect(startX, beamY - beamH / 2 - 5, VIRTUAL_WIDTH - startX, beamH + 10, 26);
     ctx.fill();
 
     // Vibrant golden-cyan super beam gradient
-    const grad = ctx.createLinearGradient(0, player.y - beamH / 2, 0, player.y + beamH / 2);
+    const grad = ctx.createLinearGradient(0, beamY - beamH / 2, 0, beamY + beamH / 2);
     grad.addColorStop(0, '#ff8c2b');
     grad.addColorStop(0.25, '#ffe852');
     grad.addColorStop(0.5, '#ffffff');
@@ -2292,11 +3230,11 @@ export class CartoonRenderer {
     grad.addColorStop(1, '#3b7aff');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.roundRect(startX, player.y - beamH / 2, VIRTUAL_WIDTH - startX, beamH, 22);
+    ctx.roundRect(startX, beamY - beamH / 2, VIRTUAL_WIDTH - startX, beamH, 22);
     ctx.fill();
 
-    // Starburst origin flare at nose
-    ctx.translate(startX + 4, player.y);
+    // Starburst origin flare at dragon mouth
+    ctx.translate(startX + 4, beamY);
     ctx.rotate(time * 14);
     ctx.fillStyle = '#fff9c4';
     ctx.strokeStyle = ink;
@@ -2868,16 +3806,54 @@ export class CartoonRenderer {
     ctx.lineWidth = proj.fromPlayer ? 2.5 : 3;
 
     if (proj.fromPlayer) {
-      // Crisp 1930s pea-shooter dart / teardrop bullet
-      ctx.beginPath();
-      ctx.ellipse(0, 0, proj.radius * 1.65, proj.radius * 0.85, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // White hot nose highlight
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(proj.radius * 0.45, -1, proj.radius * 0.35, 0, Math.PI * 2);
-      ctx.fill();
+      if (this.playerFireballSprite) {
+        const isOverdrive = proj.color === '#fff670';
+        const drawSize = proj.radius * (isOverdrive ? 4.4 : 3.85);
+        const half = drawSize * 0.5;
+
+        // Fiery trailing comet tail behind the spinning fireball (aligned to flight angle)
+        const tailLen = drawSize * (isOverdrive ? 1.15 : 0.85);
+        const tailGrad = ctx.createLinearGradient(-tailLen, 0, half * 0.3, 0);
+        tailGrad.addColorStop(0, 'rgba(255, 68, 16, 0)');
+        tailGrad.addColorStop(0.55, 'rgba(255, 136, 24, 0.55)');
+        tailGrad.addColorStop(1, 'rgba(255, 232, 110, 0.85)');
+        ctx.fillStyle = tailGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -half * 0.58);
+        ctx.quadraticCurveTo(-tailLen * 0.6, -half * 0.28, -tailLen, 0);
+        ctx.quadraticCurveTo(-tailLen * 0.6, half * 0.28, 0, half * 0.58);
+        ctx.closePath();
+        ctx.fill();
+
+        // Warm outer fire aura
+        const glowGrad = ctx.createRadialGradient(0, 0, half * 0.2, 0, 0, half * 1.35);
+        glowGrad.addColorStop(0, 'rgba(255, 245, 180, 0.55)');
+        glowGrad.addColorStop(0.55, 'rgba(255, 128, 20, 0.32)');
+        glowGrad.addColorStop(1, 'rgba(255, 48, 0, 0)');
+        ctx.fillStyle = glowGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, half * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rapidly swirling fireball sprite!
+        ctx.rotate(proj.age * 16);
+        const aspect =
+          this.playerFireballSprite.naturalWidth /
+          Math.max(1, this.playerFireballSprite.naturalHeight);
+        const drawW = drawSize * aspect;
+        const drawH = drawSize;
+        ctx.drawImage(this.playerFireballSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+      } else {
+        // Fallback 1930s pea-shooter dart while sprite loads
+        ctx.beginPath();
+        ctx.ellipse(0, 0, proj.radius * 1.65, proj.radius * 0.85, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(proj.radius * 0.45, -1, proj.radius * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (proj.shape === 'scarab') {
       // Glowing Egyptian scarab / solar dart
       ctx.beginPath();
@@ -3142,7 +4118,8 @@ export class CartoonRenderer {
     ctx: CanvasRenderingContext2D,
     boss: BossState,
     time: number,
-    pharaoh: PharaohRenderState | null
+    pharaoh: PharaohRenderState | null,
+    kitsune: KitsuneRenderState | null
   ): void {
     const cfg = boss.config;
     const p = cfg.palette;
@@ -3155,7 +4132,9 @@ export class CartoonRenderer {
     // For Kitsune: render anchored carved stone shrine pedestal & ambient foxfire wisps in world space
     if (cfg.slug === 'kitsune') {
       this.drawKitsunePedestal(ctx, p.ink);
-      this.drawKitsuneAmbientWisps(ctx, boss, time);
+      if (!kitsune || kitsune.useSpiritForm) {
+        this.drawKitsuneAmbientWisps(ctx, boss, time);
+      }
     }
 
     ctx.save();
@@ -3165,12 +4144,17 @@ export class CartoonRenderer {
     const effRotation = cfg.slug === 'kitsune' ? boss.poseRotation * 0.45 : boss.poseRotation;
     ctx.translate(boss.x + shakeX + boss.poseOffsetX, boss.y + shakeY + effOffsetY);
 
-    const bossScale = cfg.slug === 'pharaoh_pillar' && pharaoh ? pharaoh.bossScale : 1;
+    const bossScale =
+      cfg.slug === 'pharaoh_pillar' && pharaoh
+        ? pharaoh.bossScale
+        : cfg.slug === 'kitsune' && kitsune
+          ? kitsune.bossScale
+          : 1;
     ctx.rotate(effRotation);
     ctx.scale(bossScale * boss.poseScaleX, bossScale * boss.poseScaleY);
 
     // Subtle enrage aura
-    if (boss.enraged && !boss.defeated) {
+    if (boss.enraged && !boss.defeated && cfg.slug !== 'kitsune') {
       const pulse = 0.5 + 0.5 * Math.sin(time * 12);
       ctx.save();
       ctx.fillStyle = `rgba(255, 78, 38, ${0.14 + pulse * 0.14})`;
@@ -3191,7 +4175,7 @@ export class CartoonRenderer {
         this.drawPharaohPillarBoss(ctx, boss, time, flash, pharaoh);
         break;
       case 'kitsune':
-        this.drawKitsuneBoss(ctx, boss, time, flash);
+        this.drawKitsuneBoss(ctx, boss, time, flash, kitsune);
         break;
       case 'clockwork_owl':
         this.drawClockworkOwlBoss(ctx, boss, time, flash);
@@ -3211,7 +4195,10 @@ export class CartoonRenderer {
     }
 
     // Pulsing weak-point indicator ring so player clearly spots the crit zone (auto-scales with bossScale!)
-    if (!boss.defeated && (!pharaoh || pharaoh.phaseState !== 'PHASE2_ABSORB')) {
+    const inTransition =
+      (pharaoh && pharaoh.phaseState === 'PHASE2_ABSORB') ||
+      (kitsune && kitsune.state === 'TRANSITIONING');
+    if (!boss.defeated && !inTransition) {
       const wp = cfg.weakPointOffset;
       const wpPulse = 0.5 + 0.5 * Math.sin(time * 9);
       ctx.save();
@@ -3226,6 +4213,11 @@ export class CartoonRenderer {
     }
 
     ctx.restore();
+
+    // Render Phase 2 Kitsune shootable glowing spirit-flame tail-tips in world space
+    if (cfg.slug === 'kitsune' && kitsune && kitsune.state === 'PHASE_2' && !boss.defeated) {
+      this.drawKitsuneTailTips(ctx, kitsune, p.ink, time);
+    }
   }
 
   /**
@@ -3956,27 +4948,112 @@ export class CartoonRenderer {
    * Renders the clean custom sprite (lantern & body tattoos removed; ornate pink tail swirls preserved)
    * with grounded paw-anchored breathing, hit-flash silhouette, and mystic eye/aura polish.
    */
-  private drawKitsuneBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
+  private drawKitsuneBoss(
+    ctx: CanvasRenderingContext2D,
+    boss: BossState,
+    time: number,
+    flash: boolean,
+    kitsune: KitsuneRenderState | null
+  ): void {
     const attacking = boss.pose !== 'idle';
+    const isCharging = boss.telegraphTimer > 0;
+    const isRoaring = boss.pose === 'roar';
+    const isSpirit = kitsune ? kitsune.useSpiritForm : false;
+    const howlTilt = kitsune ? kitsune.howlTilt : 0;
+    const lanternGlow = kitsune ? kitsune.lanternGlow : 0;
+    const lanternAlpha = kitsune ? kitsune.lanternAlpha : 1;
+    const lanternScale = kitsune ? kitsune.lanternScale : 1;
+    const lanternAbsorb = kitsune ? kitsune.lanternAbsorbIntensity : 0;
+    const shockwave = kitsune ? kitsune.shockwaveProgress : 0;
+    const bitePhase = kitsune ? kitsune.bitePhase : 'idle';
+    const biteProgress = kitsune ? kitsune.biteProgress : 0;
+    const biteLungeX = kitsune ? kitsune.biteLungeX : 0;
+    const ink = boss.config.palette.ink;
 
-    // Subtle mystic sakura-magenta spirit aura behind Kitsune when attacking or enraged
-    if (!flash && (attacking || boss.enraged)) {
-      const pulse = 0.55 + 0.45 * Math.sin(time * 16);
+    // 0. Compute 1930s rubber-hose cartoon animation channels (idle bounce, predatory sway, charge coil, attack lunge, bite lunge, hit recoil)
+    const idleFreq = isSpirit ? 4.8 : 3.4;
+    const idleWave = Math.sin(time * idleFreq);
+    const swayWave = Math.sin(time * (isSpirit ? 2.6 : 1.9));
+
+    const chargeAmt = isCharging ? Math.min(1, boss.mouthOpenAmount + 0.35) : 0;
+    const lungeAmt = attacking && !isCharging && !isRoaring ? Math.sin(Math.min(1, boss.poseTimer / Math.max(0.15, boss.poseDuration)) * Math.PI) : 0;
+    const roarAmt = isRoaring ? Math.sin(Math.min(1, boss.poseTimer / Math.max(0.2, boss.poseDuration)) * Math.PI) : 0;
+    const recoilAmt = boss.hitFlashTimer > 0 ? Math.min(1, boss.hitFlashTimer / 0.065) : 0;
+    const biteSnapTilt = bitePhase === 'snap' ? -0.14 : bitePhase === 'telegraph' ? 0.11 : 0;
+
+    // Elastic squash & stretch + hover
+    const scaleY = 1 + idleWave * (isSpirit ? 0.042 : 0.032) - chargeAmt * 0.065 + lungeAmt * 0.03 + roarAmt * 0.055 - recoilAmt * 0.025 + (bitePhase === 'telegraph' ? -0.05 : bitePhase === 'snap' ? 0.04 : 0);
+    const scaleX = 1 - idleWave * (isSpirit ? 0.03 : 0.024) + chargeAmt * 0.055 - lungeAmt * 0.02 + recoilAmt * 0.028 + (bitePhase === 'snap' ? 0.08 : 0);
+    const bodyTilt = howlTilt * 0.24 + roarAmt * 0.12 + chargeAmt * 0.08 - lungeAmt * 0.09 + biteSnapTilt + swayWave * 0.028;
+    const bodyOffsetX = chargeAmt * 10 - lungeAmt * 18 + biteLungeX + recoilAmt * 6 + swayWave * 4;
+    const bodyOffsetY = (isSpirit ? Math.sin(time * 3.9) * 8 - 5 : 0) - Math.abs(idleWave) * 3.5;
+
+    // Reactive pendulum lantern sway (swings harder when wolf lunges, charges, or takes a hit!)
+    const baseLanternSway = kitsune ? kitsune.lanternSway : Math.sin(time * 2.4) * 0.08;
+    const lanternSway = baseLanternSway + Math.sin(time * 4.2) * 0.07 + lungeAmt * 0.24 - chargeAmt * 0.16 + recoilAmt * 0.18;
+
+    // 1. Phase 2 Swirling Pink-and-White Spirit Aura, Spinning Sacred Ring, Animated Tail Plumes & Back Orbiting Wisps!
+    if (!flash && isSpirit) {
+      const pulse = 0.55 + 0.45 * Math.sin(time * 14);
       ctx.save();
-      const auraR = 175 + pulse * 24;
-      const grad = ctx.createRadialGradient(-10, -25, 25, -10, -25, auraR);
-      grad.addColorStop(0, `rgba(255, 120, 224, ${0.32 + pulse * 0.18})`);
-      grad.addColorStop(0.55, `rgba(218, 72, 205, ${0.15 + pulse * 0.1})`);
+      ctx.translate(bodyOffsetX * 0.4, bodyOffsetY * 0.6);
+
+      // Soft magenta-white lunar aura
+      const auraR = 205 + pulse * 28;
+      const grad = ctx.createRadialGradient(20, -25, 28, 20, -25, auraR);
+      grad.addColorStop(0, `rgba(255, 225, 250, ${0.44 + pulse * 0.18})`);
+      grad.addColorStop(0.45, `rgba(255, 108, 224, ${0.36 + pulse * 0.16})`);
+      grad.addColorStop(0.8, `rgba(176, 56, 212, ${0.15 + pulse * 0.08})`);
       grad.addColorStop(1, 'rgba(140, 40, 180, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(-10, -25, auraR, 0, Math.PI * 2);
+      ctx.arc(20, -25, auraR, 0, Math.PI * 2);
       ctx.fill();
+
+      // Slowly rotating dashed celestial spirit halo behind Kitsune's shoulders
+      ctx.save();
+      ctx.translate(6, -32);
+      ctx.rotate(time * 0.85);
+      ctx.strokeStyle = 'rgba(255, 222, 248, 0.52)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 146 + pulse * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // 6 animated undulating 1930s spirit-flame tail plumes waving dynamically behind the 9 tails
+      for (let f = 0; f < 6; f++) {
+        const fx = -28 + f * 36;
+        const fy = -126 + Math.abs(f - 2.5) * 28;
+        const sway = Math.sin(time * 6.8 + f * 1.25) * 16;
+        const whip = Math.cos(time * 9.2 + f * 0.9) * 8;
+        ctx.fillStyle = f % 2 === 0 ? 'rgba(255, 126, 228, 0.68)' : 'rgba(255, 240, 252, 0.64)';
+        ctx.strokeStyle = 'rgba(60, 14, 72, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(fx - 15, fy + 30);
+        ctx.quadraticCurveTo(fx - 22 + sway, fy - 16, fx + sway * 1.45 + whip, fy - 52 - pulse * 18);
+        ctx.quadraticCurveTo(fx + 22 + sway, fy - 16, fx + 15, fy + 30);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Back-half 3D orbiting Kitsunebi foxfire wisps (sin < 0 passes behind Kitsune)
+      for (let w = 0; w < 4; w++) {
+        const ang = time * 2.1 + (w * Math.PI) / 2;
+        if (Math.sin(ang) >= 0) continue;
+        const wx = Math.cos(ang) * 162 - 12;
+        const wy = Math.sin(ang) * 44 - 45 + Math.sin(time * 6 + w) * 8;
+        this.drawOrbitingKitsunebiWisp(ctx, wx, wy, 0.8, ink, time + w);
+      }
+
       ctx.restore();
     }
 
-    // Paw-anchored gentle breathing so Kitsune stays seated firmly on the stone shrine pedestal
-    const breath = Math.sin(time * 2.4) * 0.012;
+    // 2. Paw-anchored 1930s rubber-hose breathing, predatory sway, charge coil, attack lunge & howl rear-back!
     const drawW = 365;
     const drawH = 384;
     const dx = -172;
@@ -3984,41 +5061,583 @@ export class CartoonRenderer {
     const pivotY = 170; // Bottom paw contact plane
 
     ctx.save();
-    ctx.translate(0, pivotY);
-    ctx.scale(1 - breath * 0.65, 1 + breath);
+    ctx.translate(bodyOffsetX, pivotY + bodyOffsetY);
+    ctx.rotate(bodyTilt);
+    ctx.scale(scaleX, scaleY);
     ctx.translate(0, -pivotY);
 
-    if (this.kitsuneBodySprite) {
-      if (flash && this.kitsuneBodyFlashCanvas) {
-        ctx.drawImage(this.kitsuneBodyFlashCanvas, dx, dy, drawW, drawH);
-      } else {
-        ctx.drawImage(this.kitsuneBodySprite, dx, dy, drawW, drawH);
+    // Choose Phase 1 Earthly Guardian Wolf sprite vs Phase 2 9-Tailed Spirit Kitsune sprite!
+    const activeSprite = isSpirit
+      ? this.kitsuneBodySprite
+      : (this.kitsunePhase1Sprite ?? this.kitsuneBodySprite);
+    const activeFlash = isSpirit
+      ? this.kitsuneBodyFlashCanvas
+      : (this.kitsunePhase1FlashCanvas ?? this.kitsuneBodyFlashCanvas);
+
+    if (activeSprite) {
+      // Always keep the detailed sprite visible; layer a subtle 28% white hit-tint on impact instead of solid white!
+      ctx.drawImage(activeSprite, dx, dy, drawW, drawH);
+      if (flash && activeFlash) {
+        ctx.save();
+        ctx.globalAlpha = 0.28;
+        ctx.drawImage(activeFlash, dx, dy, drawW, drawH);
+        ctx.restore();
       }
     } else {
-      // Lightweight fallback silhouette while sprite loads
-      ctx.fillStyle = flash ? '#ffffff' : boss.config.palette.bossPrimary;
+      ctx.fillStyle = isSpirit ? boss.config.palette.bossPrimary : '#6e7685';
       ctx.beginPath();
       ctx.ellipse(0, 10, 95, 145, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Glowing magenta fox-eye shimmer (intensifies during attacks!)
+    // 3. Eye shimmer: natural warm gold/amber in Phase 1 vs blazing magenta spirit energy in Phase 2!
     if (!flash) {
       const wp = boss.config.weakPointOffset;
-      const eyePulse = 0.6 + 0.4 * Math.sin(time * (attacking ? 18 : 5));
-      const eyeGlowR = attacking ? 20 + eyePulse * 8 : 11 + eyePulse * 4;
-      const eyeGrad = ctx.createRadialGradient(wp.x, wp.y, 1, wp.x, wp.y, eyeGlowR);
-      eyeGrad.addColorStop(0, `rgba(255, 220, 250, ${attacking ? 0.85 : 0.45})`);
-      eyeGrad.addColorStop(0.45, `rgba(255, 76, 212, ${attacking ? 0.55 : 0.28})`);
-      eyeGrad.addColorStop(1, 'rgba(255, 60, 200, 0)');
-      ctx.fillStyle = eyeGrad;
+      const eyePulse = 0.6 + 0.4 * Math.sin(time * (isSpirit || attacking ? 18 : 4));
+      if (isSpirit) {
+        const eyeGlowR = attacking || isCharging ? 26 + eyePulse * 10 : 17 + eyePulse * 6;
+        const eyeGrad = ctx.createRadialGradient(wp.x, wp.y, 1, wp.x, wp.y, eyeGlowR);
+        eyeGrad.addColorStop(0, 'rgba(255, 240, 255, 0.96)');
+        eyeGrad.addColorStop(0.45, 'rgba(255, 64, 214, 0.76)');
+        eyeGrad.addColorStop(1, 'rgba(255, 40, 190, 0)');
+        ctx.fillStyle = eyeGrad;
+        ctx.beginPath();
+        ctx.arc(wp.x, wp.y, eyeGlowR, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const eyeGlowR = attacking || isCharging ? 15 + eyePulse * 5 : 8 + eyePulse * 2.5;
+        const eyeGrad = ctx.createRadialGradient(wp.x, wp.y, 1, wp.x, wp.y, eyeGlowR);
+        eyeGrad.addColorStop(0, 'rgba(255, 236, 150, 0.68)');
+        eyeGrad.addColorStop(0.6, 'rgba(242, 174, 48, 0.3)');
+        eyeGrad.addColorStop(1, 'rgba(242, 174, 48, 0)');
+        ctx.fillStyle = eyeGrad;
+        ctx.beginPath();
+        ctx.arc(wp.x, wp.y, eyeGlowR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 3.5. Animated Jaw Telegraph Vortex / Foxfire Attack Burst / Howl Sound-Wave Rings!
+    if (!flash && (chargeAmt > 0.05 || lungeAmt > 0.25)) {
+      const jx = -146;
+      const jy = -86;
+      const intensity = Math.max(chargeAmt, lungeAmt * 0.85);
+      ctx.save();
+      ctx.translate(jx, jy);
+      ctx.rotate(time * 9);
+      const r = 14 + intensity * 22 + Math.sin(time * 28) * 3;
+      const jGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, r);
+      jGrad.addColorStop(0, 'rgba(255, 252, 235, 0.95)');
+      jGrad.addColorStop(0.5, isSpirit ? 'rgba(255, 92, 214, 0.72)' : 'rgba(255, 186, 82, 0.65)');
+      jGrad.addColorStop(1, 'rgba(255, 80, 200, 0)');
+      ctx.fillStyle = jGrad;
       ctx.beginPath();
-      ctx.arc(wp.x, wp.y, eyeGlowR, 0, Math.PI * 2);
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
+
+      // Spinning energy arcs converging into the jaw
+      ctx.strokeStyle = isSpirit ? 'rgba(255, 210, 250, 0.85)' : 'rgba(255, 235, 160, 0.8)';
+      ctx.lineWidth = 2.5;
+      for (let a = 0; a < 3; a++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.75, a * 2.1, a * 2.1 + 0.9);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (!flash && (howlTilt > 0.15 || roarAmt > 0.15)) {
+      const hAmt = Math.max(howlTilt, roarAmt);
+      ctx.save();
+      ctx.translate(-140, -108);
+      for (let r = 0; r < 2; r++) {
+        const wave = (time * 2.6 + r * 0.5) % 1;
+        ctx.globalAlpha = (1 - wave) * 0.65 * hAmt;
+        ctx.strokeStyle = isSpirit ? '#ff9ee8' : '#ffe8a3';
+        ctx.lineWidth = 4 * (1 - wave * 0.5);
+        ctx.beginPath();
+        ctx.arc(0, 0, 18 + wave * 82, Math.PI * 0.65, Math.PI * 1.45);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3.75. Proximity Wolf Bite Fang Glint (telegraph) & Cartoon Snapping Jaws Chomp Arc (snap)!
+    if (bitePhase === 'telegraph') {
+      ctx.save();
+      ctx.translate(-158, -82);
+      const glint = 0.5 + 0.5 * Math.sin(time * 40);
+      ctx.fillStyle = '#fff9d6';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      const rOuter = 18 + glint * 8;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI) / 4;
+        const r = i % 2 === 0 ? rOuter : 5;
+        const px = Math.cos(ang) * r;
+        const py = Math.sin(ang) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (bitePhase === 'snap') {
+      ctx.save();
+      ctx.translate(-186, -80);
+      const jawGap = Math.max(0, (1 - biteProgress) * 34);
+      const alpha = Math.max(0, 1 - biteProgress * 0.65);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3.2;
+
+      // Upper row of sharp 1930s cartoon wolf fangs snapping downward
+      ctx.beginPath();
+      ctx.moveTo(-42, -jawGap - 18);
+      ctx.quadraticCurveTo(0, -jawGap - 38, 34, -jawGap - 14);
+      ctx.lineTo(20, -jawGap + 6);
+      ctx.lineTo(10, -jawGap - 10);
+      ctx.lineTo(-2, -jawGap + 12);
+      ctx.lineTo(-14, -jawGap - 10);
+      ctx.lineTo(-28, -jawGap + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Lower row of sharp 1930s cartoon wolf fangs snapping upward
+      ctx.beginPath();
+      ctx.moveTo(-42, jawGap + 18);
+      ctx.quadraticCurveTo(0, jawGap + 38, 34, jawGap + 14);
+      ctx.lineTo(20, jawGap - 6);
+      ctx.lineTo(10, jawGap + 10);
+      ctx.lineTo(-2, jawGap - 12);
+      ctx.lineTo(-14, jawGap + 10);
+      ctx.lineTo(-28, jawGap - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Snappy white shock slash lines on chomp closure
+      ctx.strokeStyle = '#fff5b8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-54, -12);
+      ctx.lineTo(-74, -22);
+      ctx.moveTo(-54, 12);
+      ctx.lineTo(-74, 22);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. HEAVY HANGING IRON LANTERN IN JAW (dissolves & disappears as wolf absorbs its energy into Phase 2!)
+    if (lanternAlpha > 0.01 && lanternScale > 0.02) {
+      this.drawKitsuneJawLantern(
+        ctx,
+        -152,
+        -74,
+        lanternSway,
+        lanternGlow,
+        lanternAlpha,
+        lanternScale,
+        ink,
+        false,
+        time
+      );
+    }
+
+    // 4.5. Swirling pink-gold absorption streams pulling energy directly FROM the lantern INTO the wolf!
+    if (!flash && lanternAbsorb > 0.02) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      const lx = -152;
+      const ly = -32;
+      const targets = [
+        { tx: -92, ty: -92 }, // head/jaw
+        { tx: -58, ty: -24 }, // chest/heart
+        { tx: -12, ty: -68 }, // neck/tails root
+      ];
+      for (let i = 0; i < targets.length; i++) {
+        const { tx, ty } = targets[i];
+        const mx = (lx + tx) * 0.5 + Math.sin(time * 14 + i * 2.1) * 18;
+        const my = (ly + ty) * 0.5 + Math.cos(time * 12 + i * 1.7) * 18;
+        ctx.strokeStyle = `rgba(255, 122, 226, ${0.55 * lanternAbsorb})`;
+        ctx.lineWidth = 10 * lanternAbsorb;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.quadraticCurveTo(mx, my, tx, ty);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 244, 184, ${0.9 * lanternAbsorb})`;
+        ctx.lineWidth = 4 * lanternAbsorb;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.quadraticCurveTo(mx, my, tx, ty);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     ctx.restore();
+
+    // 4.75. Front-half 3D orbiting Kitsunebi foxfire wisps (sin >= 0 passes in front of Kitsune in Phase 2!)
+    if (!flash && isSpirit) {
+      ctx.save();
+      ctx.translate(bodyOffsetX * 0.4, bodyOffsetY * 0.6);
+      for (let w = 0; w < 4; w++) {
+        const ang = time * 2.1 + (w * Math.PI) / 2;
+        if (Math.sin(ang) < 0) continue;
+        const wx = Math.cos(ang) * 162 - 12;
+        const wy = Math.sin(ang) * 44 - 45 + Math.sin(time * 6 + w) * 8;
+        this.drawOrbitingKitsunebiWisp(ctx, wx, wy, 1.05, ink, time + w);
+      }
+      ctx.restore();
+    }
+
+    // 5. Blinding Pink-Gold Transformation Shockwave Ring erupting on the pedestal (1.5s - 2.4s)
+    if (shockwave > 0.01 && shockwave < 1) {
+      ctx.save();
+      const waveR = 48 + shockwave * 290;
+      ctx.globalAlpha = Math.max(0, 1 - shockwave);
+      ctx.strokeStyle = '#ff8ae2';
+      ctx.lineWidth = 14 * (1 - shockwave * 0.6);
+      ctx.beginPath();
+      ctx.arc(-10, -10, waveR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fff0b3';
+      ctx.lineWidth = 6 * (1 - shockwave * 0.5);
+      ctx.beginPath();
+      ctx.arc(-10, -10, waveR * 0.88, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /**
+   * 1930s bold-ink Targeted Tail Energy Ray fired from Kitsune's tail toward the player!
+   */
+  private drawKitsuneTailEnergyRay(
+    ctx: CanvasRenderingContext2D,
+    kitsune: KitsuneRenderState,
+    ink: string,
+    time: number
+  ): void {
+    const ox = kitsune.tailRayOriginX;
+    const oy = kitsune.tailRayOriginY;
+    const ang = kitsune.tailRayAngle;
+    const rayLen = 1150;
+    const isSpirit = kitsune.useSpiritForm;
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(ang);
+
+    if (kitsune.tailRayPhase === 'telegraph') {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 32);
+      // Dashed 1930s aiming sightline warning!
+      ctx.strokeStyle = isSpirit
+        ? `rgba(255, 118, 228, ${0.45 + pulse * 0.45})`
+        : `rgba(255, 224, 102, ${0.45 + pulse * 0.45})`;
+      ctx.lineWidth = 4 + pulse * 3;
+      ctx.setLineDash([16, 12]);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(rayLen, 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Gathering energy sphere at tail tip
+      const chargeR = 12 + kitsune.tailRayProgress * 18 + pulse * 4;
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, chargeR * 1.9);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.45, isSpirit ? 'rgba(255, 102, 222, 0.85)' : 'rgba(255, 214, 78, 0.85)');
+      g.addColorStop(1, 'rgba(255, 100, 200, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, chargeR * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fffce0';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, chargeR * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (kitsune.tailRayPhase === 'active') {
+      const fadeOut = kitsune.tailRayProgress > 0.82 ? (1 - kitsune.tailRayProgress) / 0.18 : 1;
+      const w = (kitsune.tailRayWidth + Math.sin(time * 55) * 4) * fadeOut;
+
+      // Outer radiant halo glow
+      ctx.fillStyle = isSpirit ? 'rgba(255, 102, 224, 0.28)' : 'rgba(255, 208, 72, 0.28)';
+      ctx.beginPath();
+      ctx.roundRect(0, -w * 0.95, rayLen, w * 1.9, w * 0.95);
+      ctx.fill();
+
+      // Bold 1930s dark ink outer casing
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.roundRect(0, -w * 0.5 - 4, rayLen, w + 8, w * 0.5 + 4);
+      ctx.fill();
+
+      // Vibrant lunar/spirit energy core gradient
+      const beamGrad = ctx.createLinearGradient(0, -w * 0.5, 0, w * 0.5);
+      if (isSpirit) {
+        beamGrad.addColorStop(0, '#d938c7');
+        beamGrad.addColorStop(0.28, '#ff9ce8');
+        beamGrad.addColorStop(0.5, '#ffffff');
+        beamGrad.addColorStop(0.72, '#ff9ce8');
+        beamGrad.addColorStop(1, '#d938c7');
+      } else {
+        beamGrad.addColorStop(0, '#e88b1c');
+        beamGrad.addColorStop(0.28, '#ffe678');
+        beamGrad.addColorStop(0.5, '#ffffff');
+        beamGrad.addColorStop(0.72, '#ffe678');
+        beamGrad.addColorStop(1, '#e88b1c');
+      }
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.roundRect(0, -w * 0.5, rayLen, w, w * 0.5);
+      ctx.fill();
+
+      // Spinning starburst flare at the firing tail tip
+      ctx.save();
+      ctx.rotate(time * 16);
+      ctx.fillStyle = '#fff9d6';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.8;
+      const flareR = (26 + Math.sin(time * 40) * 4) * fadeOut;
+      ctx.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        const r = i % 2 === 0 ? flareR : flareR * 0.45;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * 1930s cartoon Kitsunebi spirit flame wisp orbiting Phase 2 Kitsune in 3D space.
+   */
+  private drawOrbitingKitsunebiWisp(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    scale: number,
+    ink: string,
+    t: number
+  ): void {
+    const flicker = Math.sin(t * 16) * 2.2;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // Outer pink glow
+    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+    g.addColorStop(0, 'rgba(255, 245, 255, 0.9)');
+    g.addColorStop(0.45, 'rgba(255, 102, 220, 0.55)');
+    g.addColorStop(1, 'rgba(255, 80, 200, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bold-ink teardrop flame body
+    ctx.fillStyle = '#ff8ae2';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -13 - flicker);
+    ctx.quadraticCurveTo(9, -3, 7, 5);
+    ctx.arc(0, 5, 7, 0, Math.PI);
+    ctx.quadraticCurveTo(-9, -3, 0, -13 - flicker);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Hot white-gold core
+    ctx.fillStyle = '#fff9d6';
+    ctx.beginPath();
+    ctx.arc(0, 4, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  /**
+   * 1930s bold-ink heavy shrine iron lantern suspended from Kitsune's jaw.
+   * Phase 1: cold unlit iron; Transition: flaring sparks; Phase 2: blazing gold-pink spirit flame!
+   */
+  private drawKitsuneJawLantern(
+    ctx: CanvasRenderingContext2D,
+    jawX: number,
+    jawY: number,
+    sway: number,
+    glow: number,
+    alpha: number,
+    scale: number,
+    ink: string,
+    flash: boolean,
+    time: number
+  ): void {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.translate(jawX, jawY);
+    ctx.rotate(sway);
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = 'round';
+
+    // Iron jaw ring & short hanging chain
+    ctx.beginPath();
+    ctx.arc(0, 4, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, 12);
+    ctx.lineTo(0, 22);
+    ctx.stroke();
+
+    // Outer radiant gold-pink lantern glow (active during transition & Phase 2!)
+    if (!flash && glow > 0.03) {
+      const flicker = 0.85 + 0.15 * Math.sin(time * 24);
+      const glowR = (38 + glow * 44) * flicker;
+      const g = ctx.createRadialGradient(0, 42, 4, 0, 42, glowR);
+      g.addColorStop(0, `rgba(255, 250, 210, ${0.85 * glow})`);
+      g.addColorStop(0.42, `rgba(255, 168, 224, ${0.55 * glow})`);
+      g.addColorStop(1, 'rgba(255, 92, 198, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 42, glowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Iron top cap (pagoda roof)
+    const ironDark = flash ? '#ffffff' : '#2d313d';
+    const ironMid = flash ? '#ffffff' : '#484e5e';
+    ctx.fillStyle = ironDark;
+    ctx.beginPath();
+    ctx.moveTo(-20, 26);
+    ctx.quadraticCurveTo(0, 14, 20, 26);
+    ctx.lineTo(15, 31);
+    ctx.lineTo(-15, 31);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Lantern glass chamber (unlit dark slate glass in Phase 1 -> glowing gold-pink fire in Phase 2!)
+    if (flash) {
+      ctx.fillStyle = '#ffffff';
+    } else if (glow > 0.05) {
+      const lg = ctx.createLinearGradient(0, 30, 0, 58);
+      lg.addColorStop(0, '#fffce0');
+      lg.addColorStop(0.5, '#ffd86b');
+      lg.addColorStop(1, '#ff7ce5');
+      ctx.fillStyle = lg;
+    } else {
+      ctx.fillStyle = '#3a4152'; // Unlit iron lantern chamber
+    }
+    ctx.beginPath();
+    ctx.roundRect(-13, 30, 26, 28, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Iron vertical cage bars
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-5, 30);
+    ctx.lineTo(-5, 58);
+    ctx.moveTo(5, 30);
+    ctx.lineTo(5, 58);
+    ctx.stroke();
+
+    // Iron bottom base
+    ctx.lineWidth = 3.2;
+    ctx.fillStyle = ironMid;
+    ctx.beginPath();
+    ctx.roundRect(-16, 57, 32, 8, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders Kitsune's 3 shootable glowing spirit-flame tail-tips active in Phase 2!
+   */
+  private drawKitsuneTailTips(
+    ctx: CanvasRenderingContext2D,
+    kitsune: KitsuneRenderState,
+    ink: string,
+    time: number
+  ): void {
+    for (const tip of kitsune.tailTips) {
+      if (!tip.active) continue;
+      const pulse = 0.5 + 0.5 * Math.sin(tip.pulsePhase);
+      const isHit = tip.hitFlashTimer > 0;
+      const r = tip.radius * (0.92 + pulse * 0.14);
+
+      ctx.save();
+      ctx.translate(tip.x, tip.y);
+
+      // Radiant pink-gold spirit halo
+      if (!isHit) {
+        const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.9);
+        glow.addColorStop(0, 'rgba(255, 240, 255, 0.85)');
+        glow.addColorStop(0.45, 'rgba(255, 118, 226, 0.55)');
+        glow.addColorStop(1, 'rgba(200, 60, 220, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 1930s bold-ink spirit flame orb
+      ctx.fillStyle = isHit ? '#ffffff' : '#ff7ce5';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner golden-white kitsunebi flame tongue
+      const sway = Math.sin(time * 14 + tip.id * 2) * 3.5;
+      ctx.fillStyle = isHit ? '#ffffff' : '#fff5c4';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.42, r * 0.15);
+      ctx.quadraticCurveTo(-r * 0.3, -r * 0.55, sway, -r * 0.92);
+      ctx.quadraticCurveTo(r * 0.3, -r * 0.55, r * 0.42, r * 0.15);
+      ctx.quadraticCurveTo(0, r * 0.45, -r * 0.42, r * 0.15);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle HP progress arc when damaged so players see it's shootable!
+      if (tip.hp < tip.maxHp) {
+        const hpRatio = Math.max(0, tip.hp / tip.maxHp);
+        ctx.strokeStyle = '#ffe55c';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 6, -Math.PI * 0.5, -Math.PI * 0.5 + hpRatio * Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
   }
 
   private drawClockworkOwlBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {

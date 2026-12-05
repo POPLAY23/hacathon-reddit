@@ -366,6 +366,62 @@ export interface PharaohRenderState {
   rocketHands: readonly RocketHandEntity[];
 }
 
+export type KitsunePhaseState = 'PHASE_1' | 'TRANSITIONING' | 'PHASE_2';
+
+export interface KitsuneTailTip {
+  id: number;
+  active: boolean;
+  x: number;
+  y: number;
+  offsetX: number;
+  offsetY: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  hitFlashTimer: number;
+  respawnTimer: number;
+  pulsePhase: number;
+}
+
+export interface KitsuneRenderState {
+  state: KitsunePhaseState;
+  transitionTime: number; // 0..2.4s during TRANSITIONING
+  transitionProgress: number; // 0 in PHASE_1, 0..1 during TRANSITIONING, 1 in PHASE_2
+  subPhase: 'phase1' | 'lantern_link' | 'lunar_shift' | 'transform_burst' | 'phase2';
+  bossScale: number; // 0.95 (Phase 1) -> 1.09 (Phase 2)
+  howlTilt: number; // 0..1 rearing-back howl pose during 0.0-0.8s
+  lanternGlow: number; // 0 (unlit iron) -> 1 (blazing gold-pink)
+  lanternAlpha: number; // 1 in Phase 1 -> fades to 0 as wolf absorbs it
+  lanternScale: number; // 1 in Phase 1 -> shrinks to 0 as lantern disappears
+  lanternAbsorbIntensity: number; // 0..1 swirling energy streams from lantern -> wolf body
+  lanternSway: number; // gentle hanging swing radians
+  lanternWorldX: number;
+  lanternWorldY: number;
+  moonWorldX: number;
+  moonWorldY: number;
+  lanternBeamIntensity: number; // 0..1 curved pink-gold energy stream lantern -> moon
+  moonScale: number; // 1.0 -> 1.5
+  moonGoldFactor: number; // 0 (pale white) -> 1 (luminous pale-gold + halos)
+  plumSkyFactor: number; // 0 (standard night) -> 1 (deep twilight-plum)
+  petalStormIntensity: number; // 0 -> 1 heavy floating petals & kitsunebi spirit flames
+  useSpiritForm: boolean; // false = Phase 1 guardian wolf, true = Phase 2 9-tailed spirit Kitsune
+  shockwaveProgress: number; // 0..1 expanding pink-gold transformation shockwave
+  tailTips: readonly KitsuneTailTip[];
+  // Proximity Wolf Bite attack
+  bitePhase: 'idle' | 'telegraph' | 'snap' | 'recover';
+  biteProgress: number;
+  biteLungeX: number;
+  biteJawX: number;
+  biteJawY: number;
+  // Targeted Tail Energy Ray attack
+  tailRayPhase: 'idle' | 'telegraph' | 'active';
+  tailRayProgress: number;
+  tailRayOriginX: number;
+  tailRayOriginY: number;
+  tailRayAngle: number;
+  tailRayWidth: number;
+}
+
 export interface InputState {
   up: boolean;
   down: boolean;
