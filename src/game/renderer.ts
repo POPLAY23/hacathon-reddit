@@ -12,6 +12,7 @@ import {
   PowerUpOrb,
   PowerUpType,
   Projectile,
+  RiderAnimPose,
   RocketHandEntity,
   SpinningBlade,
   SUPER_MAX_CHARGE,
@@ -123,11 +124,54 @@ export class CartoonRenderer {
   private kitsuneBodyFlashCanvas: HTMLCanvasElement | null = null;
   private playerDragonSprite: HTMLImageElement | null = null;
   private playerDragonFlashCanvas: HTMLCanvasElement | null = null;
+  private dragonBodySprite: HTMLImageElement | null = null;
+  private dragonBodyFlashCanvas: HTMLCanvasElement | null = null;
+  private dragonWingSprite: HTMLImageElement | null = null;
+  private dragonWingBackCanvas: HTMLCanvasElement | null = null;
+  private dragonWingFlashCanvas: HTMLCanvasElement | null = null;
+  private riderPoseSprites: Record<RiderAnimPose, HTMLImageElement | null> = {
+    normal: null,
+    command: null,
+    hurt: null,
+  };
+  private riderPoseFlashCanvases: Record<RiderAnimPose, HTMLCanvasElement | null> = {
+    normal: null,
+    command: null,
+    hurt: null,
+  };
 
   constructor() {
     this.loadPharaohSprites();
     this.loadKitsuneSprites();
     this.loadPlayerSprite();
+  }
+
+  private bakeWhiteFlashCanvas(img: HTMLImageElement): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const off = document.createElement('canvas');
+    off.width = img.naturalWidth;
+    off.height = img.naturalHeight;
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+    octx.drawImage(img, 0, 0);
+    octx.globalCompositeOperation = 'source-in';
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, 0, off.width, off.height);
+    return off;
+  }
+
+  private bakeShadedBackWingCanvas(img: HTMLImageElement): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const off = document.createElement('canvas');
+    off.width = img.naturalWidth;
+    off.height = img.naturalHeight;
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+    octx.drawImage(img, 0, 0);
+    octx.globalCompositeOperation = 'source-atop';
+    octx.fillStyle = 'rgba(28, 16, 44, 0.28)';
+    octx.fillRect(0, 0, off.width, off.height);
+    return off;
   }
 
   private loadKitsuneSprites(): void {
@@ -155,24 +199,42 @@ export class CartoonRenderer {
 
   private loadPlayerSprite(): void {
     if (typeof Image === 'undefined') return;
-    const img = new Image();
-    img.src = '/sprites/player-dragon-rider.png';
-    img.onload = () => {
-      this.playerDragonSprite = img;
-      if (typeof document !== 'undefined') {
-        const off = document.createElement('canvas');
-        off.width = img.naturalWidth;
-        off.height = img.naturalHeight;
-        const octx = off.getContext('2d');
-        if (octx) {
-          octx.drawImage(img, 0, 0);
-          octx.globalCompositeOperation = 'source-in';
-          octx.fillStyle = '#ffffff';
-          octx.fillRect(0, 0, off.width, off.height);
-          this.playerDragonFlashCanvas = off;
-        }
-      }
+
+    // Fallback static composite sprite while modular rig loads
+    const fallbackImg = new Image();
+    fallbackImg.src = '/sprites/player-dragon-rider.png';
+    fallbackImg.onload = () => {
+      this.playerDragonSprite = fallbackImg;
+      this.playerDragonFlashCanvas = this.bakeWhiteFlashCanvas(fallbackImg);
     };
+
+    // Modular animated dragon body
+    const bodyImg = new Image();
+    bodyImg.src = '/sprites/player-dragon-body.png';
+    bodyImg.onload = () => {
+      this.dragonBodySprite = bodyImg;
+      this.dragonBodyFlashCanvas = this.bakeWhiteFlashCanvas(bodyImg);
+    };
+
+    // Modular animated dragon wing (front + shaded back wing)
+    const wingImg = new Image();
+    wingImg.src = '/sprites/player-dragon-wing.png';
+    wingImg.onload = () => {
+      this.dragonWingSprite = wingImg;
+      this.dragonWingFlashCanvas = this.bakeWhiteFlashCanvas(wingImg);
+      this.dragonWingBackCanvas = this.bakeShadedBackWingCanvas(wingImg);
+    };
+
+    // Modular rider pose sprites (normal, heroic command, hurt recoil)
+    const riderPoses: RiderAnimPose[] = ['normal', 'command', 'hurt'];
+    for (const pose of riderPoses) {
+      const rImg = new Image();
+      rImg.src = `/sprites/player-rider-${pose}.png`;
+      rImg.onload = () => {
+        this.riderPoseSprites[pose] = rImg;
+        this.riderPoseFlashCanvases[pose] = this.bakeWhiteFlashCanvas(rImg);
+      };
+    }
   }
 
   private loadPharaohSprites(): void {
@@ -2279,9 +2341,14 @@ export class CartoonRenderer {
     ctx.rotate(player.tiltAngle);
 
     const hitWhite = player.hurtFlashTimer > 0;
+    const modularDragonReady = Boolean(
+      this.dragonBodySprite && this.dragonWingSprite && this.riderPoseSprites.normal
+    );
 
-    // Render custom 2D Dragon Rider sprite when loaded
-    if (this.playerDragonSprite) {
+    if (modularDragonReady) {
+      this.drawAnimatedDragonRider(ctx, player, ink, time, hitWhite);
+    } else if (this.playerDragonSprite) {
+      // Static fallback while modular rig finishes loading
       const targetH = 94;
       const aspect = this.playerDragonSprite.naturalWidth / Math.max(1, this.playerDragonSprite.naturalHeight);
       const targetW = targetH * aspect;
@@ -2463,6 +2530,333 @@ export class CartoonRenderer {
 
       ctx.restore();
     }
+  }
+
+  /**
+   * MODULAR 60FPS ANIMATED DRAGON & RIDER RIG:
+   * - Back wing + Front wing flapping smoothly from shoulder sockets with realistic vertical foreshortening
+   * - Dragon body buoyant lift & subtle breathing synced to wingbeat
+   * - Animated flickering flame tip on dragon tail
+   * - Dynamic 2-ribbon flowing teal-and-gold scarf reacting to vertical flight velocity
+   * - Rider sitting in saddle with delayed secondary bounce, dynamic climb/dive lean,
+   *   curved golden reins, and 3 reactive pose sprites (normal, heroic command, hurt recoil)!
+   */
+  private drawAnimatedDragonRider(
+    ctx: CanvasRenderingContext2D,
+    player: PlayerState,
+    ink: string,
+    time: number,
+    hitWhite: boolean
+  ): void {
+    const bodyImg = this.dragonBodySprite!;
+    const wingImg = this.dragonWingSprite!;
+    const outline = '#3b1d12';
+
+    // Wingbeat kinematics: buoyant body lift slightly trails downstroke power
+    const phase = player.wingPhase;
+    const bodyLiftY = -Math.sin(phase - 0.5) * 3.6;
+    const bodyStretch = Math.sin(phase) * 0.025;
+    const riderBounceY = -Math.sin(phase - 1.15) * 2.4;
+
+    const dragonW = 104;
+    const dragonH = 53;
+    const dragonDx = -48;
+    const dragonDy = -16 + bodyLiftY;
+
+    // 1. BACK WING (far shoulder behind dragon's back, slightly darker & phase-offset for 3D depth)
+    this.drawDragonWingLayer(
+      ctx,
+      hitWhite && this.dragonWingFlashCanvas
+        ? this.dragonWingFlashCanvas
+        : (this.dragonWingBackCanvas ?? wingImg),
+      11,
+      -2 + bodyLiftY,
+      phase - 0.3,
+      true
+    );
+
+    // 2. ANIMATED DRAGON TAIL FLAME (flickering at pointed tail tip on the far left)
+    if (!hitWhite) {
+      this.drawDragonTailFlame(
+        ctx,
+        dragonDx + 3,
+        dragonDy + 37,
+        time,
+        player.overdriveTimer > 0 || player.superActiveTimer > 0,
+        outline
+      );
+    }
+
+    // 3. DRAGON BODY (empty golden saddle, chest harness bell, horns, legs & tail)
+    ctx.save();
+    ctx.translate(0, 8 + bodyLiftY);
+    ctx.scale(1 - bodyStretch * 0.4, 1 + bodyStretch);
+    ctx.translate(0, -(8 + bodyLiftY));
+    const activeBody = hitWhite && this.dragonBodyFlashCanvas ? this.dragonBodyFlashCanvas : bodyImg;
+    ctx.drawImage(activeBody, dragonDx, dragonDy, dragonW, dragonH);
+    ctx.restore();
+
+    // 4. RIDER + FLOWING SCARF + GOLDEN REINS (seated in golden saddle with secondary bounce & lean)
+    const saddleX = -5;
+    const saddleY = -3 + bodyLiftY + riderBounceY;
+
+    const pose: RiderAnimPose = this.riderPoseSprites[player.riderPose] ? player.riderPose : 'normal';
+    const riderSpecs: Record<
+      RiderAnimPose,
+      { drawW: number; drawH: number; dx: number; dy: number; handX: number; handY: number; neckX: number; neckY: number }
+    > = {
+      normal: { drawW: 37, drawH: 62, dx: -19, dy: -52, handX: 11, handY: -13, neckX: -8, neckY: -22 },
+      command: { drawW: 41, drawH: 67, dx: -16, dy: -55, handX: -1, handY: -16, neckX: -8, neckY: -23 },
+      hurt: { drawW: 36, drawH: 62, dx: -19, dy: -52, handX: 9, handY: -15, neckX: -8, neckY: -22 },
+    };
+    const rSpec = riderSpecs[pose];
+
+    // 4a. Flowing 2-ribbon teal-and-gold scarf anchored right behind the rider's neck (drawn behind rider)
+    if (!hitWhite) {
+      const cosL = Math.cos(player.riderLeanAngle);
+      const sinL = Math.sin(player.riderLeanAngle);
+      const scarfAnchorX = saddleX + rSpec.neckX * cosL - rSpec.neckY * sinL;
+      const scarfAnchorY = saddleY + rSpec.neckX * sinL + rSpec.neckY * cosL;
+      this.drawRiderScarf(ctx, scarfAnchorX, scarfAnchorY, time, player.vy, player.overdriveTimer > 0, outline);
+    }
+
+    // 4b. Rider sprite seated in saddle with reactive climb/dive/command/hurt lean
+    ctx.save();
+    ctx.translate(saddleX, saddleY);
+    ctx.rotate(player.riderLeanAngle);
+
+    const riderImg =
+      hitWhite && this.riderPoseFlashCanvases[pose]
+        ? this.riderPoseFlashCanvases[pose]!
+        : this.riderPoseSprites[pose]!;
+    ctx.drawImage(riderImg, rSpec.dx, rSpec.dy, rSpec.drawW, rSpec.drawH);
+    ctx.restore();
+
+    // 4c. Dynamic curved golden rein strap connecting rider's hand to dragon's cheek ring
+    if (!hitWhite) {
+      const cosL = Math.cos(player.riderLeanAngle);
+      const sinL = Math.sin(player.riderLeanAngle);
+      const handWorldX = saddleX + rSpec.handX * cosL - rSpec.handY * sinL;
+      const handWorldY = saddleY + rSpec.handX * sinL + rSpec.handY * cosL;
+      const bridleX = 36;
+      const bridleY = 9 + bodyLiftY;
+      const midX = (handWorldX + bridleX) * 0.5;
+      const midY = (handWorldY + bridleY) * 0.5 + 6 + Math.sin(phase - 0.8) * 1.4;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 4.4;
+      ctx.beginPath();
+      ctx.moveTo(handWorldX, handWorldY);
+      ctx.quadraticCurveTo(midX, midY, bridleX, bridleY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f2c94c';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(handWorldX, handWorldY);
+      ctx.quadraticCurveTo(midX, midY, bridleX, bridleY);
+      ctx.stroke();
+
+      // Tiny golden cheek bridle ring
+      ctx.fillStyle = '#ffe57f';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(bridleX, bridleY, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. FRONT WING (near shoulder right below saddle rim, overlapping dragon flank with crisp flap!)
+    this.drawDragonWingLayer(
+      ctx,
+      hitWhite && this.dragonWingFlashCanvas ? this.dragonWingFlashCanvas : wingImg,
+      9,
+      9 + bodyLiftY,
+      phase,
+      false
+    );
+
+    // 6. DRAGON MOUTH EMBER / MUZZLE FLASH (glowing fire burst right at the dragon's open mouth!)
+    if (!hitWhite && (player.muzzleFlashTimer > 0 || player.superActiveTimer > 0 || player.overdriveTimer > 0)) {
+      const mouthX = 48;
+      const mouthY = 12 + bodyLiftY;
+      const superFlare = player.superActiveTimer > 0;
+      const r = superFlare ? 13 + Math.sin(time * 38) * 3 : player.muzzleFlashTimer > 0 ? 8.5 : 4.5 + Math.sin(time * 24) * 1.2;
+
+      ctx.save();
+      const fireGlow = ctx.createRadialGradient(mouthX, mouthY, 1, mouthX, mouthY, r * 2.1);
+      fireGlow.addColorStop(0, 'rgba(255, 255, 225, 0.95)');
+      fireGlow.addColorStop(0.45, player.spreadTimer > 0 ? 'rgba(255, 168, 42, 0.72)' : 'rgba(255, 212, 72, 0.65)');
+      fireGlow.addColorStop(1, 'rgba(255, 96, 24, 0)');
+      ctx.fillStyle = fireGlow;
+      ctx.beginPath();
+      ctx.arc(mouthX, mouthY, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (player.muzzleFlashTimer > 0 || superFlare) {
+        ctx.fillStyle = '#fff9c4';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(mouthX, mouthY, r * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Flaps a dragon wing smoothly from its rounded shoulder socket (0.86w, 0.17h inside the wing sprite)
+   * using snappy power-stroke vertical foreshortening + pitch sweep.
+   */
+  private drawDragonWingLayer(
+    ctx: CanvasRenderingContext2D,
+    wingSource: CanvasImageSource,
+    shoulderX: number,
+    shoulderY: number,
+    phase: number,
+    isBackWing: boolean
+  ): void {
+    const rawFlap = Math.sin(phase); // +1 = downstroke peak, -1 = upstroke peak
+    // Snappy cartoon wingbeat curve (spends crisp time at up/down extremes, whips fast through center)
+    const shaped = Math.tanh(rawFlap * 1.35) / Math.tanh(1.35);
+
+    const baseScale = isBackWing ? 0.84 : 1.0;
+    const wingW = 54 * baseScale;
+    const wingH = 49 * baseScale;
+    const pivotX = wingW * 0.86;
+    const pivotY = wingH * 0.17;
+
+    // Smoothly & continuously sweep scaleY across downstroke (+1.04) and upstroke (-0.88) with zero snap at midpoint
+    const signedScaleY = shaped >= 0 ? shaped * 1.04 : shaped * 0.88;
+    const pitchRot = isBackWing
+      ? -0.26 - shaped * 0.24
+      : 0.04 - shaped * 0.28;
+
+    ctx.save();
+    ctx.translate(shoulderX, shoulderY);
+    ctx.rotate(pitchRot);
+    ctx.scale(1 - Math.abs(shaped) * 0.05, signedScaleY);
+    ctx.drawImage(wingSource, -pivotX, -pivotY, wingW, wingH);
+    ctx.restore();
+  }
+
+  /**
+   * 60fps flickering cartoon flame dancing at the tip of the dragon's tail.
+   */
+  private drawDragonTailFlame(
+    ctx: CanvasRenderingContext2D,
+    tx: number,
+    ty: number,
+    time: number,
+    poweredUp: boolean,
+    outline: string
+  ): void {
+    const flicker = Math.sin(time * 26) * 2.4;
+    const sway = Math.cos(time * 19) * 2.2;
+    const scale = poweredUp ? 1.35 : 1.0;
+
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.scale(scale, scale);
+
+    // Subtle warm tail ember glow
+    const glow = ctx.createRadialGradient(-5, -2, 1, -5, -2, 18);
+    glow.addColorStop(0, 'rgba(255, 224, 110, 0.72)');
+    glow.addColorStop(0.55, 'rgba(255, 115, 36, 0.34)');
+    glow.addColorStop(1, 'rgba(255, 80, 15, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(-5, -2, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer fiery orange cartoon flame lick
+    ctx.fillStyle = '#ff7b24';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(2, 2);
+    ctx.quadraticCurveTo(-6, -10 + sway, -16 - flicker, -6 + sway);
+    ctx.quadraticCurveTo(-11, -1, -15 - flicker * 0.6, 3 + sway * 0.5);
+    ctx.quadraticCurveTo(-6, 9, 2, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Hot white-gold inner core flame
+    ctx.fillStyle = '#fffbe0';
+    ctx.beginPath();
+    ctx.moveTo(0, 1);
+    ctx.quadraticCurveTo(-4, -5 + sway * 0.5, -10 - flicker * 0.5, -2 + sway * 0.5);
+    ctx.quadraticCurveTo(-5, 5, 0, 1);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  /**
+   * 60fps flowing 2-ribbon teal-and-gold scarf whipping behind the rider's neck in the wind.
+   */
+  private drawRiderScarf(
+    ctx: CanvasRenderingContext2D,
+    nx: number,
+    ny: number,
+    time: number,
+    playerVy: number,
+    poweredUp: boolean,
+    outline: string
+  ): void {
+    const windSpeed = poweredUp ? 22 : 16;
+    const vyBend = Math.max(-14, Math.min(14, -playerVy * 0.032));
+
+    const ribbons = [
+      { len: 36, yOff: -2, phaseOff: 0, widthStart: 5.5, widthEnd: 4.5, lift: -5 },
+      { len: 32, yOff: 3, phaseOff: 1.45, widthStart: 5.0, widthEnd: 4.0, lift: 7 },
+    ];
+
+    ctx.save();
+    ctx.translate(nx, ny);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    for (const r of ribbons) {
+      const w1 = Math.sin(time * windSpeed + r.phaseOff) * 4.2;
+      const w2 = Math.sin(time * windSpeed - 1.5 + r.phaseOff) * 6.5;
+      const x1 = -r.len * 0.48;
+      const y1 = r.yOff + r.lift * 0.4 + w1 + vyBend * 0.45;
+      const x2 = -r.len;
+      const y2 = r.yOff + r.lift + w2 + vyBend;
+
+      // Teal ribbon body with crisp dark-brown cartoon outline
+      ctx.fillStyle = '#2e8d99';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, r.yOff - r.widthStart * 0.5);
+      ctx.quadraticCurveTo(x1, y1 - r.widthStart * 0.48, x2, y2 - r.widthEnd * 0.5);
+      ctx.lineTo(x2 - 2, y2 + r.widthEnd * 0.5);
+      ctx.quadraticCurveTo(x1, y1 + r.widthStart * 0.48, 0, r.yOff + r.widthStart * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Golden scarf stripe near tip (matching the original teal-and-gold scarf!)
+      ctx.strokeStyle = '#f2c94c';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x1 * 0.4, (r.yOff + y1) * 0.5);
+      ctx.quadraticCurveTo(x1, y1, x2 + 2, y2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   private drawProjectile(ctx: CanvasRenderingContext2D, proj: Projectile): void {

@@ -390,6 +390,11 @@ export class GameEngine {
       tiltAngle: 0,
       animPhase: 0,
       propellerAngle: 0,
+      wingPhase: 0,
+      riderPose: 'normal',
+      riderHurtTimer: 0,
+      riderCommandTimer: 0,
+      riderLeanAngle: 0,
       muzzleFlashTimer: 0,
       hurtFlashTimer: 0,
       spreadTimer: 0,
@@ -618,6 +623,8 @@ export class GameEngine {
         this.boss.y = this.boss.baseY + Math.sin(this.boss.animTime * 1.4) * 26;
       }
       this.player.propellerAngle += clampedDt * 38;
+      this.player.wingPhase += clampedDt * 7.8;
+      this.player.riderPose = 'normal';
       this.player.y = VIRTUAL_HEIGHT * 0.48 + Math.sin(this.time * 2.2) * 14;
     } else if (this.phase === 'playing') {
       this.accumulator = Math.min(this.accumulator + clampedDt, FIXED_DT * 4);
@@ -792,6 +799,22 @@ export class GameEngine {
     p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     p.muzzleFlashTimer = Math.max(0, p.muzzleFlashTimer - dt);
     p.hurtFlashTimer = Math.max(0, p.hurtFlashTimer - dt);
+    p.riderHurtTimer = Math.max(0, p.riderHurtTimer - dt);
+    p.riderCommandTimer = Math.max(0, p.riderCommandTimer - dt);
+
+    // Dynamic wingbeat speed: flaps faster when climbing or in Overdrive/Super, glides slightly when diving
+    const climbFactor = p.vy < -35 ? 1.38 : p.vy > 75 ? 0.62 : 1.0;
+    const buffBoost = p.superActiveTimer > 0 ? 1.55 : p.overdriveTimer > 0 ? 1.35 : 1.0;
+    p.wingPhase += dt * 8.6 * climbFactor * buffBoost;
+
+    // Resolve active Rider pose (Hurt recoil > Super/Command > Normal flight)
+    if (p.riderHurtTimer > 0 || p.hurtFlashTimer > 0) {
+      p.riderPose = 'hurt';
+    } else if (p.superActiveTimer > 0 || p.riderCommandTimer > 0 || p.overdriveTimer > 0) {
+      p.riderPose = 'command';
+    } else {
+      p.riderPose = 'normal';
+    }
 
     // Keyboard 8-directional vector
     let ix = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
@@ -832,21 +855,28 @@ export class GameEngine {
     p.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, p.x));
     p.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, p.y));
 
-    // Pitch tilt feedback
+    // Pitch tilt feedback & reactive rider lean in the saddle
     const targetTilt = Math.max(-0.22, Math.min(0.22, p.vy / 1500));
     p.tiltAngle += (targetTilt - p.tiltAngle) * Math.min(1, dt * 14);
+    const targetLean =
+      p.riderPose === 'hurt'
+        ? -0.14
+        : p.riderPose === 'command'
+          ? 0.11
+          : Math.max(-0.12, Math.min(0.14, (p.vy * 0.45 + p.vx * 0.25) / 1400));
+    p.riderLeanAngle += (targetLean - p.riderLeanAngle) * Math.min(1, dt * 12);
 
-    // Exhaust cartoon smoke puffs
-    if (Math.random() < 0.35) {
+    // Subtle fiery tail embers trailing behind the dragon's burning tail tip!
+    if (Math.random() < 0.42) {
       this.spawnParticle({
-        x: p.x - 28,
-        y: p.y + 4 + (Math.random() - 0.5) * 4,
-        vx: -110 - Math.random() * 40,
-        vy: (Math.random() - 0.5) * 20,
-        size: 6 + Math.random() * 4,
-        life: 0.32,
-        color: 'rgba(255, 248, 232, 0.7)',
-        shape: 'smoke',
+        x: p.x - 42,
+        y: p.y + 18 + (Math.random() - 0.5) * 6,
+        vx: -115 - Math.random() * 45,
+        vy: (Math.random() - 0.5) * 24 - 12,
+        size: 4 + Math.random() * 3.5,
+        life: 0.28 + Math.random() * 0.12,
+        color: Math.random() < 0.5 ? '#ffe566' : '#ff7b29',
+        shape: 'spark',
       });
     }
 
@@ -1601,12 +1631,14 @@ export class GameEngine {
       case 'SPREAD': {
         p.spreadTimer = POWERUP_SPREAD_DURATION;
         p.overdriveTimer = 0; // Replaces other weapon buff
+        p.riderCommandTimer = 1.6;
         this.spawnExplosion(p.x, p.y, '#ffad33', 12);
         this.spawnFloatingText(p.x, p.y - 28, '+SPREAD SHOT!', '#ffad33', 1.15);
         break;
       }
       case 'SHIELD': {
         p.shieldTimer = POWERUP_SHIELD_DURATION; // Coexists with weapon buffs
+        p.riderCommandTimer = 1.1;
         this.spawnExplosion(p.x, p.y, '#ffe45e', 12);
         this.spawnFloatingText(p.x, p.y - 28, 'SHIELD ACTIVE!', '#ffe45e', 1.15);
         break;
@@ -1614,6 +1646,7 @@ export class GameEngine {
       case 'OVERDRIVE': {
         p.overdriveTimer = POWERUP_OVERDRIVE_DURATION;
         p.spreadTimer = 0; // Replaces other weapon buff
+        p.riderCommandTimer = 1.6;
         this.spawnExplosion(p.x, p.y, '#fff34d', 12);
         this.spawnFloatingText(p.x, p.y - 28, 'OVERDRIVE!', '#fff34d', 1.15);
         break;
@@ -1988,6 +2021,7 @@ export class GameEngine {
     if (p.shieldTimer > 0) {
       p.shieldTimer = 0;
       p.invulnTimer = 0.65;
+      p.riderHurtTimer = 0.48;
       this.flashAlpha = Math.max(this.flashAlpha, 0.24);
       this.addShake(7);
       retroAudio.playShieldBreak();
@@ -2000,6 +2034,7 @@ export class GameEngine {
     p.hp = Math.max(0, p.hp - 1);
     p.invulnTimer = 1.55;
     p.hurtFlashTimer = 0.25;
+    p.riderHurtTimer = 0.65;
     this.hitsTaken += 1;
     this.comboCount = 0;
     this.flashAlpha = 0.38;

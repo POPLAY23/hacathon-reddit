@@ -114,6 +114,8 @@ export interface BossConfig {
   badgeColor: string;
 }
 
+export type RiderAnimPose = 'normal' | 'command' | 'hurt';
+
 export interface PlayerState {
   x: number;
   y: number;
@@ -129,6 +131,11 @@ export interface PlayerState {
   tiltAngle: number;
   animPhase: number;
   propellerAngle: number;
+  wingPhase: number;
+  riderPose: RiderAnimPose;
+  riderHurtTimer: number;
+  riderCommandTimer: number;
+  riderLeanAngle: number;
   muzzleFlashTimer: number;
   hurtFlashTimer: number;
   spreadTimer: number;
