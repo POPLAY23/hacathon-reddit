@@ -8,6 +8,23 @@ export const SUPER_SEGMENT_COST = 100;
 export const SUPER_MAX_CHARGE = SUPER_SEGMENTS * SUPER_SEGMENT_COST; // 500
 export const MAX_THEORETICAL_DPS = 420; // Used by leaderboard anti-cheat validation
 
+export type PowerUpType = 'SPREAD' | 'SHIELD' | 'OVERDRIVE' | 'REPAIR';
+
+export const POWERUP_SPREAD_DURATION = 9;
+export const POWERUP_SHIELD_DURATION = 12;
+export const POWERUP_OVERDRIVE_DURATION = 8;
+
+export interface PowerUpOrb {
+  active: boolean;
+  type: PowerUpType;
+  x: number;
+  y: number;
+  baseY: number;
+  vx: number;
+  radius: number;
+  age: number;
+}
+
 export type GameMode = 'boss_hunt' | 'endless_fury';
 export type GamePhase = 'ready' | 'playing' | 'paused' | 'victory' | 'defeat';
 
@@ -114,6 +131,9 @@ export interface PlayerState {
   propellerAngle: number;
   muzzleFlashTimer: number;
   hurtFlashTimer: number;
+  spreadTimer: number;
+  overdriveTimer: number;
+  shieldTimer: number;
 }
 
 export type BossAttackPose =
@@ -210,6 +230,7 @@ export interface PillarSegment {
   blockKind: ObeliskBlockKind;
   isGroundBase: boolean;
   rubbleSeed: number;
+  powerUp?: PowerUpType | null;
 }
 
 export interface PillarObstacle {
@@ -370,6 +391,12 @@ export interface EngineStateSnapshot {
   escalationLevel: number;
   comboCount: number;
   hitsTaken: number;
+  spreadTimer: number;
+  spreadMaxDuration: number;
+  overdriveTimer: number;
+  overdriveMaxDuration: number;
+  shieldTimer: number;
+  shieldMaxDuration: number;
 }
 
 export interface RunResult {

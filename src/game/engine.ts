@@ -24,6 +24,11 @@ import {
   PillarSegment,
   PLAYER_MAX_HP,
   PlayerState,
+  POWERUP_OVERDRIVE_DURATION,
+  POWERUP_SHIELD_DURATION,
+  POWERUP_SPREAD_DURATION,
+  PowerUpOrb,
+  PowerUpType,
   Projectile,
   RunResult,
   SpinningBlade,
@@ -39,12 +44,18 @@ const PLAYER_MAX_X = 615;
 const PLAYER_MIN_Y = 48;
 const PLAYER_MAX_Y = VIRTUAL_HEIGHT - 66;
 const PLAYER_FIRE_INTERVAL = 0.105;
+const PLAYER_BULLET_SPEED = 760;
 const PLAYER_BULLET_DAMAGE = 26;
 const PLAYER_WEAKPOINT_MULTIPLIER = 1.5;
 const SUPER_DURATION = 1.15;
 const SUPER_TICK_INTERVAL = 0.085;
 const SUPER_TICK_DAMAGE = 28; // ~364 dmg total over 1.15s burst
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
+const POWERUP_DROP_CHANCE = 0.15;
+const POWERUP_ORB_SPEED = 110;
+const POWERUP_ORB_BOB_AMP = 12;
+const POWERUP_ORB_BOB_FREQ = 4.2;
+const POWERUP_TYPES: readonly PowerUpType[] = ['SPREAD', 'SHIELD', 'OVERDRIVE', 'REPAIR'];
 
 const BOSS_POSE_PRIORITY: Record<BossAttackPose, number> = {
   idle: 0,
@@ -106,6 +117,7 @@ export class GameEngine {
   private pillars: PillarObstacle[] = [];
   private blades: SpinningBlade[] = [];
   private beams: BeamHazard[] = [];
+  private powerUpOrbs: PowerUpOrb[] = [];
   private particles: Particle[] = [];
   private floatingTexts: FloatingText[] = [];
 
@@ -319,6 +331,17 @@ export class GameEngine {
       color: '#ffef6b',
     }));
 
+    this.powerUpOrbs = Array.from({ length: 12 }, () => ({
+      active: false,
+      type: 'SPREAD',
+      x: 0,
+      y: 0,
+      baseY: 0,
+      vx: POWERUP_ORB_SPEED,
+      radius: 17,
+      age: 0,
+    }));
+
     this.particles = Array.from({ length: 240 }, () => ({
       active: false,
       x: 0,
@@ -368,6 +391,9 @@ export class GameEngine {
       propellerAngle: 0,
       muzzleFlashTimer: 0,
       hurtFlashTimer: 0,
+      spreadTimer: 0,
+      overdriveTimer: 0,
+      shieldTimer: 0,
     };
   }
 
@@ -513,6 +539,7 @@ export class GameEngine {
     for (const pl of this.pillars) pl.active = false;
     for (const bl of this.blades) bl.active = false;
     for (const bm of this.beams) bm.active = false;
+    for (const orb of this.powerUpOrbs) orb.active = false;
     for (const pt of this.particles) pt.active = false;
     for (const ft of this.floatingTexts) ft.active = false;
   }
@@ -669,6 +696,7 @@ export class GameEngine {
     this.updatePlayer(dt);
     this.updateBoss(dt, speedMult);
     this.updatePillars(dt);
+    this.updatePowerUpOrbs(dt);
     this.updateBlades(dt);
     this.updateBeams(dt);
     this.updateProjectiles(dt);
@@ -766,6 +794,11 @@ export class GameEngine {
       return;
     }
 
+    // Tick active power-up timers
+    if (p.spreadTimer > 0) p.spreadTimer = Math.max(0, p.spreadTimer - dt);
+    if (p.overdriveTimer > 0) p.overdriveTimer = Math.max(0, p.overdriveTimer - dt);
+    if (p.shieldTimer > 0) p.shieldTimer = Math.max(0, p.shieldTimer - dt);
+
     // Trigger Super via keyboard Shift/E
     if (this.input.superPressed) {
       this.input.superPressed = false;
@@ -784,10 +817,10 @@ export class GameEngine {
       return;
     }
 
-    // Auto-fire rightward projectiles (always active while playing, or holding Space/Click)
+    // Auto-fire rightward projectiles (OVERDRIVE cuts cooldown by 50% for 2x fire rate!)
     p.fireCooldown -= dt;
     if (p.fireCooldown <= 0) {
-      p.fireCooldown = PLAYER_FIRE_INTERVAL;
+      p.fireCooldown = p.overdriveTimer > 0 ? PLAYER_FIRE_INTERVAL * 0.5 : PLAYER_FIRE_INTERVAL;
       this.firePlayerShot();
     }
   }
@@ -797,17 +830,43 @@ export class GameEngine {
     p.muzzleFlashTimer = 0.045;
     retroAudio.playShoot();
 
+    const speed = p.overdriveTimer > 0 ? PLAYER_BULLET_SPEED * 1.25 : PLAYER_BULLET_SPEED;
+    const color = p.overdriveTimer > 0 ? '#fff670' : p.spreadTimer > 0 ? '#ffb838' : '#ffe55c';
+    const outlineColor = this.boss.config.palette.ink;
+
+    if (p.spreadTimer > 0) {
+      // Triple Sunburst: 3-way fan shot at -10°, 0°, +10°
+      const angles = [(-10 * Math.PI) / 180, 0, (10 * Math.PI) / 180];
+      for (const ang of angles) {
+        this.spawnProjectile({
+          fromPlayer: true,
+          isSuper: false,
+          x: p.x + 30,
+          y: p.y + 2,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          radius: 6.5,
+          damage: PLAYER_BULLET_DAMAGE,
+          color,
+          outlineColor,
+          shape: 'pellet',
+          rotation: ang,
+        });
+      }
+      return;
+    }
+
     this.spawnProjectile({
       fromPlayer: true,
       isSuper: false,
       x: p.x + 30,
       y: p.y + 2,
-      vx: 760,
+      vx: speed,
       vy: (Math.random() - 0.5) * 16,
       radius: 6.5,
       damage: PLAYER_BULLET_DAMAGE,
-      color: '#ffe55c',
-      outlineColor: this.boss.config.palette.ink,
+      color,
+      outlineColor,
       shape: 'pellet',
     });
   }
@@ -849,8 +908,14 @@ export class GameEngine {
           seg.hitFlash = 0.1;
           if (seg.hp <= 0) {
             seg.destroyed = true;
+            const cx = pillar.x + pillar.width / 2;
+            const cy = seg.y + seg.height / 2;
             retroAudio.playBlockBreak();
-            this.spawnBlockDebris(pillar.x + pillar.width / 2, seg.y + seg.height / 2, this.boss.config.palette.destructibleColor);
+            this.spawnBlockDebris(cx, cy, this.boss.config.palette.destructibleColor);
+            if (seg.powerUp) {
+              this.spawnPowerUpOrb(cx, cy, seg.powerUp);
+              seg.powerUp = null;
+            }
           }
         }
       }
@@ -1337,6 +1402,7 @@ export class GameEngine {
         blockKind: atTopOfGap ? 'eye' : 'ankh',
         isGroundBase: false,
         rubbleSeed: Math.random() * 100,
+        powerUp: this.rollBlockPowerUp(true),
       });
     }
 
@@ -1421,8 +1487,92 @@ export class GameEngine {
         blockKind,
         isGroundBase,
         rubbleSeed: Math.random() * 100,
+        powerUp: this.rollBlockPowerUp(makeDestructible),
       });
     }
+  }
+
+  private rollBlockPowerUp(destructible: boolean): PowerUpType | null {
+    if (!destructible) return null;
+    if (Math.random() >= POWERUP_DROP_CHANCE) return null;
+    return POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+  }
+
+  private spawnPowerUpOrb(x: number, y: number, type: PowerUpType): void {
+    const slot = this.powerUpOrbs.find((o) => !o.active);
+    if (!slot) return;
+    const clampedY = Math.max(54, Math.min(PLAY_FLOOR_Y - 36, y));
+    slot.active = true;
+    slot.type = type;
+    slot.x = x;
+    slot.y = clampedY;
+    slot.baseY = clampedY;
+    slot.vx = POWERUP_ORB_SPEED;
+    slot.radius = 17;
+    slot.age = 0;
+  }
+
+  private updatePowerUpOrbs(dt: number): void {
+    const p = this.player;
+    for (const orb of this.powerUpOrbs) {
+      if (!orb.active) continue;
+      orb.age += dt;
+      orb.x -= orb.vx * dt;
+      orb.y = orb.baseY + Math.sin(orb.age * POWERUP_ORB_BOB_FREQ) * POWERUP_ORB_BOB_AMP;
+
+      if (orb.x < -40) {
+        orb.active = false;
+        continue;
+      }
+
+      const dist = Math.hypot(orb.x - p.x, orb.y - p.y);
+      if (dist <= p.radius + orb.radius + 8) {
+        orb.active = false;
+        this.applyPowerUp(orb.type);
+      }
+    }
+  }
+
+  private applyPowerUp(type: PowerUpType): void {
+    const p = this.player;
+    retroAudio.playPowerupPickup();
+
+    switch (type) {
+      case 'SPREAD': {
+        p.spreadTimer = POWERUP_SPREAD_DURATION;
+        p.overdriveTimer = 0; // Replaces other weapon buff
+        this.spawnExplosion(p.x, p.y, '#ffad33', 12);
+        this.spawnFloatingText(p.x, p.y - 28, '+SPREAD SHOT!', '#ffad33', 1.15);
+        break;
+      }
+      case 'SHIELD': {
+        p.shieldTimer = POWERUP_SHIELD_DURATION; // Coexists with weapon buffs
+        this.spawnExplosion(p.x, p.y, '#ffe45e', 12);
+        this.spawnFloatingText(p.x, p.y - 28, 'SHIELD ACTIVE!', '#ffe45e', 1.15);
+        break;
+      }
+      case 'OVERDRIVE': {
+        p.overdriveTimer = POWERUP_OVERDRIVE_DURATION;
+        p.spreadTimer = 0; // Replaces other weapon buff
+        this.spawnExplosion(p.x, p.y, '#fff34d', 12);
+        this.spawnFloatingText(p.x, p.y - 28, 'OVERDRIVE!', '#fff34d', 1.15);
+        break;
+      }
+      case 'REPAIR': {
+        if (p.hp < p.maxHp) {
+          p.hp = Math.min(p.maxHp, p.hp + 1);
+          this.spawnExplosion(p.x, p.y, '#ff5454', 12);
+          this.spawnFloatingText(p.x, p.y - 28, '+1 HP!', '#ff5454', 1.2);
+        } else {
+          this.addSuperCharge(Math.round(SUPER_MAX_CHARGE * 0.35));
+          this.spawnExplosion(p.x, p.y, '#6bf0ff', 12);
+          this.spawnFloatingText(p.x, p.y - 28, '+35% SUPER!', '#6bf0ff', 1.2);
+        }
+        break;
+      }
+    }
+
+    this.emitHudSnapshot();
   }
 
   private spawnSpinningBlade(speedMult: number): void {
@@ -1588,14 +1738,17 @@ export class GameEngine {
                 seg.hitFlash = 0.08;
                 if (seg.hp <= 0) {
                   seg.destroyed = true;
+                  const cx = pillar.x + pillar.width / 2;
+                  const cy = seg.y + seg.height / 2;
                   this.addSuperCharge(16);
                   retroAudio.playObeliskDestroy();
-                  this.spawnBlockDebris(
-                    pillar.x + pillar.width / 2,
-                    seg.y + seg.height / 2,
-                    b.config.palette.destructibleColor
-                  );
-                  this.spawnFloatingText(pillar.x + pillar.width / 2, seg.y + seg.height / 2, 'BREAK!', '#ffe55c', 0.95);
+                  this.spawnBlockDebris(cx, cy, b.config.palette.destructibleColor);
+                  if (seg.powerUp) {
+                    this.spawnPowerUpOrb(cx, cy, seg.powerUp);
+                    seg.powerUp = null;
+                  } else {
+                    this.spawnFloatingText(cx, cy, 'BREAK!', '#ffe55c', 0.95);
+                  }
                 } else {
                   retroAudio.playObeliskHit();
                   // Chipping stone crumbs & dust puff when block enters Damaged stage!
@@ -1757,6 +1910,19 @@ export class GameEngine {
     const p = this.player;
     if (p.invulnTimer > 0 || p.superActiveTimer > 0 || this.boss.defeated || this.isBossPhaseTransitionActive()) return;
 
+    // Aegis Golden Barrier absorbs 1 incoming hit with a deflection pulse instead of losing HP!
+    if (p.shieldTimer > 0) {
+      p.shieldTimer = 0;
+      p.invulnTimer = 0.65;
+      this.flashAlpha = Math.max(this.flashAlpha, 0.24);
+      this.addShake(7);
+      retroAudio.playShieldBreak();
+      this.spawnExplosion(p.x, p.y, '#ffe052', 16);
+      this.spawnFloatingText(p.x, p.y - 26, 'SHIELD BLOCK!', '#ffe45e', 1.15);
+      this.emitHudSnapshot();
+      return;
+    }
+
     p.hp = Math.max(0, p.hp - 1);
     p.invulnTimer = 1.55;
     p.hurtFlashTimer = 0.25;
@@ -1800,6 +1966,10 @@ export class GameEngine {
 
   private finishRun(won: boolean): void {
     this.phase = won ? 'victory' : 'defeat';
+    for (const orb of this.powerUpOrbs) orb.active = false;
+    this.player.spreadTimer = 0;
+    this.player.overdriveTimer = 0;
+    this.player.shieldTimer = 0;
     retroAudio.stopDesertWind();
     this.emitHudSnapshot();
 
@@ -1838,6 +2008,7 @@ export class GameEngine {
     sineAmp?: number;
     sineFreq?: number;
     gravity?: number;
+    rotation?: number;
   }): void {
     const slot = this.projectiles.find((p) => !p.active);
     if (!slot) return;
@@ -1858,7 +2029,7 @@ export class GameEngine {
     slot.sineAmp = opts.sineAmp ?? 0;
     slot.sineFreq = opts.sineFreq ?? 0;
     slot.gravity = opts.gravity ?? 0;
-    slot.rotation = 0;
+    slot.rotation = opts.rotation ?? 0;
   }
 
   private spawnParticle(opts: {
@@ -2068,6 +2239,12 @@ export class GameEngine {
       escalationLevel: this.escalationLevel,
       comboCount: this.comboCount,
       hitsTaken: this.hitsTaken,
+      spreadTimer: this.player.spreadTimer,
+      spreadMaxDuration: POWERUP_SPREAD_DURATION,
+      overdriveTimer: this.player.overdriveTimer,
+      overdriveMaxDuration: POWERUP_OVERDRIVE_DURATION,
+      shieldTimer: this.player.shieldTimer,
+      shieldMaxDuration: POWERUP_SHIELD_DURATION,
     });
   }
 
@@ -2086,6 +2263,7 @@ export class GameEngine {
       pillars: this.pillars,
       blades: this.blades,
       beams: this.beams,
+      powerUpOrbs: this.powerUpOrbs,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
       pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null,

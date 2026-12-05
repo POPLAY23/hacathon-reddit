@@ -1741,6 +1741,129 @@ export class RetroAudio {
     this.emitFilteredNoise(ctx, bus, now, 0.026, 'bandpass', 2400, 2.2, 0.18);
   }
 
+  /**
+   * Power-up orb pickup: crisp rising dual-oscillator energy whoosh + filtered shimmer
+   * (100% procedural non-musical energy sweep, zero melodies or chimes).
+   */
+  public playPowerupPickup(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // 1. Primary rising energy sweep (sawtooth through resonant bandpass)
+    const oscA = ctx.createOscillator();
+    oscA.type = 'sawtooth';
+    oscA.frequency.setValueAtTime(145, now);
+    oscA.frequency.exponentialRampToValueAtTime(980, now + 0.22);
+
+    // 2. Detuned harmonic carrier for rich turbine/energy whoosh texture
+    const oscB = ctx.createOscillator();
+    oscB.type = 'triangle';
+    oscB.frequency.setValueAtTime(215, now);
+    oscB.frequency.exponentialRampToValueAtTime(1520, now + 0.24);
+
+    const sweepFilter = ctx.createBiquadFilter();
+    sweepFilter.type = 'bandpass';
+    sweepFilter.frequency.setValueAtTime(420, now);
+    sweepFilter.frequency.exponentialRampToValueAtTime(3200, now + 0.23);
+    sweepFilter.Q.value = 2.4;
+
+    const sweepGain = ctx.createGain();
+    sweepGain.gain.setValueAtTime(0.001, now);
+    sweepGain.gain.linearRampToValueAtTime(0.24, now + 0.045);
+    sweepGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+
+    oscA.connect(sweepFilter);
+    oscB.connect(sweepFilter);
+    sweepFilter.connect(sweepGain);
+    sweepGain.connect(bus);
+
+    oscA.start(now);
+    oscB.start(now);
+    oscA.stop(now + 0.28);
+    oscB.stop(now + 0.28);
+
+    // 3. Filtered high-frequency shimmer / ionized air whoosh tail
+    const noise = this.createNoiseSource(ctx, false);
+    const shimmerBp = ctx.createBiquadFilter();
+    shimmerBp.type = 'bandpass';
+    shimmerBp.frequency.setValueAtTime(1800, now + 0.02);
+    shimmerBp.frequency.exponentialRampToValueAtTime(6200, now + 0.26);
+    shimmerBp.Q.value = 3.2;
+
+    const shimmerGain = ctx.createGain();
+    shimmerGain.gain.setValueAtTime(0.001, now + 0.02);
+    shimmerGain.gain.linearRampToValueAtTime(0.22, now + 0.09);
+    shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+    noise.connect(shimmerBp);
+    shimmerBp.connect(shimmerGain);
+    shimmerGain.connect(bus);
+    noise.start(now + 0.02, this.randomNoiseOffset(false), 0.31);
+  }
+
+  /**
+   * Golden Barrier deflection: heavy metallic/energy thud + short ionized crackle burst
+   * when the shield absorbs an incoming hit.
+   */
+  public playShieldBreak(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // 1. Heavy low-end impact thud
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(175, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.42, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+    sub.connect(subGain);
+    subGain.connect(bus);
+    sub.start(now);
+    sub.stop(now + 0.26);
+
+    // 2. Metallic energy deflection ring-down (inharmonic FM-like dual oscillators, non-musical)
+    const metalA = ctx.createOscillator();
+    metalA.type = 'square';
+    metalA.frequency.setValueAtTime(760, now);
+    metalA.frequency.exponentialRampToValueAtTime(210, now + 0.16);
+
+    const metalB = ctx.createOscillator();
+    metalB.type = 'sawtooth';
+    metalB.frequency.setValueAtTime(1185, now);
+    metalB.frequency.exponentialRampToValueAtTime(340, now + 0.14);
+
+    const metalBp = ctx.createBiquadFilter();
+    metalBp.type = 'bandpass';
+    metalBp.frequency.setValueAtTime(1450, now);
+    metalBp.frequency.exponentialRampToValueAtTime(520, now + 0.17);
+    metalBp.Q.value = 3.0;
+
+    const metalGain = ctx.createGain();
+    metalGain.gain.setValueAtTime(0.24, now);
+    metalGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+    metalA.connect(metalBp);
+    metalB.connect(metalBp);
+    metalBp.connect(metalGain);
+    metalGain.connect(bus);
+    metalA.start(now);
+    metalB.start(now);
+    metalA.stop(now + 0.2);
+    metalB.stop(now + 0.2);
+
+    // 3. Short crackling static shatter burst
+    this.emitFilteredNoise(ctx, bus, now, 0.065, 'highpass', 3100, 1.4, 0.26);
+    this.emitFilteredNoise(ctx, bus, now + 0.05, 0.08, 'bandpass', 4600, 2.5, 0.2);
+    this.emitFilteredNoise(ctx, bus, now + 0.11, 0.07, 'highpass', 3800, 1.8, 0.13);
+  }
+
   // Backward-compatible delegates routed to pure SFX implementations
   public playSolarAbsorb(duration = 1.1): void {
     this.playSolarAwakening(duration);

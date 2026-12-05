@@ -9,6 +9,8 @@ import {
   PillarObstacle,
   PillarSegment,
   PlayerState,
+  PowerUpOrb,
+  PowerUpType,
   Projectile,
   RocketHandEntity,
   SpinningBlade,
@@ -31,6 +33,7 @@ export interface RenderContextState {
   pillars: PillarObstacle[];
   blades: SpinningBlade[];
   beams: BeamHazard[];
+  powerUpOrbs: PowerUpOrb[];
   particles: Particle[];
   floatingTexts: FloatingText[];
   pharaoh: PharaohRenderState | null;
@@ -229,6 +232,12 @@ export class CartoonRenderer {
     // 5.5. Active Pharaoh Aiming & Flying Rocket Hands (in front of pillars for crisp readability)
     if (state.pharaoh) {
       this.drawPharaohRocketHands(ctx, state.pharaoh, palette.ink, state.time, false);
+    }
+
+    // 5.75. Collectible Power-Up Orbs dropped from destroyed obelisk blocks
+    for (let i = 0; i < state.powerUpOrbs.length; i++) {
+      const orb = state.powerUpOrbs[i];
+      if (orb.active) this.drawPowerUpOrb(ctx, orb, palette.ink, state.time);
     }
 
     // 6. Player Super Beam (if active)
@@ -1042,6 +1051,7 @@ export class CartoonRenderer {
 
       const frontW = Math.round(w * 0.78);
       const sideW = w - frontW;
+      const blockPowerUp: PowerUpType | null = isDestructible ? (seg.powerUp ?? null) : null;
 
       if (seg.blockKind === 'pyramidion_up' || seg.blockKind === 'pyramidion_down') {
         this.drawObeliskPyramidion(
@@ -1060,7 +1070,9 @@ export class CartoonRenderer {
           isDestructible,
           damageStage,
           hitWhite,
-          glyphGlow
+          glyphGlow,
+          blockPowerUp,
+          time
         );
       } else if (seg.blockKind === 'cat_base' || seg.blockKind === 'ceiling_base') {
         this.drawObeliskMasonryBase(
@@ -1080,7 +1092,9 @@ export class CartoonRenderer {
           isDestructible,
           damageStage,
           hitWhite,
-          glyphGlow
+          glyphGlow,
+          blockPowerUp,
+          time
         );
       } else {
         this.drawObeliskMiddleBlock(
@@ -1100,7 +1114,9 @@ export class CartoonRenderer {
           isDestructible,
           damageStage,
           hitWhite,
-          glyphGlow
+          glyphGlow,
+          blockPowerUp,
+          time
         );
       }
     }
@@ -1124,7 +1140,9 @@ export class CartoonRenderer {
     isDestructible: boolean,
     damageStage: number,
     hitWhite: boolean,
-    glyphGlow: number
+    glyphGlow: number,
+    powerUp: PowerUpType | null,
+    time: number
   ): void {
     const apexX = x + frontW * 0.62;
     const apexY = pointingUp ? y + 2 : y + h - 2;
@@ -1187,23 +1205,27 @@ export class CartoonRenderer {
       ctx.lineTo(x + 6, baseY + (pointingUp ? -5 : 5));
       ctx.stroke();
 
-      // Destructible shootable beacon jewel in front face
+      // Destructible shootable beacon jewel — or Power-Up icon replacing normal carving!
       if (isDestructible) {
         const jx = x + frontW * 0.54;
         const jy = pointingUp ? y + h * 0.68 : y + h * 0.32;
-        ctx.save();
-        ctx.fillStyle = `rgba(47, 245, 225, ${0.7 + glyphGlow * 0.3})`;
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(jx, jy - 8);
-        ctx.lineTo(jx + 8, jy);
-        ctx.lineTo(jx, jy + 8);
-        ctx.lineTo(jx - 8, jy);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
+        if (powerUp) {
+          this.drawPowerUpBlockEmblem(ctx, jx, jy, powerUp, ink, time, glyphGlow, Math.min(0.88, h / 56));
+        } else {
+          ctx.save();
+          ctx.fillStyle = `rgba(47, 245, 225, ${0.7 + glyphGlow * 0.3})`;
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(jx, jy - 8);
+          ctx.lineTo(jx + 8, jy);
+          ctx.lineTo(jx, jy + 8);
+          ctx.lineTo(jx - 8, jy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
 
@@ -1230,7 +1252,9 @@ export class CartoonRenderer {
     isDestructible: boolean,
     damageStage: number,
     hitWhite: boolean,
-    glyphGlow: number
+    glyphGlow: number,
+    powerUp: PowerUpType | null,
+    time: number
   ): void {
     // Stepped 2-tier Egyptian masonry plinth height (32% of segment, clamped cleanly)
     const plinthH = Math.max(18, Math.min(30, Math.round(h * 0.34)));
@@ -1256,7 +1280,9 @@ export class CartoonRenderer {
       isDestructible,
       damageStage,
       hitWhite,
-      glyphGlow
+      glyphGlow,
+      powerUp,
+      time
     );
 
     // 2. Wider 2-tier stepped Egyptian masonry pedestal base!
@@ -1334,7 +1360,9 @@ export class CartoonRenderer {
     isDestructible: boolean,
     damageStage: number,
     hitWhite: boolean,
-    glyphGlow: number
+    glyphGlow: number,
+    powerUp: PowerUpType | null,
+    time: number
   ): void {
     // 1. Lit front sandstone face
     ctx.fillStyle = frontColor;
@@ -1383,27 +1411,31 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // 3. Carved Egyptian Hieroglyph on front face (Eye of Horus, Ankh, Falcon, or Bastet Cat!)
-      if (h >= 34) {
+      // 3. Power-Up icon (replaces normal hieroglyph on power-up blocks) OR normal carved Egyptian Hieroglyph
+      if (h >= 34 || (isDestructible && powerUp && h >= 20)) {
         const cx = x + frontW * 0.5;
         const cy = y + h * 0.5;
         const glyphScale = Math.min(1, Math.min(frontW / 54, h / 64));
 
-        // Soft pulsing glow behind inlaid hieroglyph on destructible blocks ("SHOOT ME!")
-        if (isDestructible) {
+        if (isDestructible && powerUp) {
+          this.drawPowerUpBlockEmblem(ctx, cx, cy, powerUp, ink, time, glyphGlow, Math.max(0.68, glyphScale * 1.05));
+        } else {
+          // Soft pulsing glow behind inlaid hieroglyph on destructible blocks ("SHOOT ME!")
+          if (isDestructible) {
+            ctx.save();
+            ctx.fillStyle = `rgba(47, 245, 225, ${0.14 + glyphGlow * 0.18})`;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 20 * glyphScale, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
           ctx.save();
-          ctx.fillStyle = `rgba(47, 245, 225, ${0.14 + glyphGlow * 0.18})`;
-          ctx.beginPath();
-          ctx.arc(cx, cy, 20 * glyphScale, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.translate(cx, cy);
+          ctx.scale(glyphScale, glyphScale);
+          this.drawObeliskHieroglyph(ctx, kind, glyphColor, ink, isDestructible, h);
           ctx.restore();
         }
-
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(glyphScale, glyphScale);
-        this.drawObeliskHieroglyph(ctx, kind, glyphColor, ink, isDestructible, h);
-        ctx.restore();
       }
     }
 
@@ -1411,6 +1443,272 @@ export class CartoonRenderer {
     if (damageStage > 0 && !hitWhite) {
       this.drawObeliskDamageOverlay(ctx, x, y, w, h, damageStage, ink, isDestructible);
     }
+  }
+
+  private getPowerUpPalette(type: PowerUpType): {
+    primary: string;
+    glowRgb: string;
+    rim: string;
+    orbBg: string;
+  } {
+    switch (type) {
+      case 'REPAIR':
+        return {
+          primary: '#ff3b47',
+          glowRgb: '255, 68, 82',
+          rim: '#ff9ea5',
+          orbBg: '#4d141b',
+        };
+      case 'SPREAD':
+        return {
+          primary: '#ffa324',
+          glowRgb: '255, 168, 42',
+          rim: '#ffe184',
+          orbBg: '#4d290c',
+        };
+      case 'SHIELD':
+        return {
+          primary: '#ffd845',
+          glowRgb: '255, 222, 74',
+          rim: '#fff6b3',
+          orbBg: '#4a360d',
+        };
+      case 'OVERDRIVE':
+        return {
+          primary: '#fff033',
+          glowRgb: '255, 240, 56',
+          rim: '#ffffa6',
+          orbBg: '#453e0b',
+        };
+    }
+  }
+
+  /**
+   * Subtle glowing aura + iconic power-up emblem painted directly onto a destructible obelisk block face
+   * (completely replaces the normal hieroglyph/sign).
+   */
+  private drawPowerUpBlockEmblem(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    type: PowerUpType,
+    ink: string,
+    time: number,
+    glyphGlow: number,
+    scale: number
+  ): void {
+    const pal = this.getPowerUpPalette(type);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 7.5);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Subtle pulsing radial glow aura so the player spots the power-up block inside the wall
+    const auraR = (23 + pulse * 5) * scale;
+    const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, auraR);
+    aura.addColorStop(0, `rgba(${pal.glowRgb}, ${0.46 + glyphGlow * 0.24})`);
+    aura.addColorStop(0.6, `rgba(${pal.glowRgb}, ${0.2 + pulse * 0.12})`);
+    aura.addColorStop(1, `rgba(${pal.glowRgb}, 0)`);
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle circular inset medallion backing for crisp icon contrast against sandstone
+    ctx.fillStyle = 'rgba(27, 17, 10, 0.34)';
+    ctx.strokeStyle = `rgba(${pal.glowRgb}, 0.72)`;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16.5 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.scale(scale, scale);
+    this.drawPowerUpIcon(ctx, type, ink, time);
+    ctx.restore();
+  }
+
+  /**
+   * Draws one of the 4 unmistakable power-up icons centered at (0, 0) in roughly a 26×26 box.
+   */
+  private drawPowerUpIcon(
+    ctx: CanvasRenderingContext2D,
+    type: PowerUpType,
+    ink: string,
+    time: number
+  ): void {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = ink;
+
+    if (type === 'REPAIR') {
+      // Bold red Heart icon
+      ctx.fillStyle = '#ff3846';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, 10.5);
+      ctx.bezierCurveTo(-13, 2, -13, -10.5, -5.5, -10.5);
+      ctx.bezierCurveTo(-1.8, -10.5, 0, -7.2, 0, -5.2);
+      ctx.bezierCurveTo(0, -7.2, 1.8, -10.5, 5.5, -10.5);
+      ctx.bezierCurveTo(13, -10.5, 13, 2, 0, 10.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Specular glossy highlight
+      ctx.fillStyle = '#ffb8be';
+      ctx.beginPath();
+      ctx.ellipse(-5, -5.2, 2.5, 1.6, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (type === 'SPREAD') {
+      // Bright amber 3-way fan / triple-shot icon
+      const fanAngles = [-0.46, 0, 0.46];
+      ctx.lineWidth = 2.2;
+      for (const ang of fanAngles) {
+        ctx.save();
+        ctx.rotate(ang);
+        ctx.fillStyle = '#ffaa2b';
+        ctx.beginPath();
+        ctx.moveTo(-8, -2.4);
+        ctx.lineTo(4.5, -2.4);
+        ctx.lineTo(4.5, -5.2);
+        ctx.lineTo(12, 0);
+        ctx.lineTo(4.5, 5.2);
+        ctx.lineTo(4.5, 2.4);
+        ctx.lineTo(-8, 2.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Bright amber core hub
+      ctx.fillStyle = '#fff1a8';
+      ctx.beginPath();
+      ctx.arc(-8, 0, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (type === 'SHIELD') {
+      // Shimmering Golden Ring icon
+      const spin = time * 2.6;
+      ctx.lineWidth = 5.4;
+      ctx.strokeStyle = ink;
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = '#ffd845';
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating inner golden shine arcs
+      ctx.lineWidth = 1.9;
+      ctx.strokeStyle = '#fff9cc';
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.2, spin, spin + 1.05);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.2, spin + Math.PI, spin + Math.PI + 0.9);
+      ctx.stroke();
+
+      // Gleaming star glint on ring perimeter
+      const gx = Math.cos(spin + 0.5) * 9.2;
+      const gy = Math.sin(spin + 0.5) * 9.2;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // OVERDRIVE: Electric yellow Double Lightning Bolt icon
+      ctx.lineWidth = 2.1;
+      for (const ox of [-4.4, 4.4]) {
+        ctx.save();
+        ctx.translate(ox, 0);
+        ctx.fillStyle = ox < 0 ? '#fff23b' : '#ffd000';
+        ctx.beginPath();
+        ctx.moveTo(2.5, -11.5);
+        ctx.lineTo(-4.8, 0.8);
+        ctx.lineTo(-0.2, 0.8);
+        ctx.lineTo(-3.2, 11.5);
+        ctx.lineTo(5.2, -1.5);
+        ctx.lineTo(0.4, -1.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Collectible glowing power-up orb spawned when a power-up obelisk wall block is destroyed.
+   */
+  private drawPowerUpOrb(
+    ctx: CanvasRenderingContext2D,
+    orb: PowerUpOrb,
+    ink: string,
+    time: number
+  ): void {
+    const pal = this.getPowerUpPalette(orb.type);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 9 + orb.age * 4);
+    const r = orb.radius;
+
+    ctx.save();
+    ctx.translate(orb.x, orb.y);
+
+    // 1. Soft glowing outer energy aura
+    const glowR = r * (2.15 + pulse * 0.35);
+    const glow = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, glowR);
+    glow.addColorStop(0, `rgba(${pal.glowRgb}, 0.72)`);
+    glow.addColorStop(0.5, `rgba(${pal.glowRgb}, 0.28)`);
+    glow.addColorStop(1, `rgba(${pal.glowRgb}, 0)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Slowly rotating dashed halo ring
+    ctx.save();
+    ctx.rotate(time * 2.8);
+    ctx.strokeStyle = pal.rim;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Crisp 1930s cartoon orb capsule
+    ctx.fillStyle = pal.orbBg;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bright colored inner ring rim
+    ctx.strokeStyle = pal.primary;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 2.6, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glassy top highlight arc
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(-3, -r * 0.45, r * 0.5, r * 0.24, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4. Centered power-up icon
+    ctx.scale(0.9, 0.9);
+    this.drawPowerUpIcon(ctx, orb.type, ink, time);
+
+    ctx.restore();
   }
 
   private drawObeliskHieroglyph(
@@ -2056,6 +2354,64 @@ export class CartoonRenderer {
     }
 
     ctx.restore();
+
+    // Aegis Golden Barrier (SHIELD buff): rotating translucent golden ring around the plane
+    if (player.shieldTimer > 0) {
+      const expiring = player.shieldTimer < 2.5;
+      const flicker = expiring ? 0.52 + 0.48 * Math.sin(time * 24) : 1;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 7);
+      const shieldR = 39 + pulse * 2;
+      const rot = time * 2.4;
+
+      ctx.save();
+      ctx.translate(player.x, player.y);
+      ctx.globalAlpha = flicker;
+
+      // Soft translucent golden barrier dome tint
+      const domeGrad = ctx.createRadialGradient(0, 0, 12, 0, 0, shieldR);
+      domeGrad.addColorStop(0, 'rgba(255, 232, 110, 0.04)');
+      domeGrad.addColorStop(0.75, 'rgba(255, 212, 64, 0.16)');
+      domeGrad.addColorStop(1, 'rgba(255, 235, 130, 0.34)');
+      ctx.fillStyle = domeGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating translucent outer golden ring
+      ctx.save();
+      ctx.rotate(rot);
+      ctx.strokeStyle = 'rgba(255, 224, 82, 0.88)';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([18, 9]);
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner counter-gleam highlight ring
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(255, 250, 198, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR - 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 3 bright golden orbital nodes along the ring
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3;
+        const nx = Math.cos(a) * shieldR;
+        const ny = Math.sin(a) * shieldR;
+        ctx.fillStyle = '#fff9c4';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(nx, ny, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.restore();
+    }
   }
 
   private drawProjectile(ctx: CanvasRenderingContext2D, proj: Projectile): void {

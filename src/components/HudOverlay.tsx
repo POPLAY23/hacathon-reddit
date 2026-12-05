@@ -90,6 +90,80 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               })}
             </div>
           </div>
+
+          {/* Active Timed Power-Up Buff Badges */}
+          {(hud.spreadTimer > 0 || hud.overdriveTimer > 0 || hud.shieldTimer > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {hud.spreadTimer > 0 && (
+                <div className="flex items-center gap-1.5 rounded-lg bg-[#1b110a]/88 px-2 py-1 border-2 border-[#ffad33]/75 shadow">
+                  <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 text-[#ffad33] shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="3.5" cy="10" r="1.8" fill="currentColor" stroke="none" />
+                    <path d="M5 10L16.5 4M13 3.5l3.5.5-.8 3.2" />
+                    <path d="M5 10h12.5M14.5 7.5L17.5 10l-3 2.5" />
+                    <path d="M5 10L16.5 16M13 16.5l3.5-.5-.8-3.2" />
+                  </svg>
+                  <div className="flex flex-col min-w-[66px]">
+                    <div className="flex items-center justify-between text-[9px] font-bold tracking-wide text-[#ffd27d] leading-none">
+                      <span>SPREAD</span>
+                      <span className="tabular-nums">{hud.spreadTimer.toFixed(1)}s</span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#3d2814] border border-[#1b110a]">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#ff881a] to-[#ffd24d] transition-all duration-75"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (hud.spreadTimer / Math.max(1, hud.spreadMaxDuration)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {hud.overdriveTimer > 0 && (
+                <div className="flex items-center gap-1.5 rounded-lg bg-[#1b110a]/88 px-2 py-1 border-2 border-[#fff033]/80 shadow">
+                  <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 text-[#fff033] shrink-0" fill="currentColor">
+                    <path d="M8.5 1L3 11h4l-1.5 8L12 8.5H8L8.5 1zm7 0L10 11h4l-1.5 8L19 8.5h-4l.5-7.5z" />
+                  </svg>
+                  <div className="flex flex-col min-w-[74px]">
+                    <div className="flex items-center justify-between text-[9px] font-bold tracking-wide text-[#fff78a] leading-none">
+                      <span>OVERDRIVE</span>
+                      <span className="tabular-nums">{hud.overdriveTimer.toFixed(1)}s</span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#3b3510] border border-[#1b110a]">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#ffd000] to-[#ffff7a] transition-all duration-75"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (hud.overdriveTimer / Math.max(1, hud.overdriveMaxDuration)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {hud.shieldTimer > 0 && (
+                <div className="flex items-center gap-1.5 rounded-lg bg-[#1b110a]/88 px-2 py-1 border-2 border-[#ffd845]/80 shadow">
+                  <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 text-[#ffd845] shrink-0" fill="none" stroke="currentColor" strokeWidth="2.8">
+                    <circle cx="10" cy="10" r="6.5" />
+                  </svg>
+                  <div className="flex flex-col min-w-[66px]">
+                    <div className="flex items-center justify-between text-[9px] font-bold tracking-wide text-[#ffe885] leading-none">
+                      <span>SHIELD</span>
+                      <span className="tabular-nums">{hud.shieldTimer.toFixed(1)}s</span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#3d3012] border border-[#1b110a]">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#f0b429] to-[#fff08a] transition-all duration-75"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (hud.shieldTimer / Math.max(1, hud.shieldMaxDuration)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* CENTER: Boss HP Bar (Boss Hunt) OR Damage Score (Endless Fury) */}

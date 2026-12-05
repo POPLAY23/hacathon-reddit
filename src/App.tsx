@@ -13,6 +13,9 @@ import {
   EngineStateSnapshot,
   GameMode,
   PLAYER_MAX_HP,
+  POWERUP_OVERDRIVE_DURATION,
+  POWERUP_SHIELD_DURATION,
+  POWERUP_SPREAD_DURATION,
   RunResult,
   SUPER_MAX_CHARGE,
 } from './game/types';
@@ -39,6 +42,12 @@ const INITIAL_HUD: EngineStateSnapshot = {
   escalationLevel: 1,
   comboCount: 0,
   hitsTaken: 0,
+  spreadTimer: 0,
+  spreadMaxDuration: POWERUP_SPREAD_DURATION,
+  overdriveTimer: 0,
+  overdriveMaxDuration: POWERUP_OVERDRIVE_DURATION,
+  shieldTimer: 0,
+  shieldMaxDuration: POWERUP_SHIELD_DURATION,
 };
 
 export const App: React.FC = () => {
