@@ -31,7 +31,6 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
 }) => {
   const [showDevBar, setShowDevBar] = useState(false);
   const boss = getBossConfig(selectedBossId);
-  const isDevMode = import.meta.env.DEV;
 
   return (
     <div className="absolute inset-0 z-10 flex flex-col justify-between bg-gradient-to-r from-[#1b110a]/88 via-[#1b110a]/62 to-[#1b110a]/25 p-3 sm:p-5 overflow-y-auto">
@@ -64,25 +63,23 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
             onVolumeChange={onVolumeChange}
             onToggleMute={onToggleMute}
           />
-          {isDevMode && (
-            <button
-              type="button"
-              onClick={() => setShowDevBar((v) => !v)}
-              className={`cartoon-btn rounded-xl px-2.5 py-1.5 text-xs font-bold ${
-                showDevBar || isDevOverride
-                  ? 'bg-[#6bf0ff] text-[#1b110a]'
-                  : 'bg-[#36261c] text-[#ffe5a8]'
-              }`}
-              title="Developer boss preview toggle"
-            >
-              Dev
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowDevBar((v) => !v)}
+            className={`cartoon-btn rounded-xl px-2.5 py-1.5 text-xs font-bold ${
+              showDevBar || isDevOverride
+                ? 'bg-[#6bf0ff] text-[#1b110a]'
+                : 'bg-[#36261c] text-[#ffe5a8]'
+            }`}
+            title="Developer boss preview toggle"
+          >
+            Dev
+          </button>
         </div>
       </div>
 
-      {/* OPTIONAL DEV BOSS PICKER (DEV MODE ONLY) */}
-      {isDevMode && showDevBar && (
+      {/* OPTIONAL DEV BOSS PICKER */}
+      {showDevBar && (
         <div className="mt-2 cartoon-card rounded-xl bg-[#1f1610]/95 p-2 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-bold uppercase tracking-wider text-[#6bf0ff] mr-1">
