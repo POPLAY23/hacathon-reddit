@@ -15,7 +15,7 @@ export type BossId = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export type BossArchetype =
   | 'pharaoh_pillar'
-  | 'zepp_baron'
+  | 'kitsune'
   | 'clockwork_owl'
   | 'saloon_cactus'
   | 'kraken_jazz'
@@ -36,12 +36,13 @@ export type ProjectileShape =
   | 'orb'
   | 'scarab'
   | 'flame'
+  | 'wisp'
   | 'note'
   | 'card';
 
 export type BladeStyle =
   | 'chakram'
-  | 'propeller'
+  | 'fox_fire'
   | 'gear'
   | 'cactus'
   | 'wheel'

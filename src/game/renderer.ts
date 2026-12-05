@@ -116,9 +116,35 @@ export class CartoonRenderer {
     roar: null,
   };
   private pharaohArmSprites: (HTMLImageElement | null)[] = [null, null, null];
+  private kitsuneBodySprite: HTMLImageElement | null = null;
+  private kitsuneBodyFlashCanvas: HTMLCanvasElement | null = null;
 
   constructor() {
     this.loadPharaohSprites();
+    this.loadKitsuneSprites();
+  }
+
+  private loadKitsuneSprites(): void {
+    if (typeof Image === 'undefined') return;
+
+    const img = new Image();
+    img.src = '/sprites/kitsune-body.png';
+    img.onload = () => {
+      this.kitsuneBodySprite = img;
+      if (typeof document !== 'undefined') {
+        const off = document.createElement('canvas');
+        off.width = img.naturalWidth;
+        off.height = img.naturalHeight;
+        const octx = off.getContext('2d');
+        if (octx) {
+          octx.drawImage(img, 0, 0);
+          octx.globalCompositeOperation = 'source-in';
+          octx.fillStyle = '#ffffff';
+          octx.fillRect(0, 0, off.width, off.height);
+          this.kitsuneBodyFlashCanvas = off;
+        }
+      }
+    };
   }
 
   private loadPharaohSprites(): void {
@@ -167,7 +193,7 @@ export class CartoonRenderer {
     // 1. Sky & Parallax World
     this.drawSkyAndCelestial(ctx, boss.config, state.time, state.pharaoh);
     this.drawClouds(ctx, boss.config, state.scrollDistance, state.pharaoh);
-    this.drawParallaxLayers(ctx, boss.config, state.scrollDistance);
+    this.drawParallaxLayers(ctx, boss.config, state.scrollDistance, state.time);
 
     // 1.5. Pharaoh Solar Absorption energy beams (background sun -> boss personal sun)
     if (state.pharaoh && state.pharaoh.absorptionBeamIntensity > 0.01) {
@@ -273,6 +299,12 @@ export class CartoonRenderer {
     ctx.fillStyle = skyGrad;
     ctx.fillRect(-16, -16, VIRTUAL_WIDTH + 32, VIRTUAL_HEIGHT + 32);
 
+    // Dedicated moonlit night sky & luminous full moon for Kitsune!
+    if (cfg.slug === 'kitsune') {
+      this.drawKitsuneMoonlitSky(ctx, time);
+      return;
+    }
+
     // Faint dusk twilight stars appear once Pharaoh drains the daylight sun
     if (dusk > 0.35) {
       ctx.save();
@@ -369,12 +401,91 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
+  /**
+   * KITSUNE MOONLIT SKY: Deep indigo starfield + glowing full moon with soft craters & wide halo.
+   */
+  private drawKitsuneMoonlitSky(ctx: CanvasRenderingContext2D, time: number): void {
+    // 1. Delicate twinkling starfield across the upper sky
+    ctx.save();
+    for (let i = 0; i < 42; i++) {
+      const sx = ((i * 193 + 37) % (VIRTUAL_WIDTH - 24)) + 12;
+      const sy = ((i * 83 + 19) % 255) + 12;
+      const twinkle = 0.45 + 0.55 * Math.sin(time * (1.8 + (i % 4) * 0.55) + i * 2.1);
+      const r = i % 5 === 0 ? 1.7 + twinkle * 0.9 : 0.9 + twinkle * 0.7;
+      ctx.fillStyle = i % 3 === 0 ? `rgba(210, 232, 255, ${0.4 + twinkle * 0.55})` : `rgba(255, 250, 240, ${0.35 + twinkle * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Large luminous full moon in upper-left-center (matching reference composition)
+    const moonX = 296;
+    const moonY = 114;
+    const moonR = 52;
+
+    // Wide atmospheric lunar halo
+    const outerGlow = ctx.createRadialGradient(moonX, moonY, moonR * 0.55, moonX, moonY, moonR * 3.8);
+    outerGlow.addColorStop(0, 'rgba(225, 242, 255, 0.36)');
+    outerGlow.addColorStop(0.32, 'rgba(175, 210, 248, 0.16)');
+    outerGlow.addColorStop(0.68, 'rgba(120, 158, 212, 0.06)');
+    outerGlow.addColorStop(1, 'rgba(70, 95, 145, 0)');
+    ctx.fillStyle = outerGlow;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR * 3.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner bright corona
+    const innerGlow = ctx.createRadialGradient(moonX, moonY, moonR * 0.88, moonX, moonY, moonR * 1.45);
+    innerGlow.addColorStop(0, 'rgba(255, 255, 255, 0.7)');
+    innerGlow.addColorStop(1, 'rgba(210, 235, 255, 0)');
+    ctx.fillStyle = innerGlow;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Moon disc clipped for soft painted lunar mare craters
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+    ctx.clip();
+
+    const moonGrad = ctx.createRadialGradient(moonX - 12, moonY - 12, 6, moonX, moonY, moonR * 1.05);
+    moonGrad.addColorStop(0, '#ffffff');
+    moonGrad.addColorStop(0.7, '#eef6ff');
+    moonGrad.addColorStop(1, '#d3e4f7');
+    ctx.fillStyle = moonGrad;
+    ctx.fillRect(moonX - moonR, moonY - moonR, moonR * 2, moonR * 2);
+
+    // Subtle soft moon craters / mare patches
+    ctx.fillStyle = 'rgba(168, 192, 220, 0.32)';
+    const craters: Array<[number, number, number, number]> = [
+      [-16, -14, 15, 11],
+      [14, -18, 12, 9],
+      [-22, 12, 13, 10],
+      [8, 6, 16, 12],
+      [22, 18, 10, 8],
+      [-4, 26, 12, 7],
+    ];
+    for (const [ox, oy, rx, ry] of craters) {
+      ctx.beginPath();
+      ctx.ellipse(moonX + ox, moonY + oy, rx, ry, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.restore();
+  }
+
   private drawClouds(
     ctx: CanvasRenderingContext2D,
     cfg: BossConfig,
     scroll: number,
     pharaoh: PharaohRenderState | null
   ): void {
+    if (cfg.slug === 'kitsune') {
+      this.drawKitsuneMoonlitClouds(ctx, scroll);
+      return;
+    }
     const p = cfg.palette;
     const dusk = pharaoh ? pharaoh.skyDuskFactor : 0;
     const cloudSpeed = scroll * 0.14;
@@ -410,7 +521,64 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawParallaxLayers(ctx: CanvasRenderingContext2D, cfg: BossConfig, scroll: number): void {
+  /**
+   * KITSUNE MOONLIT CLOUDS: Wispy dark slate-blue night clouds catching soft lunar rimlight.
+   */
+  private drawKitsuneMoonlitClouds(ctx: CanvasRenderingContext2D, scroll: number): void {
+    const cloudSpeed = scroll * 0.08;
+    const span = 1280;
+    const clouds: Array<{ baseX: number; y: number; scale: number; alpha: number }> = [
+      { baseX: 115, y: 126, scale: 1.25, alpha: 0.62 },
+      { baseX: 395, y: 148, scale: 1.05, alpha: 0.56 },
+      { baseX: 605, y: 112, scale: 0.92, alpha: 0.52 },
+      { baseX: 880, y: 168, scale: 1.15, alpha: 0.5 },
+      { baseX: 1120, y: 196, scale: 1.3, alpha: 0.45 },
+    ];
+
+    ctx.save();
+    for (const c of clouds) {
+      const x = (((c.baseX - cloudSpeed) % span) + span) % span - 140;
+      ctx.save();
+      ctx.translate(x, c.y);
+      ctx.scale(c.scale, c.scale);
+      ctx.globalAlpha = c.alpha;
+
+      // Soft dark slate cloud silhouette with long tapered tails
+      ctx.fillStyle = '#3a4a68';
+      ctx.beginPath();
+      ctx.moveTo(-105, 16);
+      ctx.quadraticCurveTo(-76, 6, -54, -4);
+      ctx.bezierCurveTo(-40, -24, -10, -26, 8, -10);
+      ctx.bezierCurveTo(24, -18, 48, -14, 62, 2);
+      ctx.quadraticCurveTo(86, 6, 114, 16);
+      ctx.quadraticCurveTo(45, 22, -105, 16);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle moonlit top highlight ridge
+      ctx.strokeStyle = 'rgba(195, 222, 255, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-64, 4);
+      ctx.bezierCurveTo(-40, -20, -10, -22, 8, -8);
+      ctx.bezierCurveTo(24, -15, 46, -12, 60, 2);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawParallaxLayers(
+    ctx: CanvasRenderingContext2D,
+    cfg: BossConfig,
+    scroll: number,
+    time: number
+  ): void {
+    if (cfg.slug === 'kitsune') {
+      this.drawKitsuneForestParallax(ctx, scroll, time);
+      return;
+    }
     const p = cfg.palette;
     const baseY = VIRTUAL_HEIGHT - GROUND_HEIGHT;
 
@@ -499,6 +667,121 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
+  /**
+   * KITSUNE FOREST PARALLAX: Misty moonlit mountains, layered jagged dark pine forests,
+   * and drifting sakura petals — faithfully evoking the reference scene.
+   */
+  private drawKitsuneForestParallax(
+    ctx: CanvasRenderingContext2D,
+    scroll: number,
+    time: number
+  ): void {
+    const baseY = VIRTUAL_HEIGHT - GROUND_HEIGHT;
+
+    ctx.save();
+
+    // 1. Far misty mountain peaks (0.14x speed)
+    const mtnSpan = 420;
+    const mtnOffset = (scroll * 0.14) % mtnSpan;
+    const mtnGrad = ctx.createLinearGradient(0, baseY - 210, 0, baseY + 10);
+    mtnGrad.addColorStop(0, '#273854');
+    mtnGrad.addColorStop(1, '#1a253b');
+    ctx.fillStyle = mtnGrad;
+    ctx.beginPath();
+    ctx.moveTo(-mtnSpan, baseY + 12);
+    for (let i = -1; i <= 4; i++) {
+      const x = i * mtnSpan - mtnOffset;
+      ctx.lineTo(x + 35, baseY - 72);
+      ctx.lineTo(x + 95, baseY - 148);
+      ctx.lineTo(x + 150, baseY - 96);
+      ctx.lineTo(x + 225, baseY - 178);
+      ctx.lineTo(x + 295, baseY - 104);
+      ctx.lineTo(x + 355, baseY - 134);
+      ctx.lineTo(x + mtnSpan, baseY - 68);
+    }
+    ctx.lineTo(VIRTUAL_WIDTH + mtnSpan, baseY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft silver-blue valley mist separating mountains & pine forest
+    const mistGrad = ctx.createLinearGradient(0, baseY - 135, 0, baseY - 10);
+    mistGrad.addColorStop(0, 'rgba(130, 165, 210, 0)');
+    mistGrad.addColorStop(0.55, 'rgba(130, 165, 210, 0.15)');
+    mistGrad.addColorStop(1, 'rgba(42, 58, 86, 0.25)');
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(-16, baseY - 135, VIRTUAL_WIDTH + 32, 140);
+
+    // 2. Mid distant jagged pine treeline (0.30x speed)
+    this.drawPineForestLayer(ctx, scroll * 0.3, baseY - 18, 22, 46, 98, '#162136', 17);
+
+    // 3. Closer dense dark pine forest silhouette (0.50x speed)
+    this.drawPineForestLayer(ctx, scroll * 0.5, baseY + 8, 26, 56, 128, '#0c1322', 31);
+
+    // 4. Gently drifting moonlit sakura petals across the scene
+    ctx.save();
+    for (let i = 0; i < 16; i++) {
+      const speed = 28 + (i % 4) * 11;
+      const px = (((i * 79 + 420 - time * speed) % (VIRTUAL_WIDTH + 80)) + (VIRTUAL_WIDTH + 80)) % (VIRTUAL_WIDTH + 80) - 40;
+      const py = 95 + ((i * 53) % 290) + Math.sin(time * 1.9 + i * 1.3) * 18;
+      const rot = time * (1.2 + (i % 3) * 0.5) + i;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 164, 216, 0.78)' : 'rgba(255, 212, 238, 0.68)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 5.2, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  private drawPineForestLayer(
+    ctx: CanvasRenderingContext2D,
+    scrollOffset: number,
+    baseY: number,
+    spacing: number,
+    minH: number,
+    maxH: number,
+    color: string,
+    seed: number
+  ): void {
+    const startIdx = Math.floor(scrollOffset / spacing) - 2;
+    const count = Math.ceil(VIRTUAL_WIDTH / spacing) + 5;
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(-40, VIRTUAL_HEIGHT);
+    for (let k = 0; k < count; k++) {
+      const idx = startIdx + k;
+      const hash = Math.abs(Math.sin(idx * 12.9898 + seed * 78.233) * 43758.5453) % 1;
+      const hash2 = Math.abs(Math.sin(idx * 39.346 + seed * 11.135) * 24634.6345) % 1;
+      const tx = idx * spacing - scrollOffset;
+      const ridgeDip = Math.sin(idx * 0.22 + seed) * 28;
+      const treeH = minH + hash * (maxH - minH) + ridgeDip;
+      const halfW = 10 + hash2 * 10;
+      const topY = baseY - Math.max(24, treeH);
+
+      // 3-tier jagged evergreen conifer crown
+      ctx.lineTo(tx - halfW, baseY + 6);
+      ctx.lineTo(tx - halfW * 0.78, baseY - treeH * 0.34);
+      ctx.lineTo(tx - halfW * 0.45, baseY - treeH * 0.32);
+      ctx.lineTo(tx - halfW * 0.62, baseY - treeH * 0.64);
+      ctx.lineTo(tx - halfW * 0.28, baseY - treeH * 0.62);
+      ctx.lineTo(tx, topY);
+      ctx.lineTo(tx + halfW * 0.28, baseY - treeH * 0.62);
+      ctx.lineTo(tx + halfW * 0.62, baseY - treeH * 0.64);
+      ctx.lineTo(tx + halfW * 0.45, baseY - treeH * 0.32);
+      ctx.lineTo(tx + halfW * 0.78, baseY - treeH * 0.34);
+      ctx.lineTo(tx + halfW, baseY + 6);
+    }
+    ctx.lineTo(VIRTUAL_WIDTH + 40, VIRTUAL_HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   private drawMidProp(ctx: CanvasRenderingContext2D, cfg: BossConfig, x: number, y: number): void {
     const p = cfg.palette;
     ctx.save();
@@ -559,6 +842,11 @@ export class CartoonRenderer {
   }
 
   private drawForegroundGround(ctx: CanvasRenderingContext2D, cfg: BossConfig, scroll: number): void {
+    if (cfg.slug === 'kitsune') {
+      this.drawKitsuneRockyCliffGround(ctx, cfg.palette.ink, scroll);
+      return;
+    }
+
     const p = cfg.palette;
     const y = VIRTUAL_HEIGHT - GROUND_HEIGHT;
 
@@ -591,6 +879,105 @@ export class CartoonRenderer {
     ctx.moveTo(-16, y);
     ctx.lineTo(VIRTUAL_WIDTH + 16, y);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * KITSUNE FOREGROUND: Jagged moonlit slate-grey rocky cliff ledge scrolling along the bottom.
+   * Tapers cleanly into the left edge of Kitsune's carved stone shrine pedestal (x >= 578).
+   */
+  private drawKitsuneRockyCliffGround(
+    ctx: CanvasRenderingContext2D,
+    ink: string,
+    scroll: number
+  ): void {
+    const baseY = VIRTUAL_HEIGHT - GROUND_HEIGHT;
+    const span = 180;
+    const offset = scroll % span;
+    const cliffRightEdge = 592;
+
+    ctx.save();
+    // Clip scrolling rocky cliff cleanly so it never covers Kitsune's carved stone pedestal on the right
+    ctx.beginPath();
+    ctx.rect(-16, baseY - 46, cliffRightEdge + 16, GROUND_HEIGHT + 66);
+    ctx.clip();
+
+    // Back dark craggy ridge
+    ctx.fillStyle = '#2a3447';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-span, VIRTUAL_HEIGHT + 12);
+    for (let i = -1; i <= 5; i++) {
+      const x = i * span - offset;
+      ctx.lineTo(x, baseY - 12);
+      ctx.lineTo(x + 28, baseY - 24);
+      ctx.lineTo(x + 62, baseY - 10);
+      ctx.lineTo(x + 98, baseY - 18);
+      ctx.lineTo(x + 138, baseY - 4);
+      ctx.lineTo(x + span, baseY - 12);
+    }
+    ctx.lineTo(cliffRightEdge + 20, VIRTUAL_HEIGHT + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Main moonlit slate cliff shelf
+    const rockGrad = ctx.createLinearGradient(0, baseY - 8, 0, VIRTUAL_HEIGHT);
+    rockGrad.addColorStop(0, '#4a576d');
+    rockGrad.addColorStop(0.45, '#2b3445');
+    rockGrad.addColorStop(1, '#121722');
+    ctx.fillStyle = rockGrad;
+    ctx.beginPath();
+    ctx.moveTo(-span, VIRTUAL_HEIGHT + 12);
+    for (let i = -1; i <= 5; i++) {
+      const x = i * span - offset;
+      ctx.lineTo(x, baseY + 2);
+      ctx.lineTo(x + 36, baseY - 6);
+      ctx.lineTo(x + 78, baseY + 4);
+      ctx.lineTo(x + 116, baseY - 4);
+      ctx.lineTo(x + 152, baseY + 6);
+      ctx.lineTo(x + span, baseY + 2);
+    }
+    ctx.lineTo(cliffRightEdge + 20, VIRTUAL_HEIGHT + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp cartoon rock strata cracks & moonlit highlights
+    ctx.strokeStyle = 'rgba(175, 200, 232, 0.35)';
+    ctx.lineWidth = 2;
+    for (let i = -1; i <= 5; i++) {
+      const x = i * span - offset;
+      ctx.beginPath();
+      ctx.moveTo(x + 6, baseY + 4);
+      ctx.lineTo(x + 36, baseY - 3);
+      ctx.lineTo(x + 70, baseY + 4);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.5;
+    for (let i = -1; i <= 5; i++) {
+      const x = i * span - offset;
+      ctx.beginPath();
+      ctx.moveTo(x + 18, baseY + 14);
+      ctx.lineTo(x + 56, baseY + 18);
+      ctx.lineTo(x + 84, baseY + 32);
+      ctx.moveTo(x + 108, baseY + 12);
+      ctx.lineTo(x + 142, baseY + 24);
+      ctx.lineTo(x + 162, baseY + 18);
+      ctx.stroke();
+    }
+
+    // Subtle dark rocky slope descending smoothly toward pedestal edge
+    const edgeGrad = ctx.createLinearGradient(cliffRightEdge - 55, 0, cliffRightEdge, 0);
+    edgeGrad.addColorStop(0, 'rgba(14, 19, 30, 0)');
+    edgeGrad.addColorStop(1, 'rgba(14, 19, 30, 0.7)');
+    ctx.fillStyle = edgeGrad;
+    ctx.fillRect(cliffRightEdge - 55, baseY - 30, 56, GROUND_HEIGHT + 40);
+
     ctx.restore();
   }
 
@@ -1339,19 +1726,24 @@ export class CartoonRenderer {
       ctx.arc(0, 0, 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-    } else if (blade.style === 'propeller') {
+    } else if (blade.style === 'fox_fire') {
+      // Swirling 3-tail sakura-magenta kitsune foxfire pinwheel (tomoe spirit-fire)
       for (let b = 0; b < 3; b++) {
         ctx.save();
         ctx.rotate((b * Math.PI * 2) / 3);
+        ctx.fillStyle = '#ff6cd8';
         ctx.beginPath();
-        ctx.ellipse(blade.radius * 0.48, 0, blade.radius * 0.52, blade.radius * 0.24, 0, 0, Math.PI * 2);
+        ctx.moveTo(0, -6);
+        ctx.quadraticCurveTo(blade.radius * 0.72, -blade.radius * 0.52, blade.radius * 1.05, 0);
+        ctx.quadraticCurveTo(blade.radius * 0.56, blade.radius * 0.42, 0, 6);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
         ctx.restore();
       }
-      ctx.fillStyle = '#d93d32';
+      ctx.fillStyle = '#fff5fc';
       ctx.beginPath();
-      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     } else {
@@ -1734,6 +2126,32 @@ export class CartoonRenderer {
       ctx.lineTo(-proj.radius * 0.5, 0);
       ctx.closePath();
       ctx.fill();
+    } else if (proj.shape === 'wisp') {
+      // Mystical glowing Kitsune spirit-fire wisp orb with trailing aura
+      const glow = ctx.createRadialGradient(0, 0, proj.radius * 0.2, 0, 0, proj.radius * 2.1);
+      glow.addColorStop(0, 'rgba(255, 225, 250, 0.95)');
+      glow.addColorStop(0.45, 'rgba(255, 92, 214, 0.65)');
+      glow.addColorStop(1, 'rgba(210, 45, 190, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, proj.radius * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Teardrop wisp flame body
+      ctx.fillStyle = proj.color;
+      ctx.beginPath();
+      ctx.moveTo(proj.radius * 1.6, 0);
+      ctx.quadraticCurveTo(proj.radius * 0.2, -proj.radius * 1.15, -proj.radius, 0);
+      ctx.quadraticCurveTo(proj.radius * 0.2, proj.radius * 1.15, proj.radius * 1.6, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Luminous white core
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-proj.radius * 0.2, 0, proj.radius * 0.45, 0, Math.PI * 2);
+      ctx.fill();
     } else if (proj.shape === 'flame') {
       ctx.beginPath();
       ctx.arc(0, 0, proj.radius, 0, Math.PI * 2);
@@ -1933,13 +2351,21 @@ export class CartoonRenderer {
       this.drawPharaohPersonalSun(ctx, boss, pharaoh, time);
     }
 
+    // For Kitsune: render anchored carved stone shrine pedestal & ambient foxfire wisps in world space
+    if (cfg.slug === 'kitsune') {
+      this.drawKitsunePedestal(ctx, p.ink);
+      this.drawKitsuneAmbientWisps(ctx, boss, time);
+    }
+
     ctx.save();
     const shakeX = boss.defeated ? (Math.random() - 0.5) * 14 : boss.hitFlashTimer > 0 ? (Math.random() - 0.5) * 4 : 0;
     const shakeY = boss.defeated ? (Math.random() - 0.5) * 14 : 0;
-    ctx.translate(boss.x + shakeX + boss.poseOffsetX, boss.y + shakeY + boss.poseOffsetY);
+    const effOffsetY = cfg.slug === 'kitsune' ? Math.max(-14, Math.min(8, boss.poseOffsetY * 0.45)) : boss.poseOffsetY;
+    const effRotation = cfg.slug === 'kitsune' ? boss.poseRotation * 0.45 : boss.poseRotation;
+    ctx.translate(boss.x + shakeX + boss.poseOffsetX, boss.y + shakeY + effOffsetY);
 
     const bossScale = cfg.slug === 'pharaoh_pillar' && pharaoh ? pharaoh.bossScale : 1;
-    ctx.rotate(boss.poseRotation);
+    ctx.rotate(effRotation);
     ctx.scale(bossScale * boss.poseScaleX, bossScale * boss.poseScaleY);
 
     // Subtle enrage aura
@@ -1963,8 +2389,8 @@ export class CartoonRenderer {
       case 'pharaoh_pillar':
         this.drawPharaohPillarBoss(ctx, boss, time, flash, pharaoh);
         break;
-      case 'zepp_baron':
-        this.drawZeppBaronBoss(ctx, boss, time, flash);
+      case 'kitsune':
+        this.drawKitsuneBoss(ctx, boss, time, flash);
         break;
       case 'clockwork_owl':
         this.drawClockworkOwlBoss(ctx, boss, time, flash);
@@ -2534,79 +2960,264 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawZeppBaronBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
-    const p = boss.config.palette;
-    const red = flash ? '#ffffff' : p.bossPrimary;
-    const cream = flash ? '#ffffff' : p.bossSecondary;
-    const gold = flash ? '#ffffff' : p.bossTrim;
-    const wp = boss.config.weakPointOffset;
+  /**
+   * KITSUNE CARVED SHRINE PEDESTAL: Anchored solidly at the bottom-right beneath Kitsune's paws,
+   * featuring stepped stone moldings, carved spiral scroll reliefs, and a central sakura medallion.
+   */
+  private drawKitsunePedestal(ctx: CanvasRenderingContext2D, ink: string): void {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = ink;
 
-    // Blimp hull
-    ctx.fillStyle = red;
+    const leftX = 576;
+    const topY = 456;
+    const width = VIRTUAL_WIDTH - leftX + 20;
+
+    // 1. Main carved stone frieze body
+    const bodyGrad = ctx.createLinearGradient(0, topY + 22, 0, VIRTUAL_HEIGHT + 8);
+    bodyGrad.addColorStop(0, '#c8c0b3');
+    bodyGrad.addColorStop(0.55, '#a89f92');
+    bodyGrad.addColorStop(1, '#7a7268');
+    ctx.fillStyle = bodyGrad;
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
-    ctx.ellipse(16, -24, 118, 86, 0, 0, Math.PI * 2);
+    ctx.rect(leftX + 18, topY + 20, width - 18, VIRTUAL_HEIGHT - topY - 12);
     ctx.fill();
     ctx.stroke();
 
-    // Racing stripe
-    ctx.fillStyle = cream;
+    // Recessed ornamental relief panel
+    ctx.fillStyle = '#999083';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.ellipse(16, -24, 112, 26, 0, 0, Math.PI * 2);
+    ctx.rect(leftX + 28, topY + 28, width - 38, 44);
     ctx.fill();
     ctx.stroke();
 
-    // Gondola underneath
-    ctx.fillStyle = '#5c4333';
+    // Central carved sakura flower medallion (matching reference pedestal centerpiece)
+    const medX = 768;
+    const medY = topY + 50;
+    ctx.fillStyle = '#cfc7ba';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(-42, 60, 110, 44, 12);
+    ctx.arc(medX, medY, 21, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Golden monocle WEAK POINT
-    ctx.fillStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
+    ctx.fillStyle = '#bfb6a8';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(wp.x, wp.y, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = p.ink;
-    ctx.beginPath();
-    ctx.arc(wp.x - 5, wp.y, 8, 0.3, Math.PI * 1.8);
-    ctx.lineTo(wp.x - 5, wp.y);
-    ctx.closePath();
-    ctx.fill();
-
-    // Magnificent twirling handlebar mustache (bristles aggressively during attacks/roar!)
-    const attacking = boss.pose !== 'idle';
-    const twirl = Math.sin(time * (attacking ? 18 : 7)) * (attacking ? 12 : 5);
-    const flare = boss.pose === 'roar' || boss.pose === 'mortar_launch' ? -10 : 0;
-    ctx.fillStyle = cream;
-    ctx.beginPath();
-    ctx.moveTo(-42, 16);
-    ctx.quadraticCurveTo(-84, 8 + twirl + flare, -104, 28 + twirl + flare);
-    ctx.quadraticCurveTo(-72, 34, -40, 26);
-    ctx.quadraticCurveTo(-8, 36, 18, 22 - twirl + flare);
-    ctx.quadraticCurveTo(-4, 8, -42, 16);
+    ctx.arc(medX, medY, 15, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Cannon barrel flare when firing volley or mortar!
-    if ((boss.pose === 'volley_strike' || boss.pose === 'mortar_launch') && !flash) {
-      ctx.fillStyle = '#fff394';
+    // 5-petal carved sakura blossom
+    ctx.fillStyle = '#ddd5c8';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 5; i++) {
+      const ang = (i * Math.PI * 2) / 5 - Math.PI / 2;
+      ctx.save();
+      ctx.translate(medX + Math.cos(ang) * 6.5, medY + Math.sin(ang) * 6.5);
+      ctx.rotate(ang);
       ctx.beginPath();
-      ctx.arc(-62, 78, 16 + Math.sin(time * 40) * 4, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 5.2, 3.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#8b8175';
+    ctx.beginPath();
+    ctx.arc(medX, medY, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Symmetrical carved cloud-scroll filigree flanking left and right of medallion
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(medX + dir * 24, medY);
+      ctx.scale(dir, 1);
+
+      // Primary scroll wave
+      ctx.fillStyle = '#cbc3b6';
+      ctx.beginPath();
+      ctx.moveTo(4, 14);
+      ctx.bezierCurveTo(22, 16, 36, -14, 58, -10);
+      ctx.bezierCurveTo(72, -8, 74, 8, 60, 12);
+      ctx.bezierCurveTo(50, 14, 46, 4, 54, 1);
+      ctx.stroke();
+
+      // Secondary outer scroll curl
+      ctx.beginPath();
+      ctx.moveTo(68, 12);
+      ctx.bezierCurveTo(88, 14, 98, -14, 120, -8);
+      ctx.bezierCurveTo(132, -4, 130, 10, 118, 11);
+      ctx.stroke();
+
+      // Subtle inner swirl accent
+      ctx.beginPath();
+      ctx.arc(28, -3, 7, 0.3, Math.PI * 1.65);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Stepped upper molding lip
+    ctx.fillStyle = '#b9b1a4';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.rect(leftX + 10, topY + 11, width - 10, 11);
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. Top overhanging moonlit cornice slab
+    const slabGrad = ctx.createLinearGradient(0, topY, 0, topY + 13);
+    slabGrad.addColorStop(0, '#e3ddd4');
+    slabGrad.addColorStop(1, '#bbb3a5');
+    ctx.fillStyle = slabGrad;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.roundRect(leftX, topY, width, 13, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Moonlit highlight edge along the top cornice
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(leftX + 4, topY + 2.5);
+    ctx.lineTo(VIRTUAL_WIDTH, topY + 2.5);
+    ctx.stroke();
+
+    // 4. Heavy bottom stone plinth base
+    ctx.fillStyle = '#8b8377';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.rect(leftX + 6, topY + 72, width - 6, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * KITSUNE AMBIENT FOXFIRE WISPS: Mystical floating magenta-pink spirit flames hovering around Kitsune.
+   */
+  private drawKitsuneAmbientWisps(ctx: CanvasRenderingContext2D, boss: BossState, time: number): void {
+    const wisps: Array<{ x: number; y: number; r: number; speed: number; phase: number }> = [
+      { x: 545, y: 112, r: 9.5, speed: 2.1, phase: 0.4 },
+      { x: 678, y: 66, r: 7.5, speed: 2.5, phase: 1.8 },
+      { x: 808, y: 74, r: 9.0, speed: 1.9, phase: 3.1 },
+      { x: 936, y: 122, r: 8.5, speed: 2.3, phase: 4.4 },
+      { x: 560, y: 368, r: 10.5, speed: 2.0, phase: 2.3 },
+    ];
+
+    const energyBoost = boss.pose !== 'idle' || boss.enraged ? 1.28 : 1.0;
+
+    ctx.save();
+    for (const w of wisps) {
+      const wx = w.x + Math.sin(time * (w.speed * 0.7) + w.phase) * 7;
+      const wy = w.y + Math.cos(time * w.speed + w.phase) * 11;
+      const flicker = 0.88 + 0.16 * Math.sin(time * 9.5 + w.phase * 3);
+      const r = w.r * flicker * energyBoost;
+
+      // Soft magenta outer spirit glow
+      const glow = ctx.createRadialGradient(wx, wy, 1, wx, wy, r * 3.1);
+      glow.addColorStop(0, 'rgba(255, 190, 245, 0.85)');
+      glow.addColorStop(0.38, 'rgba(245, 78, 212, 0.48)');
+      glow.addColorStop(1, 'rgba(180, 35, 180, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(wx, wy, r * 3.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Animated rising teardrop flame silhouette
+      const tipSway = Math.sin(time * 7 + w.phase) * 3;
+      ctx.fillStyle = '#ff6de0';
+      ctx.beginPath();
+      ctx.moveTo(wx, wy + r * 0.9);
+      ctx.bezierCurveTo(wx - r * 0.95, wy + r * 0.5, wx - r * 0.65, wy - r * 0.5, wx + tipSway, wy - r * 1.45);
+      ctx.bezierCurveTo(wx + r * 0.65, wy - r * 0.5, wx + r * 0.95, wy + r * 0.5, wx, wy + r * 0.9);
+      ctx.closePath();
+      ctx.fill();
+
+      // Luminous white core
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(wx, wy + r * 0.15, r * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * BOSS #2: KITSUNE — Nine-Tailed White Fox Spirit of the Moonlit Shrine.
+   * Renders the clean custom sprite (lantern & body tattoos removed; ornate pink tail swirls preserved)
+   * with grounded paw-anchored breathing, hit-flash silhouette, and mystic eye/aura polish.
+   */
+  private drawKitsuneBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
+    const attacking = boss.pose !== 'idle';
+
+    // Subtle mystic sakura-magenta spirit aura behind Kitsune when attacking or enraged
+    if (!flash && (attacking || boss.enraged)) {
+      const pulse = 0.55 + 0.45 * Math.sin(time * 16);
+      ctx.save();
+      const auraR = 175 + pulse * 24;
+      const grad = ctx.createRadialGradient(-10, -25, 25, -10, -25, auraR);
+      grad.addColorStop(0, `rgba(255, 120, 224, ${0.32 + pulse * 0.18})`);
+      grad.addColorStop(0.55, `rgba(218, 72, 205, ${0.15 + pulse * 0.1})`);
+      grad.addColorStop(1, 'rgba(140, 40, 180, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(-10, -25, auraR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Paw-anchored gentle breathing so Kitsune stays seated firmly on the stone shrine pedestal
+    const breath = Math.sin(time * 2.4) * 0.012;
+    const drawW = 365;
+    const drawH = 384;
+    const dx = -172;
+    const dy = -205;
+    const pivotY = 170; // Bottom paw contact plane
+
+    ctx.save();
+    ctx.translate(0, pivotY);
+    ctx.scale(1 - breath * 0.65, 1 + breath);
+    ctx.translate(0, -pivotY);
+
+    if (this.kitsuneBodySprite) {
+      if (flash && this.kitsuneBodyFlashCanvas) {
+        ctx.drawImage(this.kitsuneBodyFlashCanvas, dx, dy, drawW, drawH);
+      } else {
+        ctx.drawImage(this.kitsuneBodySprite, dx, dy, drawW, drawH);
+      }
+    } else {
+      // Lightweight fallback silhouette while sprite loads
+      ctx.fillStyle = flash ? '#ffffff' : boss.config.palette.bossPrimary;
+      ctx.beginPath();
+      ctx.ellipse(0, 10, 95, 145, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Brass Pickelhaube helmet spike on top
-    ctx.fillStyle = gold;
-    ctx.beginPath();
-    ctx.moveTo(-26, -104);
-    ctx.lineTo(-4, -148);
-    ctx.lineTo(22, -104);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    // Glowing magenta fox-eye shimmer (intensifies during attacks!)
+    if (!flash) {
+      const wp = boss.config.weakPointOffset;
+      const eyePulse = 0.6 + 0.4 * Math.sin(time * (attacking ? 18 : 5));
+      const eyeGlowR = attacking ? 20 + eyePulse * 8 : 11 + eyePulse * 4;
+      const eyeGrad = ctx.createRadialGradient(wp.x, wp.y, 1, wp.x, wp.y, eyeGlowR);
+      eyeGrad.addColorStop(0, `rgba(255, 220, 250, ${attacking ? 0.85 : 0.45})`);
+      eyeGrad.addColorStop(0.45, `rgba(255, 76, 212, ${attacking ? 0.55 : 0.28})`);
+      eyeGrad.addColorStop(1, 'rgba(255, 60, 200, 0)');
+      ctx.fillStyle = eyeGrad;
+      ctx.beginPath();
+      ctx.arc(wp.x, wp.y, eyeGlowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
   }
 
   private drawClockworkOwlBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {

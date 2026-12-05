@@ -374,11 +374,14 @@ export class GameEngine {
   private createInitialBoss(bossId: BossId, mode: GameMode): BossState {
     const config = getBossConfig(bossId);
     const immortal = mode === 'endless_fury';
+    const isKitsune = config.slug === 'kitsune';
+    const startX = isKitsune ? 775 : 805;
+    const startY = isKitsune ? 286 : VIRTUAL_HEIGHT * 0.47;
     return {
       config,
-      x: 805,
-      y: VIRTUAL_HEIGHT * 0.47,
-      baseY: VIRTUAL_HEIGHT * 0.47,
+      x: startX,
+      y: startY,
+      baseY: startY,
       hp: immortal ? Number.POSITIVE_INFINITY : config.hp,
       maxHp: config.hp,
       immortal,
@@ -526,6 +529,8 @@ export class GameEngine {
       this.boss.animTime += clampedDt;
       if (this.isPharaohBoss()) {
         this.pharaohBehavior.updatePreview(clampedDt, this.boss);
+      } else if (this.boss.config.slug === 'kitsune') {
+        this.boss.y = this.boss.baseY;
       } else {
         this.boss.y = this.boss.baseY + Math.sin(this.boss.animTime * 1.4) * 26;
       }
@@ -1110,6 +1115,9 @@ export class GameEngine {
         cadence,
         this.pharaohCallbacks
       );
+    } else if (cfg.slug === 'kitsune') {
+      // Kitsune sits regally atop its carved stone shrine pedestal (grounded, subtle breathing in renderer)
+      b.y = b.baseY;
     } else {
       const bobAmp = b.enraged ? 54 : 38;
       const bobSpeed = b.enraged ? 1.75 : 1.25;
