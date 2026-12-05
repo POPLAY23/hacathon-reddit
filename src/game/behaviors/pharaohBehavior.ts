@@ -162,9 +162,12 @@ export class PharaohBehavior {
   public resetForPreview(boss: BossState): void {
     this.phaseState = 'PHASE_1';
     this.absorbTimer = 0;
+    this.absorbSfxPlayed = false;
+    this.growthBurstPlayed = false;
     this.time = 0;
     this.sunTravelPhase = -0.6;
     this.sunBeamLockTimer = 0;
+    this.sunBeamLockY = 220;
     this.bossScale = 0.92;
     this.personalSunScale = 1.15;
     this.bgSunScale = 1.0;
@@ -175,6 +178,13 @@ export class PharaohBehavior {
     this.shockwaveProgress = 0.0;
     this.personalSunPulse = 0.0;
     this.personalSunRotation = 0.0;
+    this.phasePulseTimer = 0;
+    this.emberAccum = 0;
+    this.absorbParticleAccum = 0;
+    this.rocketCooldown = 2.2;
+    this.staggeredLaunchTimer = 0;
+    this.staggeredPendingCount = 0;
+    this.lastLaunchTargetY = VIRTUAL_HEIGHT * 0.48;
     this.rocketHands = this.createRocketHands();
     boss.x = 768;
     boss.baseY = VIRTUAL_HEIGHT * 0.41;
@@ -843,7 +853,18 @@ export class PharaohBehavior {
         const dx = localX - closestX;
         const dy = localY - closestY;
         if (dx * dx + dy * dy <= player.radius * player.radius) {
-          cb.onRocketHitPlayer();
+          if (player.invulnTimer <= 0 && player.superActiveTimer <= 0) {
+            // Detonate/deflect the rocket hand on impact so it never clips through or double-hits!
+            const hitX = hand.x;
+            const hitY = hand.y;
+            hand.state = 'RESPAWNING';
+            hand.stateTimer = hand.respawnDuration;
+            hand.vx = 0;
+            hand.vy = 0;
+            cb.spawnExplosion(hitX, hitY, '#ffaa33', 14);
+            cb.onRocketHitPlayer();
+            continue;
+          }
         }
 
         if (
@@ -937,6 +958,7 @@ export class PharaohBehavior {
       hand.state = 'RESPAWNING';
       hand.stateTimer = hand.respawnDuration;
       hand.vx = 0;
+      hand.vy = 0;
 
       const bonusDamage = 90;
       const superBonus = 38;

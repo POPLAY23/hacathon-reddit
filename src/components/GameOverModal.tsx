@@ -36,8 +36,20 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   };
 
   useEffect(() => {
-    loadTopBoard();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let cancelled = false;
+    leaderboardService
+      .getLeaderboard({
+        mode: result.mode,
+        bossId: result.bossId,
+        dateKey: result.dateKey,
+        limit: 5,
+      })
+      .then((res) => {
+        if (!cancelled) setTopEntries(res.entries);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [result]);
 
   const handleSubmit = async (e: React.FormEvent) => {

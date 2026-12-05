@@ -74,6 +74,21 @@ export class RetroAudio {
     } catch {
       // Ignore storage errors in sandboxed iframes
     }
+
+    // Automatically unlock AudioContext on the very first user gesture anywhere in the window
+    if (typeof window !== 'undefined') {
+      const onFirstGesture = () => {
+        this.unlock();
+        if (this.ctx && this.ctx.state === 'running') {
+          window.removeEventListener('pointerdown', onFirstGesture, true);
+          window.removeEventListener('keydown', onFirstGesture, true);
+          window.removeEventListener('touchstart', onFirstGesture, true);
+        }
+      };
+      window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+      window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
+      window.addEventListener('touchstart', onFirstGesture, { capture: true, passive: true });
+    }
   }
 
   public getVolume(): number {
@@ -138,7 +153,7 @@ export class RetroAudio {
   }
 
   /**
-   * Safely unlocks/resumes AudioContext on user gesture (click/keypress).
+   * Safely unlocks/resumes AudioContext on user gesture (click/keypress) without throwing autoplay errors.
    */
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -148,35 +163,69 @@ export class RetroAudio {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
 
-      this.ctx = new AudioCtx();
+      try {
+        this.ctx = new AudioCtx();
 
-      // Master DynamicsCompressorNode -> Master GainNode -> Destination
-      this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
-      this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
-      this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
-      this.compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
-      this.compressor.release.setValueAtTime(0.16, this.ctx.currentTime);
+        // Master DynamicsCompressorNode -> Master GainNode -> Destination
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+        this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+        this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+        this.compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
+        this.compressor.release.setValueAtTime(0.16, this.ctx.currentTime);
 
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(this.computeTargetMasterGain(), this.ctx.currentTime);
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.setValueAtTime(this.computeTargetMasterGain(), this.ctx.currentTime);
 
-      this.compressor.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
+        this.compressor.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
 
-      this.initNoiseBuffers(this.ctx);
-      this.preloadSamples(this.ctx);
+        this.initNoiseBuffers(this.ctx);
+        this.preloadSamples(this.ctx);
+      } catch {
+        this.ctx = null;
+        this.compressor = null;
+        this.masterGain = null;
+        return;
+      }
     }
 
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().then(() => {
-        if (this.windDesired && !this.windNodes) {
-          this.buildDesertWindGraph();
-        }
-      });
+      void this.ctx
+        .resume()
+        .then(() => {
+          if (this.windDesired && !this.windNodes) {
+            this.buildDesertWindGraph();
+          }
+        })
+        .catch(() => {
+          // Autoplay policy blocked resume until next user gesture — fail silently
+        });
     } else if (this.windDesired && !this.windNodes) {
       this.buildDesertWindGraph();
     }
+  }
+
+  private disconnectNodes(nodes: readonly AudioNode[]): void {
+    for (let i = 0; i < nodes.length; i++) {
+      try {
+        nodes[i].disconnect();
+      } catch {
+        // Already disconnected
+      }
+    }
+  }
+
+  private scheduleDisconnect(source: AudioScheduledSourceNode, ...nodes: AudioNode[]): void {
+    source.onended = () => {
+      source.onended = null;
+      try {
+        source.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.disconnectNodes(nodes);
+    };
   }
 
   private initNoiseBuffers(ctx: AudioContext): void {
@@ -281,6 +330,7 @@ export class RetroAudio {
 
     src.connect(gain);
     gain.connect(bus);
+    this.scheduleDisconnect(src, gain);
     src.start(now);
 
     if (maxDuration !== undefined && maxDuration > 0.1 && buffer.duration > maxDuration) {
@@ -328,9 +378,9 @@ export class RetroAudio {
   private getReadyBus(): { ctx: AudioContext; bus: AudioNode } | null {
     if (this.isMuted()) return null;
     if (!this.ctx || !this.compressor) {
-      this.unlock();
+      return null;
     }
-    if (!this.ctx || !this.compressor || this.ctx.state !== 'running') {
+    if (this.ctx.state !== 'running') {
       return null;
     }
     if (!this.whiteNoiseBuffer || !this.pinkNoiseBuffer || !this.brownNoiseBuffer) {
@@ -499,6 +549,24 @@ export class RetroAudio {
     if (!nodes || !this.ctx) return;
 
     const now = this.ctx.currentTime;
+    const allWindNodes: AudioNode[] = [
+      nodes.source,
+      nodes.lfo1,
+      nodes.lfo2,
+      nodes.lfo1Gain,
+      nodes.lfo2Gain,
+      nodes.band1,
+      nodes.band2,
+      nodes.subLowpass,
+      nodes.band1Gain,
+      nodes.band2Gain,
+      nodes.subGain,
+      nodes.windGain,
+    ];
+    nodes.source.onended = () => {
+      nodes.source.onended = null;
+      this.disconnectNodes(allWindNodes);
+    };
     try {
       nodes.windGain.gain.cancelScheduledValues(now);
       nodes.windGain.gain.setValueAtTime(nodes.windGain.gain.value, now);
@@ -508,7 +576,7 @@ export class RetroAudio {
       nodes.lfo1.stop(stopAt);
       nodes.lfo2.stop(stopAt);
     } catch {
-      // Already stopped
+      this.disconnectNodes(allWindNodes);
     }
   }
 
@@ -544,6 +612,7 @@ export class RetroAudio {
     rumble.connect(lp);
     lp.connect(rGain);
     rGain.connect(bus);
+    this.scheduleDisconnect(rumble, lp, rGain);
     rumble.start(now, this.randomNoiseOffset(true), dur + 0.02);
 
     // Gritty stone-on-stone scraping layer
@@ -563,6 +632,7 @@ export class RetroAudio {
     scrape.connect(bp);
     bp.connect(sGain);
     sGain.connect(bus);
+    this.scheduleDisconnect(scrape, bp, sGain);
     scrape.start(now, this.randomNoiseOffset(false), dur);
 
     // Deep sub-stone tremor
@@ -576,6 +646,7 @@ export class RetroAudio {
     subGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     sub.connect(subGain);
     subGain.connect(bus);
+    this.scheduleDisconnect(sub, subGain);
     sub.start(now);
     sub.stop(now + dur + 0.02);
   }
@@ -603,6 +674,7 @@ export class RetroAudio {
     chip.connect(hp);
     hp.connect(cGain);
     cGain.connect(bus);
+    this.scheduleDisconnect(chip, hp, cGain);
     chip.start(now, this.randomNoiseOffset(false), 0.06);
 
     // Dry rock tap impulse
@@ -617,6 +689,7 @@ export class RetroAudio {
 
     tap.connect(tGain);
     tGain.connect(bus);
+    this.scheduleDisconnect(tap, tGain);
     tap.start(now);
     tap.stop(now + 0.055);
   }
@@ -638,6 +711,7 @@ export class RetroAudio {
     thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
     thud.connect(thudGain);
     thudGain.connect(bus);
+    this.scheduleDisconnect(thud, thudGain);
     thud.start(now);
     thud.stop(now + 0.22);
 
@@ -659,6 +733,7 @@ export class RetroAudio {
       src.connect(hp);
       hp.connect(gain);
       gain.connect(bus);
+      this.scheduleDisconnect(src, hp, gain);
       src.start(start, this.randomNoiseOffset(false), g.dur + 0.01);
     }
   }
@@ -700,6 +775,8 @@ export class RetroAudio {
     amGain.connect(env);
     env.connect(bus);
 
+    this.scheduleDisconnect(src, bp, amGain, env);
+    this.scheduleDisconnect(lfo, lfoDepth);
     src.start(now, this.randomNoiseOffset(false), dur + 0.02);
     lfo.start(now);
     lfo.stop(now + dur + 0.02);
@@ -716,6 +793,7 @@ export class RetroAudio {
     slice.connect(hp);
     hp.connect(sGain);
     sGain.connect(bus);
+    this.scheduleDisconnect(slice, hp, sGain);
     slice.start(now, this.randomNoiseOffset(false), 0.16);
   }
 
@@ -747,6 +825,7 @@ export class RetroAudio {
     swipe.connect(bp);
     bp.connect(swipeGain);
     swipeGain.connect(bus);
+    this.scheduleDisconnect(swipe, bp, swipeGain);
     swipe.start(now, this.randomNoiseOffset(false), 0.25);
 
     // 2. Rapid buzzing/chittering scarab launch pops
@@ -772,6 +851,7 @@ export class RetroAudio {
       buzz.connect(buzzBp);
       buzzBp.connect(bGain);
       bGain.connect(bus);
+      this.scheduleDisconnect(buzz, buzzBp, bGain);
       buzz.start(t);
       buzz.stop(t + 0.065);
 
@@ -787,6 +867,7 @@ export class RetroAudio {
       pop.connect(popBp);
       popBp.connect(pGain);
       pGain.connect(bus);
+      this.scheduleDisconnect(pop, popBp, pGain);
       pop.start(t, this.randomNoiseOffset(false), 0.035);
     }
   }
@@ -829,6 +910,8 @@ export class RetroAudio {
     drawFilter.connect(drawGain);
     drawGain.connect(bus);
 
+    this.scheduleDisconnect(sineOsc, drawFilter, drawGain);
+    this.scheduleDisconnect(triOsc, triMix);
     sineOsc.start(now);
     triOsc.start(now);
     sineOsc.stop(now + activeDur + 0.01);
@@ -868,6 +951,9 @@ export class RetroAudio {
     tremoloGain.connect(plasmaEnv);
     plasmaEnv.connect(bus);
 
+    this.scheduleDisconnect(plasmaPink, bp, tremoloGain, plasmaEnv);
+    this.scheduleDisconnect(plasmaWhite, whiteTrim);
+    this.scheduleDisconnect(lfo, lfoDepth);
     plasmaPink.start(now, this.randomNoiseOffset(true), activeDur + 0.01);
     plasmaWhite.start(now, this.randomNoiseOffset(false), activeDur + 0.01);
     lfo.start(now);
@@ -895,6 +981,7 @@ export class RetroAudio {
 
     thunder.connect(tGain);
     tGain.connect(bus);
+    this.scheduleDisconnect(thunder, tGain);
     thunder.start(now);
     thunder.stop(now + 0.36);
 
@@ -930,6 +1017,8 @@ export class RetroAudio {
     postLp.connect(roarEnv);
     roarEnv.connect(bus);
 
+    this.scheduleDisconnect(brown, roarLp, clipper, postLp, roarEnv);
+    this.scheduleDisconnect(white, whiteMix);
     brown.start(now, this.randomBrownNoiseOffset(), dur + 0.03);
     white.start(now, this.randomNoiseOffset(false), dur + 0.03);
 
@@ -953,6 +1042,7 @@ export class RetroAudio {
     core.connect(coreLp);
     coreLp.connect(coreEnv);
     coreEnv.connect(bus);
+    this.scheduleDisconnect(core, coreLp, coreEnv);
     core.start(now);
     core.stop(now + dur + 0.03);
   }
@@ -985,6 +1075,7 @@ export class RetroAudio {
     servo.connect(lp);
     lp.connect(gain);
     gain.connect(bus);
+    this.scheduleDisconnect(servo, lp, gain);
     servo.start(now + 0.02);
     servo.stop(now + 0.22);
   }
@@ -1007,6 +1098,7 @@ export class RetroAudio {
     kickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     kick.connect(kickGain);
     kickGain.connect(bus);
+    this.scheduleDisconnect(kick, kickGain);
     kick.start(now);
     kick.stop(now + 0.28);
 
@@ -1042,6 +1134,8 @@ export class RetroAudio {
     postLp.connect(jetGain);
     jetGain.connect(bus);
 
+    this.scheduleDisconnect(brown, jetLp, clipper, postLp, jetGain);
+    this.scheduleDisconnect(white, whiteTrim);
     brown.start(now, this.randomBrownNoiseOffset(), dur + 0.03);
     white.start(now, this.randomNoiseOffset(false), dur + 0.03);
 
@@ -1075,6 +1169,7 @@ export class RetroAudio {
       lfoAmt.gain.setValueAtTime(28, now);
       lfo.connect(lfoAmt);
       lfoAmt.connect(turb.frequency);
+      this.scheduleDisconnect(lfo, lfoAmt);
       lfo.start(now);
       lfo.stop(now + 0.66);
     }
@@ -1082,6 +1177,7 @@ export class RetroAudio {
     turb.connect(turbLp);
     turbLp.connect(turbGain);
     turbGain.connect(bus);
+    this.scheduleDisconnect(turb, turbLp, turbGain);
     turb.start(now);
     turb.stop(now + 0.66);
   }
@@ -1107,6 +1203,7 @@ export class RetroAudio {
     impact.connect(bp);
     bp.connect(nGain);
     nGain.connect(bus);
+    this.scheduleDisconnect(impact, bp, nGain);
     impact.start(now, this.randomNoiseOffset(false), 0.05);
 
     // Dissonant inharmonic metallic clang transient (not a musical tone)
@@ -1128,6 +1225,7 @@ export class RetroAudio {
       osc.connect(hp);
       hp.connect(gain);
       gain.connect(bus);
+      this.scheduleDisconnect(osc, hp, gain);
       osc.start(now);
       osc.stop(now + 0.055);
     }
@@ -1152,6 +1250,7 @@ export class RetroAudio {
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     boom.connect(bGain);
     bGain.connect(bus);
+    this.scheduleDisconnect(boom, bGain);
     boom.start(now);
     boom.stop(now + 0.28);
 
@@ -1173,6 +1272,7 @@ export class RetroAudio {
     surge.connect(sBp);
     sBp.connect(sGain);
     sGain.connect(bus);
+    this.scheduleDisconnect(surge, sBp, sGain);
     surge.start(surgeStart, this.randomNoiseOffset(false), surgeDur + 0.02);
   }
 
@@ -1207,6 +1307,7 @@ export class RetroAudio {
     inhale.connect(inhaleLp);
     inhaleLp.connect(inhaleGain);
     inhaleGain.connect(bus);
+    this.scheduleDisconnect(inhale, inhaleLp, inhaleGain);
     inhale.start(now, this.randomBrownNoiseOffset(), inhaleDur + 0.02);
 
     // Phase B (at +0.6s): Shockwave sub-bass drop + rumble burst + Ancient Pharaoh roar
@@ -1224,6 +1325,7 @@ export class RetroAudio {
 
     subDrop.connect(subGain);
     subGain.connect(bus);
+    this.scheduleDisconnect(subDrop, subGain);
     subDrop.start(hitTime);
     subDrop.stop(hitTime + 0.88);
 
@@ -1249,6 +1351,7 @@ export class RetroAudio {
     blastClip.connect(blastPostLp);
     blastPostLp.connect(blastGain);
     blastGain.connect(bus);
+    this.scheduleDisconnect(blastNoise, blastLp, blastClip, blastPostLp, blastGain);
     blastNoise.start(hitTime, this.randomBrownNoiseOffset(), 0.78);
 
     // Layer in the full temple-echoed Ancient Pharaoh intro roar right on the shockwave
@@ -1271,6 +1374,7 @@ export class RetroAudio {
     pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
     punch.connect(pGain);
     pGain.connect(bus);
+    this.scheduleDisconnect(punch, pGain);
     punch.start(now);
     punch.stop(now + 0.55);
 
@@ -1285,6 +1389,7 @@ export class RetroAudio {
     rumble.connect(lp);
     lp.connect(rGain);
     rGain.connect(bus);
+    this.scheduleDisconnect(rumble, lp, rGain);
     rumble.start(now, this.randomBrownNoiseOffset(), 0.5);
   }
 
@@ -1377,6 +1482,8 @@ export class RetroAudio {
     throatLp2.connect(throatGain);
     throatGain.connect(roarMix);
 
+    this.scheduleDisconnect(osc1, throatShaper, throatLp1, throatLp2, throatGain);
+    this.scheduleDisconnect(osc2);
     osc1.start(start);
     osc2.start(start);
     osc1.stop(start + dur + 0.04);
@@ -1416,6 +1523,8 @@ export class RetroAudio {
     f1Gain.connect(roarMix);
     f2Gain.connect(roarMix);
 
+    this.scheduleDisconnect(pinkBreath, formant1, formant2, f1Gain, f2Gain);
+    this.scheduleDisconnect(whiteBreath, whiteBreathTrim);
     pinkBreath.start(start, this.randomNoiseOffset(true), dur + 0.04);
     whiteBreath.start(start, this.randomNoiseOffset(false), dur + 0.04);
 
@@ -1462,6 +1571,14 @@ export class RetroAudio {
 
     echoTail.connect(bus);
 
+    // Break and disconnect the cyclic delay feedback loop after echoEnd so it is garbage-collected cleanly!
+    const cleanupMs = Math.max(50, Math.ceil((echoEnd - ctx.currentTime + 0.08) * 1000));
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        this.disconnectNodes([roarMix, echoLp, delay1, tap1Gain, delay2, tap2Gain, feedback, echoTail]);
+      }, cleanupMs);
+    }
+
     // Defeat variation: fades smoothly into a heavy low stone-crumble brown noise rumble
     if (type === 'defeat') {
       const crumbleStart = start + 0.35;
@@ -1480,6 +1597,7 @@ export class RetroAudio {
       crumble.connect(crumbleLp);
       crumbleLp.connect(crumbleGain);
       crumbleGain.connect(bus);
+      this.scheduleDisconnect(crumble, crumbleLp, crumbleGain);
       crumble.start(crumbleStart, this.randomBrownNoiseOffset(), crumbleDur + 0.03);
     }
   }
@@ -1508,6 +1626,7 @@ export class RetroAudio {
     snap.connect(bp);
     bp.connect(sGain);
     sGain.connect(bus);
+    this.scheduleDisconnect(snap, bp, sGain);
     snap.start(now, this.randomNoiseOffset(false), 0.042);
 
     const thump = ctx.createOscillator();
@@ -1519,6 +1638,7 @@ export class RetroAudio {
     tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
     thump.connect(tGain);
     tGain.connect(bus);
+    this.scheduleDisconnect(thump, tGain);
     thump.start(now);
     thump.stop(now + 0.052);
   }
@@ -1552,6 +1672,7 @@ export class RetroAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
     osc.connect(gain);
     gain.connect(bus);
+    this.scheduleDisconnect(osc, gain);
     osc.start(now);
     osc.stop(now + 0.06);
   }
@@ -1581,6 +1702,7 @@ export class RetroAudio {
     osc.connect(lp);
     lp.connect(gain);
     gain.connect(bus);
+    this.scheduleDisconnect(osc, lp, gain);
     osc.start(now);
     osc.stop(now + 0.3);
   }
@@ -1606,6 +1728,7 @@ export class RetroAudio {
     src.connect(bp);
     bp.connect(gain);
     gain.connect(bus);
+    this.scheduleDisconnect(src, bp, gain);
     src.start(now, this.randomNoiseOffset(false), 0.3);
 
     // Crisp mechanical capacitor lock-in snap
@@ -1636,6 +1759,7 @@ export class RetroAudio {
     sub.connect(lp);
     lp.connect(g);
     g.connect(bus);
+    this.scheduleDisconnect(sub, lp, g);
     sub.start(now);
     sub.stop(now + dur + 0.02);
   }
@@ -1660,6 +1784,7 @@ export class RetroAudio {
     src.connect(bp);
     bp.connect(gain);
     gain.connect(bus);
+    this.scheduleDisconnect(src, bp, gain);
     src.start(now, this.randomNoiseOffset(false), 0.28);
   }
 
@@ -1683,6 +1808,7 @@ export class RetroAudio {
       bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
       boom.connect(bGain);
       bGain.connect(bus);
+      this.scheduleDisconnect(boom, bGain);
       boom.start(t);
       boom.stop(t + 0.3);
     }
@@ -1711,6 +1837,7 @@ export class RetroAudio {
       cough.connect(lp);
       lp.connect(g);
       g.connect(bus);
+      this.scheduleDisconnect(cough, lp, g);
       cough.start(t);
       cough.stop(t + 0.16);
     }
@@ -1728,6 +1855,7 @@ export class RetroAudio {
     hiss.connect(lp);
     lp.connect(hGain);
     hGain.connect(bus);
+    this.scheduleDisconnect(hiss, lp, hGain);
     hiss.start(now + 0.35, this.randomNoiseOffset(true), 0.78);
   }
 
@@ -1779,6 +1907,8 @@ export class RetroAudio {
     sweepFilter.connect(sweepGain);
     sweepGain.connect(bus);
 
+    this.scheduleDisconnect(oscA);
+    this.scheduleDisconnect(oscB, sweepFilter, sweepGain);
     oscA.start(now);
     oscB.start(now);
     oscA.stop(now + 0.28);
@@ -1800,6 +1930,7 @@ export class RetroAudio {
     noise.connect(shimmerBp);
     shimmerBp.connect(shimmerGain);
     shimmerGain.connect(bus);
+    this.scheduleDisconnect(noise, shimmerBp, shimmerGain);
     noise.start(now + 0.02, this.randomNoiseOffset(false), 0.31);
   }
 
@@ -1825,6 +1956,7 @@ export class RetroAudio {
 
     sub.connect(subGain);
     subGain.connect(bus);
+    this.scheduleDisconnect(sub, subGain);
     sub.start(now);
     sub.stop(now + 0.26);
 
@@ -1853,6 +1985,8 @@ export class RetroAudio {
     metalB.connect(metalBp);
     metalBp.connect(metalGain);
     metalGain.connect(bus);
+    this.scheduleDisconnect(metalA);
+    this.scheduleDisconnect(metalB, metalBp, metalGain);
     metalA.start(now);
     metalB.start(now);
     metalA.stop(now + 0.2);
@@ -1905,6 +2039,7 @@ export class RetroAudio {
     source.connect(filter);
     filter.connect(gain);
     gain.connect(bus);
+    this.scheduleDisconnect(source, filter, gain);
     source.start(startTime, this.randomNoiseOffset(false), duration + 0.015);
   }
 }

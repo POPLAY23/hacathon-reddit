@@ -82,6 +82,7 @@ export class GameEngine {
   private callbacks: EngineCallbacks;
 
   private rafId: number | null = null;
+  private destroyed = false;
   private lastFrameTime = 0;
   private accumulator = 0;
   private hudEmitTimer = 0;
@@ -441,8 +442,33 @@ export class GameEngine {
     };
   }
 
+  public resetInput(): void {
+    this.input.up = false;
+    this.input.down = false;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.fire = false;
+    this.input.superPressed = false;
+    this.input.pointerActive = false;
+  }
+
+  public resetFrameClock(): void {
+    this.lastFrameTime = performance.now();
+    this.accumulator = 0;
+  }
+
   public previewBoss(bossId: BossId): void {
+    if (this.destroyed) return;
     this.phase = 'ready';
+    this.hudEmitTimer = 0;
+    this.shakeMagnitude = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
+    this.flashAlpha = 0;
+    this.bannerText = null;
+    this.bannerTimer = 0;
+    this.accumulator = 0;
+    this.resetInput();
     retroAudio.stopDesertWind();
     this.boss = this.createInitialBoss(bossId, this.mode);
     if (this.isPharaohBoss()) {
@@ -451,18 +477,21 @@ export class GameEngine {
     this.player = this.createInitialPlayer();
     this.clearEntities();
     this.lastFrameTime = performance.now();
-    if (this.rafId === null) {
-      this.rafId = requestAnimationFrame(this.loop);
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
     }
+    this.rafId = requestAnimationFrame(this.loop);
   }
 
   public start(mode: GameMode, bossId: BossId): void {
+    if (this.destroyed) return;
     retroAudio.unlock();
     this.mode = mode;
     this.phase = 'playing';
     this.time = 0;
     this.elapsedSeconds = 0;
     this.scrollDistance = 0;
+    this.hudEmitTimer = 0;
     this.escalationLevel = 1;
     this.comboCount = 0;
     this.maxCombo = 0;
@@ -472,9 +501,12 @@ export class GameEngine {
     this.superWasReady = false;
     this.phase1TauntTriggered = false;
     this.shakeMagnitude = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
     this.flashAlpha = 0;
     this.bannerText = 'READY? WALLOP!';
     this.bannerTimer = 1.35;
+    this.resetInput();
 
     this.clearEntities();
     this.player = this.createInitialPlayer();
@@ -505,17 +537,31 @@ export class GameEngine {
   public pause(): void {
     if (this.phase === 'playing') {
       this.phase = 'paused';
+      this.resetInput();
       retroAudio.setWindPaused(true);
       this.emitHudSnapshot();
     }
   }
 
   public resume(): void {
+    if (this.destroyed) return;
     if (this.phase === 'paused') {
       this.phase = 'playing';
       this.lastFrameTime = performance.now();
+      this.accumulator = 0;
       retroAudio.setWindPaused(false);
       this.emitHudSnapshot();
+      if (this.rafId === null) {
+        this.rafId = requestAnimationFrame(this.loop);
+      }
+    }
+  }
+
+  public togglePause(): void {
+    if (this.phase === 'playing') {
+      this.pause();
+    } else if (this.phase === 'paused') {
+      this.resume();
     }
   }
 
@@ -527,6 +573,8 @@ export class GameEngine {
   }
 
   public destroy(): void {
+    this.destroyed = true;
+    this.resetInput();
     retroAudio.stopDesertWind();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -536,7 +584,10 @@ export class GameEngine {
 
   private clearEntities(): void {
     for (const p of this.projectiles) p.active = false;
-    for (const pl of this.pillars) pl.active = false;
+    for (const pl of this.pillars) {
+      pl.active = false;
+      pl.segments = [];
+    }
     for (const bl of this.blades) bl.active = false;
     for (const bm of this.beams) bm.active = false;
     for (const orb of this.powerUpOrbs) orb.active = false;
@@ -545,9 +596,14 @@ export class GameEngine {
   }
 
   private loop = (now: number): void => {
+    if (this.destroyed) {
+      this.rafId = null;
+      return;
+    }
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
-    const clampedDt = Math.min(rawDt, 0.1);
+    // Strictly clamp dt [0, 50ms] to eliminate negative deltas and tab-switch teleport spikes
+    const clampedDt = Math.max(0, Math.min(rawDt, 0.05));
 
     if (this.phase === 'ready') {
       // Gentle living attract-mode animation on title screen
@@ -564,16 +620,20 @@ export class GameEngine {
       this.player.propellerAngle += clampedDt * 38;
       this.player.y = VIRTUAL_HEIGHT * 0.48 + Math.sin(this.time * 2.2) * 14;
     } else if (this.phase === 'playing') {
-      this.accumulator += clampedDt;
+      this.accumulator = Math.min(this.accumulator + clampedDt, FIXED_DT * 4);
       while (this.accumulator >= FIXED_DT) {
         this.step(FIXED_DT);
         this.accumulator -= FIXED_DT;
+        if (this.phase !== 'playing') {
+          this.accumulator = 0;
+          break;
+        }
       }
     }
 
     this.renderFrame();
 
-    if (this.phase === 'ready' || this.phase === 'playing' || this.phase === 'paused') {
+    if (!this.destroyed && (this.phase === 'ready' || this.phase === 'playing' || this.phase === 'paused')) {
       this.rafId = requestAnimationFrame(this.loop);
     } else {
       this.rafId = null;
@@ -1520,7 +1580,7 @@ export class GameEngine {
       orb.x -= orb.vx * dt;
       orb.y = orb.baseY + Math.sin(orb.age * POWERUP_ORB_BOB_FREQ) * POWERUP_ORB_BOB_AMP;
 
-      if (orb.x < -40) {
+      if (orb.x < -40 || orb.y < -60 || orb.y > VIRTUAL_HEIGHT + 60) {
         orb.active = false;
         continue;
       }
@@ -1622,15 +1682,21 @@ export class GameEngine {
       pillar.x -= pillar.speed * dt;
       if (pillar.x + pillar.width < -20) {
         pillar.active = false;
+        pillar.segments = [];
         continue;
       }
 
+      let playerHitThisPillar = false;
       for (const seg of pillar.segments) {
         if (seg.destroyed) continue;
         if (seg.hitFlash > 0) seg.hitFlash = Math.max(0, seg.hitFlash - dt);
 
         // Circle vs AABB collision against player
-        if (this.circleIntersectsRect(p.x, p.y, p.radius, pillar.x, seg.y, pillar.width, seg.height)) {
+        if (
+          !playerHitThisPillar &&
+          this.circleIntersectsRect(p.x, p.y, p.radius, pillar.x, seg.y, pillar.width, seg.height)
+        ) {
+          playerHitThisPillar = true;
           this.damagePlayer();
         }
       }
@@ -1651,7 +1717,12 @@ export class GameEngine {
         );
       }
 
-      if (blade.x < -50) {
+      if (
+        blade.x < -50 ||
+        blade.x > VIRTUAL_WIDTH + 120 ||
+        blade.y < -120 ||
+        blade.y > VIRTUAL_HEIGHT + 120
+      ) {
         blade.active = false;
         continue;
       }
@@ -1675,7 +1746,10 @@ export class GameEngine {
         }
       } else if (beam.activeTimer > 0) {
         beam.activeTimer -= dt;
-        if (Math.abs(p.y - beam.y) < beam.height * 0.44 + p.radius * 0.6) {
+        if (
+          p.x - p.radius <= beam.originX &&
+          Math.abs(p.y - beam.y) < beam.height * 0.44 + p.radius * 0.6
+        ) {
           this.damagePlayer();
         }
         if (beam.activeTimer <= 0) {
@@ -1709,7 +1783,7 @@ export class GameEngine {
       } else {
         proj.y += proj.vy * dt;
       }
-      proj.rotation = proj.fromPlayer ? 0 : proj.age * 6;
+      proj.rotation = proj.fromPlayer ? Math.atan2(proj.vy, proj.vx) : proj.age * 6;
 
       if (
         proj.x < -40 ||
@@ -1966,6 +2040,10 @@ export class GameEngine {
 
   private finishRun(won: boolean): void {
     this.phase = won ? 'victory' : 'defeat';
+    this.resetInput();
+    this.shakeMagnitude = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
     for (const orb of this.powerUpOrbs) orb.active = false;
     this.player.spreadTimer = 0;
     this.player.overdriveTimer = 0;

@@ -146,6 +146,7 @@ export const App: React.FC = () => {
       >
         <GameCanvas
           active={screen === 'playing'}
+          preview={screen === 'menu'}
           mode={mode}
           bossId={activeBossId}
           runNonce={runNonce}
