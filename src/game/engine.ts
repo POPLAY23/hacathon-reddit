@@ -339,16 +339,16 @@ export class GameEngine {
         }
       },
       onBiteTelegraph: () => {
-        retroAudio.playTelegraph();
+        retroAudio.playKitsuneBiteTelegraph();
       },
       onBiteSnap: () => {
-        retroAudio.playObeliskDestroy();
+        retroAudio.playKitsuneBiteSnap();
       },
       onTailRayCharge: () => {
-        retroAudio.playTelegraph();
+        retroAudio.playKitsuneTailRayCharge();
       },
       onTailRayFire: () => {
-        retroAudio.playKitsuneBurst();
+        retroAudio.playKitsuneTailRayFire();
       },
       onDamagePlayer: () => {
         this.damagePlayer();
@@ -1163,7 +1163,11 @@ export class GameEngine {
             seg.destroyed = true;
             const cx = pillar.x + pillar.width / 2;
             const cy = seg.y + seg.height / 2;
-            retroAudio.playBlockBreak();
+            if (this.isKitsuneBoss()) {
+              retroAudio.playToriiDestroy();
+            } else {
+              retroAudio.playBlockBreak();
+            }
             this.spawnBlockDebris(cx, cy, this.boss.config.palette.destructibleColor);
             if (seg.powerUp) {
               this.spawnPowerUpOrb(cx, cy, seg.powerUp);
@@ -1506,7 +1510,11 @@ export class GameEngine {
           b.telegraphTimer = 0.85;
           b.telegraphY = beamY;
           this.requestBossPose('beam_charge', 0.9, true);
-          retroAudio.playSunRayCharge();
+          if (this.isKitsuneBoss()) {
+            retroAudio.playKitsuneTailRayCharge();
+          } else {
+            retroAudio.playSunRayCharge();
+          }
         }
       } else if (chosen === 'mortar_drop') {
         b.telegraphType = 'mortar';
@@ -1578,7 +1586,11 @@ export class GameEngine {
     const isWave = b.telegraphY === 1;
     if (isWave) {
       const count = b.enraged || this.escalationLevel >= 3 ? 5 : 4;
-      retroAudio.playKhopeshSlash(count);
+      if (this.isKitsuneBoss()) {
+        retroAudio.playKitsuneFireballVolley();
+      } else {
+        retroAudio.playKhopeshSlash(count);
+      }
       for (let i = 0; i < count; i++) {
         const yOff = (i - (count - 1) / 2) * 58;
         this.spawnProjectile({
@@ -1603,7 +1615,11 @@ export class GameEngine {
       const dy = this.player.y - originY;
       const baseAngle = Math.atan2(dy, dx);
       const count = b.enraged || this.escalationLevel >= 3 ? 5 : 3;
-      retroAudio.playKhopeshSlash(count);
+      if (this.isKitsuneBoss()) {
+        retroAudio.playKitsuneFireballVolley();
+      } else {
+        retroAudio.playKhopeshSlash(count);
+      }
       const spreadStep = 0.21;
       const speed = 310 * Math.min(1.45, speedMult);
 
@@ -1868,7 +1884,11 @@ export class GameEngine {
     slot.age = 0;
     slot.color = cfg.palette.bladeColor;
     slot.style = cfg.bladeStyle;
-    retroAudio.playBladeSpinSpawn();
+    if (this.isKitsuneBoss()) {
+      retroAudio.playKitsuneMoonBlade();
+    } else {
+      retroAudio.playBladeSpinSpawn();
+    }
   }
 
   private spawnBeamHazard(y: number, originX = 770, fromSun = false): void {
@@ -1954,7 +1974,11 @@ export class GameEngine {
         beam.warningTimer -= dt;
         if (beam.warningTimer <= 0) {
           this.addShake(7);
-          retroAudio.playSunRayFire();
+          if (this.isKitsuneBoss()) {
+            retroAudio.playKitsuneTailRayFire();
+          } else {
+            retroAudio.playSunRayFire();
+          }
         }
       } else if (beam.activeTimer > 0) {
         beam.activeTimer -= dt;
@@ -2027,7 +2051,11 @@ export class GameEngine {
                   const cx = pillar.x + pillar.width / 2;
                   const cy = seg.y + seg.height / 2;
                   this.addSuperCharge(16);
-                  retroAudio.playObeliskDestroy();
+                  if (this.isKitsuneBoss()) {
+                    retroAudio.playToriiDestroy();
+                  } else {
+                    retroAudio.playObeliskDestroy();
+                  }
                   this.spawnBlockDebris(cx, cy, b.config.palette.destructibleColor);
                   if (seg.powerUp) {
                     this.spawnPowerUpOrb(cx, cy, seg.powerUp);

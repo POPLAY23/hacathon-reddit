@@ -7,6 +7,21 @@
 
 export type PharaohRoarType = 'intro' | 'taunt' | 'defeat';
 
+type SampleKey =
+  | 'sunlightBeam'
+  | 'absorbingSun'
+  | 'bossRoar'
+  | 'kitsuneHowl'
+  | 'kitsuneTransformBurst'
+  | 'kitsuneBiteTelegraph'
+  | 'kitsuneBiteSnap'
+  | 'kitsuneTailRayCharge'
+  | 'kitsuneTailRayFire'
+  | 'kitsuneFireballVolley'
+  | 'kitsuneMoonBlade'
+  | 'kitsuneToriiDestroy'
+  | 'obstacleStoneDestroy';
+
 const VOLUME_STORAGE_KEY = 'dbb_volume';
 const MUTED_STORAGE_KEY = 'dbb_muted';
 const DEFAULT_VOLUME = 70; // 0..100
@@ -38,8 +53,8 @@ export class RetroAudio {
   private brownNoiseBuffer: AudioBuffer | null = null;
   private softClipCurve: Float32Array<ArrayBuffer> | null = null;
 
-  // Decoded MP3 AudioBuffers for signature Pharaoh cues
-  private sampleBuffers: Partial<Record<'sunlightBeam' | 'absorbingSun' | 'bossRoar', AudioBuffer>> = {};
+  // Decoded MP3 AudioBuffers for signature Pharaoh, Kitsune, and obstacle destruction SFX
+  private sampleBuffers: Partial<Record<SampleKey, AudioBuffer>> = {};
   private samplesLoading = false;
 
   private volume: number = DEFAULT_VOLUME; // 0..100
@@ -292,10 +307,20 @@ export class RetroAudio {
     if (this.samplesLoading || typeof fetch === 'undefined') return;
     this.samplesLoading = true;
 
-    const entries: { key: 'sunlightBeam' | 'absorbingSun' | 'bossRoar'; url: string }[] = [
+    const entries: { key: SampleKey; url: string }[] = [
       { key: 'sunlightBeam', url: '/audio/sunlight-beam.mp3' },
       { key: 'absorbingSun', url: '/audio/absorbing-the-sun.mp3' },
       { key: 'bossRoar', url: '/audio/boss-roar.mp3' },
+      { key: 'kitsuneHowl', url: '/audio/kitsune-howl.mp3' },
+      { key: 'kitsuneTransformBurst', url: '/audio/kitsune-transform-burst.mp3' },
+      { key: 'kitsuneBiteTelegraph', url: '/audio/kitsune-bite-telegraph.mp3' },
+      { key: 'kitsuneBiteSnap', url: '/audio/kitsune-bite-snap.mp3' },
+      { key: 'kitsuneTailRayCharge', url: '/audio/kitsune-tail-ray-charge.mp3' },
+      { key: 'kitsuneTailRayFire', url: '/audio/kitsune-tail-ray-fire.mp3' },
+      { key: 'kitsuneFireballVolley', url: '/audio/kitsune-fireball-volley.mp3' },
+      { key: 'kitsuneMoonBlade', url: '/audio/kitsune-moon-blade.mp3' },
+      { key: 'kitsuneToriiDestroy', url: '/audio/kitsune-torii-destroy.mp3' },
+      { key: 'obstacleStoneDestroy', url: '/audio/obstacle-stone-destroy.mp3' },
     ];
 
     for (const entry of entries) {
@@ -312,9 +337,10 @@ export class RetroAudio {
   }
 
   private playDecodedSample(
-    key: 'sunlightBeam' | 'absorbingSun' | 'bossRoar',
+    key: SampleKey,
     volume = 0.85,
-    maxDuration?: number
+    maxDuration?: number,
+    rateJitter = 0
   ): boolean {
     const buffer = this.sampleBuffers[key];
     const audio = this.getReadyBus();
@@ -324,6 +350,9 @@ export class RetroAudio {
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
+    if (rateJitter > 0) {
+      src.playbackRate.setValueAtTime(1 + (Math.random() * 2 - 1) * rateJitter, now);
+    }
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(volume, now);
@@ -694,8 +723,9 @@ export class RetroAudio {
     tap.stop(now + 0.055);
   }
 
-  /** Crumbling rock shatter: heavy low thud + cascading high-passed crunch bursts. */
+  /** Crumbling rock shatter: ElevenLabs stone destruction sample with procedural fallback. */
   public playObeliskDestroy(): void {
+    if (this.playDecodedSample('obstacleStoneDestroy', 0.88, undefined, 0.05)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -2045,8 +2075,10 @@ export class RetroAudio {
 
   /**
    * Dramatic, echoing guardian-wolf / kitsune howl for the Lunar Phase Transition!
+   * Uses ElevenLabs kitsune-howl.mp3 with procedural fallback.
    */
   public playKitsuneHowl(): void {
+    if (this.playDecodedSample('kitsuneHowl', 0.95)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus: out } = audio;
@@ -2108,8 +2140,10 @@ export class RetroAudio {
 
   /**
    * Heavy pink-gold lunar energy-burst impact when Kitsune transforms & returns to Phase 2 combat!
+   * Uses ElevenLabs kitsune-transform-burst.mp3 with procedural fallback.
    */
   public playKitsuneBurst(): void {
+    if (this.playDecodedSample('kitsuneTransformBurst', 0.9, undefined, 0.04)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus: out } = audio;
@@ -2152,6 +2186,48 @@ export class RetroAudio {
       osc.start(start);
       osc.stop(start + 0.65);
     });
+  }
+
+  /** Kitsune proximity wolf bite snarl telegraph (kitsune-bite-telegraph.mp3). */
+  public playKitsuneBiteTelegraph(): void {
+    if (this.playDecodedSample('kitsuneBiteTelegraph', 0.9, undefined, 0.04)) return;
+    this.playTelegraph();
+  }
+
+  /** Kitsune proximity wolf bite jaw chomp (kitsune-bite-snap.mp3). */
+  public playKitsuneBiteSnap(): void {
+    if (this.playDecodedSample('kitsuneBiteSnap', 0.95, undefined, 0.04)) return;
+    this.playObeliskDestroy();
+  }
+
+  /** Kitsune tail energy ray / lunar beam charge-up (kitsune-tail-ray-charge.mp3). */
+  public playKitsuneTailRayCharge(): void {
+    if (this.playDecodedSample('kitsuneTailRayCharge', 0.85, undefined, 0.03)) return;
+    this.playTelegraph();
+  }
+
+  /** Kitsune tail energy ray / lunar beam blast fire (kitsune-tail-ray-fire.mp3). */
+  public playKitsuneTailRayFire(): void {
+    if (this.playDecodedSample('kitsuneTailRayFire', 0.92, undefined, 0.03)) return;
+    this.playKitsuneBurst();
+  }
+
+  /** Kitsune spirit-fireball volley / wave barrage launch (kitsune-fireball-volley.mp3). */
+  public playKitsuneFireballVolley(): void {
+    if (this.playDecodedSample('kitsuneFireballVolley', 0.85, undefined, 0.05)) return;
+    this.playKhopeshSlash(4);
+  }
+
+  /** Kitsune dark / shining moon crescent blade slice (kitsune-moon-blade.mp3). */
+  public playKitsuneMoonBlade(): void {
+    if (this.playDecodedSample('kitsuneMoonBlade', 0.85, undefined, 0.05)) return;
+    this.playBladeSpinSpawn();
+  }
+
+  /** Lacquered wooden Torii shrine gate obstacle shattering (kitsune-torii-destroy.mp3). */
+  public playToriiDestroy(): void {
+    if (this.playDecodedSample('kitsuneToriiDestroy', 0.9, undefined, 0.05)) return;
+    this.playObeliskDestroy();
   }
 }
 
