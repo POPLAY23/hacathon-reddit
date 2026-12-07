@@ -300,6 +300,7 @@ export class GameEngine {
       },
       onHowlStart: () => {
         retroAudio.playKitsuneHowl();
+        retroAudio.setKitsuneAmbienceIntensity(2);
       },
       onTransformBurst: () => {
         retroAudio.playKitsunePhase2Burst();
@@ -307,6 +308,7 @@ export class GameEngine {
       onPhase2Complete: () => {
         this.bannerText = 'NINE-TAILED SPIRIT — FIGHT!';
         this.bannerTimer = 1.2;
+        retroAudio.setKitsuneAmbienceIntensity(2);
         this.emitHudSnapshot();
       },
       onTailTipDamaged: () => {
@@ -642,6 +644,7 @@ export class GameEngine {
     this.accumulator = 0;
     this.resetInput();
     retroAudio.stopDesertWind();
+    retroAudio.stopKitsuneAmbience();
     this.boss = this.createInitialBoss(bossId, this.mode);
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForPreview(this.boss);
@@ -690,6 +693,7 @@ export class GameEngine {
       this.pharaohBehavior.resetForStageStart(this.boss);
       this.bannerText = 'READY? WALLOP!';
       this.bannerTimer = 1.25;
+      retroAudio.stopKitsuneAmbience();
       retroAudio.startDesertWind(1);
       retroAudio.playPharaohRoar('intro');
     } else if (this.isKitsuneBoss()) {
@@ -697,8 +701,10 @@ export class GameEngine {
       this.bannerText = 'READY? WALLOP!';
       this.bannerTimer = 1.25;
       retroAudio.stopDesertWind();
+      retroAudio.startKitsuneAmbience(1);
     } else {
       retroAudio.stopDesertWind();
+      retroAudio.stopKitsuneAmbience();
     }
     // Kick off the fight with an intimidating opening battle-cry pose!
     this.requestBossPose('roar', 0.85, true);
@@ -718,6 +724,7 @@ export class GameEngine {
       this.phase = 'paused';
       this.resetInput();
       retroAudio.setWindPaused(true);
+      retroAudio.setKitsuneAmbiencePaused(true);
       this.emitHudSnapshot();
     }
   }
@@ -729,6 +736,7 @@ export class GameEngine {
       this.lastFrameTime = performance.now();
       this.accumulator = 0;
       retroAudio.setWindPaused(false);
+      retroAudio.setKitsuneAmbiencePaused(false);
       this.emitHudSnapshot();
       if (this.rafId === null) {
         this.rafId = requestAnimationFrame(this.loop);
@@ -755,6 +763,7 @@ export class GameEngine {
     this.destroyed = true;
     this.resetInput();
     retroAudio.stopDesertWind();
+    retroAudio.stopKitsuneAmbience();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -2322,6 +2331,7 @@ export class GameEngine {
     this.player.overdriveTimer = 0;
     this.player.shieldTimer = 0;
     retroAudio.stopDesertWind();
+    retroAudio.stopKitsuneAmbience();
     this.emitHudSnapshot();
 
     const schedule = getDailySchedule();

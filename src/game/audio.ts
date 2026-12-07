@@ -24,7 +24,8 @@ type SampleKey =
   | 'kitsuneMoonLaunch'
   | 'kitsuneOrbLaser'
   | 'kitsuneOrbCharge'
-  | 'kitsunePhase2Burst';
+  | 'kitsunePhase2Burst'
+  | 'kitsuneAmbience';
 
 const VOLUME_STORAGE_KEY = 'dbb_volume';
 const MUTED_STORAGE_KEY = 'dbb_muted';
@@ -44,6 +45,11 @@ interface WindNodes {
   band2Gain: GainNode;
   subGain: GainNode;
   windGain: GainNode;
+}
+
+interface KitsuneAmbienceNodes {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
 }
 
 export class RetroAudio {
@@ -71,11 +77,17 @@ export class RetroAudio {
   private lastRocketHitTime = 0;
   private lastObeliskSpawnTime = 0;
 
-  // Continuous howling desert wind state
+  // Continuous howling desert wind state (Pharaoh)
   private windNodes: WindNodes | null = null;
   private windDesired = false;
   private windPhase: 1 | 2 = 1;
   private windPaused = false;
+
+  // Continuous Japanese night bamboo forest ambience loop (Kitsune, 22%-28% gain)
+  private kitsuneAmbienceNodes: KitsuneAmbienceNodes | null = null;
+  private kitsuneAmbienceDesired = false;
+  private kitsuneAmbiencePhase: 1 | 2 = 1;
+  private kitsuneAmbiencePaused = false;
 
   constructor() {
     try {
@@ -216,12 +228,20 @@ export class RetroAudio {
           if (this.windDesired && !this.windNodes) {
             this.buildDesertWindGraph();
           }
+          if (this.kitsuneAmbienceDesired && !this.kitsuneAmbienceNodes) {
+            this.buildKitsuneAmbienceGraph();
+          }
         })
         .catch(() => {
           // Autoplay policy blocked resume until next user gesture — fail silently
         });
-    } else if (this.windDesired && !this.windNodes) {
-      this.buildDesertWindGraph();
+    } else {
+      if (this.windDesired && !this.windNodes) {
+        this.buildDesertWindGraph();
+      }
+      if (this.kitsuneAmbienceDesired && !this.kitsuneAmbienceNodes) {
+        this.buildKitsuneAmbienceGraph();
+      }
     }
   }
 
@@ -329,6 +349,7 @@ export class RetroAudio {
       { key: 'kitsuneOrbLaser', url: '/sfx/kitsune/kitsune_orb_laser.mp3' },
       { key: 'kitsuneOrbCharge', url: '/sfx/kitsune/kitsune_orb_charge.mp3' },
       { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
+      { key: 'kitsuneAmbience', url: '/sfx/kitsune/kitsune_ambience.mp3' },
     ];
 
     for (const entry of entries) {
@@ -337,6 +358,15 @@ export class RetroAudio {
         .then((buf) => ctx.decodeAudioData(buf))
         .then((decoded) => {
           this.sampleBuffers[entry.key] = decoded;
+          if (
+            entry.key === 'kitsuneAmbience' &&
+            this.kitsuneAmbienceDesired &&
+            !this.kitsuneAmbienceNodes &&
+            this.ctx &&
+            this.ctx.state === 'running'
+          ) {
+            this.buildKitsuneAmbienceGraph();
+          }
         })
         .catch(() => {
           // Fallback to procedural Web Audio synthesis if fetch/decode fails
@@ -614,6 +644,94 @@ export class RetroAudio {
       nodes.lfo2.stop(stopAt);
     } catch {
       this.disconnectNodes(allWindNodes);
+    }
+  }
+
+  // ============================================================================
+  // 1B. AMBIENCE LOOP: KITSUNE JAPANESE NIGHT BAMBOO FOREST (22%–28% MIX)
+  // ============================================================================
+
+  public startKitsuneAmbience(phase: 1 | 2 = 1): void {
+    this.kitsuneAmbienceDesired = true;
+    this.kitsuneAmbiencePhase = phase;
+    this.kitsuneAmbiencePaused = false;
+
+    if (!this.ctx || !this.compressor) {
+      this.unlock();
+    }
+    if (!this.ctx || !this.compressor || this.ctx.state !== 'running') {
+      return;
+    }
+
+    if (this.kitsuneAmbienceNodes) {
+      this.setKitsuneAmbienceIntensity(phase);
+      this.setKitsuneAmbiencePaused(false);
+      return;
+    }
+
+    this.buildKitsuneAmbienceGraph();
+  }
+
+  private buildKitsuneAmbienceGraph(): void {
+    const buffer = this.sampleBuffers.kitsuneAmbience;
+    if (!this.ctx || !this.compressor || !buffer) return;
+    if (this.kitsuneAmbienceNodes) return;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+
+    const gain = ctx.createGain();
+    const targetGain = this.kitsuneAmbiencePaused ? 0 : this.kitsuneAmbiencePhase === 2 ? 0.28 : 0.22;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0001, targetGain), now + 0.55);
+
+    source.connect(gain);
+    gain.connect(this.compressor);
+    source.start(now);
+
+    this.kitsuneAmbienceNodes = { source, gain };
+  }
+
+  public setKitsuneAmbienceIntensity(phase: 1 | 2): void {
+    this.kitsuneAmbiencePhase = phase;
+    if (!this.kitsuneAmbienceNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const targetGain = this.kitsuneAmbiencePaused ? 0 : phase === 2 ? 0.28 : 0.22;
+    this.kitsuneAmbienceNodes.gain.gain.setTargetAtTime(targetGain, now, 0.45);
+  }
+
+  public setKitsuneAmbiencePaused(paused: boolean): void {
+    this.kitsuneAmbiencePaused = paused;
+    if (!this.kitsuneAmbienceNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const targetGain = paused ? 0 : this.kitsuneAmbiencePhase === 2 ? 0.28 : 0.22;
+    this.kitsuneAmbienceNodes.gain.gain.setTargetAtTime(targetGain, now, 0.08);
+  }
+
+  public stopKitsuneAmbience(): void {
+    this.kitsuneAmbienceDesired = false;
+    this.kitsuneAmbiencePaused = false;
+    const nodes = this.kitsuneAmbienceNodes;
+    this.kitsuneAmbienceNodes = null;
+    if (!nodes || !this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const allNodes: AudioNode[] = [nodes.source, nodes.gain];
+    nodes.source.onended = () => {
+      nodes.source.onended = null;
+      this.disconnectNodes(allNodes);
+    };
+    try {
+      nodes.gain.gain.cancelScheduledValues(now);
+      nodes.gain.gain.setValueAtTime(nodes.gain.gain.value, now);
+      nodes.gain.gain.linearRampToValueAtTime(0.0001, now + 0.22);
+      nodes.source.stop(now + 0.25);
+    } catch {
+      this.disconnectNodes(allNodes);
     }
   }
 
