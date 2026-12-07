@@ -224,25 +224,24 @@ export class GameEngine {
       if (!this.kitsuneBehavior.isPhase1()) return false;
 
       if (b.immortal) {
-        // Endless Fury: trigger Lunar Phase Transition at 10,000 damage!
+        // Endless Fury: trigger Phase 2 Transition at 5,000 damage!
         if (b.totalDamageTaken >= KITSUNE_ENDLESS_PHASE2_DAMAGE) {
           this.clearHostileHazards(true);
           this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
-          this.bannerText = '10K! LUNAR PHASE 2!';
-          this.bannerTimer = 2.25;
+          this.bannerText = '5K! LUNAR PHASE 2!';
+          this.bannerTimer = 1.6;
           this.emitHudSnapshot();
           return true;
         }
         return false;
       }
 
-      // Boss Hunt: after dealing 10,000 damage (Phase 1 HP -> 0), trigger Lunar Awakening & refill to half HP (5,000)!
-      if (b.hp <= 0) {
-        b.hp = 0;
+      // Boss Hunt: trigger Phase 2 strictly at HP <= 50% (unlocks Sequential Orb Laser & faster Tracking Moon!)
+      if (b.hp <= b.maxHp * 0.5) {
         this.clearHostileHazards(true);
         this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
         this.bannerText = 'PHASE 2: LUNAR AWAKENING!';
-        this.bannerTimer = 2.25;
+        this.bannerTimer = 1.6;
         this.emitHudSnapshot();
         return true;
       }
@@ -302,7 +301,7 @@ export class GameEngine {
         retroAudio.playKitsuneHowl();
       },
       onTransformBurst: () => {
-        retroAudio.playKitsuneBurst();
+        retroAudio.playKitsunePhase2Burst();
       },
       onPhase2Complete: () => {
         this.bannerText = 'NINE-TAILED SPIRIT — FIGHT!';
@@ -349,6 +348,15 @@ export class GameEngine {
       },
       onTailRayFire: () => {
         retroAudio.playKitsuneTailRayFire();
+      },
+      onMoonLaunch: () => {
+        retroAudio.playKitsuneMoonLaunch();
+      },
+      onOrbCharge: () => {
+        retroAudio.playKitsuneOrbCharge();
+      },
+      onOrbLaser: () => {
+        retroAudio.playKitsuneOrbLaser();
       },
       onDamagePlayer: () => {
         this.damagePlayer();
@@ -2178,7 +2186,7 @@ export class GameEngine {
     if (b.defeated || this.isBossPhaseTransitionActive()) return;
 
     b.totalDamageTaken += amount;
-    b.hitFlashTimer = 0.065;
+    b.hitFlashTimer = this.isKitsuneBoss() ? 0.08 : 0.065;
     if (weakPoint) {
       b.weakPointFlashTimer = 0.12;
     }
@@ -2293,6 +2301,9 @@ export class GameEngine {
     }
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.clearHostileHands();
+    }
+    if (this.isKitsuneBoss()) {
+      this.kitsuneBehavior.clearActiveAttacks();
     }
   }
 
@@ -2603,7 +2614,7 @@ export class GameEngine {
       particles: this.particles,
       floatingTexts: this.floatingTexts,
       pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null,
-      kitsune: this.isKitsuneBoss() ? this.kitsuneBehavior.getRenderState() : null,
+      kitsune: this.isKitsuneBoss() ? this.kitsuneBehavior.getRenderState(this.boss) : null,
     });
   }
 }

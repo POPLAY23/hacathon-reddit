@@ -352,9 +352,13 @@ export class CartoonRenderer {
       if (blade.active) this.drawBlade(ctx, blade, palette.ink, state.kitsune, state.time);
     }
 
-    // 5.5. Active Pharaoh Aiming & Flying Rocket Hands (in front of pillars for crisp readability)
+    // 5.5. Active Pharaoh Aiming & Flying Rocket Hands + Kitsune Tracking Moons & Phase 2 Sequential Orb Lasers
     if (state.pharaoh) {
       this.drawPharaohRocketHands(ctx, state.pharaoh, palette.ink, state.time, false);
+    }
+    if (state.kitsune) {
+      this.drawKitsuneLaserOrbs(ctx, state.kitsune, state.time);
+      this.drawKitsuneTrackingMoons(ctx, state.kitsune, state.time);
     }
 
     // 5.75. Collectible Power-Up Orbs dropped from destroyed obelisk blocks
@@ -2915,7 +2919,7 @@ export class CartoonRenderer {
     blade: SpinningBlade,
     ink: string,
     kitsune: KitsuneRenderState | null = null,
-    time = 0
+    _time = 0
   ): void {
     ctx.save();
     ctx.translate(blade.x, blade.y);
@@ -2975,97 +2979,50 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
     } else if (blade.style === 'fox_fire') {
-      // Kitsune's thrown lunar orb: Dark Eclipsed Moon in Phase 1 -> Shining Luminous Moon in Phase 2!
+      // Smooth flat-shaded small moon (ZERO spikes, bold #000000 ink outline, subtle crater arcs)
       const isShining = Boolean(kitsune && kitsune.useSpiritForm);
       const r = blade.radius;
-      const pulse = 0.5 + 0.5 * Math.sin(time * 12);
 
-      if (isShining) {
-        // PHASE 2: Shining Luminous Pale-Gold Moon with glowing aura & spinning shine rays!
-        const glow = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 2.1);
-        glow.addColorStop(0, 'rgba(255, 252, 220, 0.92)');
-        glow.addColorStop(0.45, 'rgba(255, 214, 102, 0.55)');
-        glow.addColorStop(0.75, 'rgba(255, 130, 224, 0.25)');
-        glow.addColorStop(1, 'rgba(255, 120, 220, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
-        ctx.fill();
+      ctx.fillStyle = isShining ? '#fff6c8' : '#e6e4d5';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
 
-        // Spinning 8-point golden sunburst shine rays
-        ctx.fillStyle = '#fff5b8';
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        for (let i = 0; i < 16; i++) {
-          const ang = (i * Math.PI) / 8;
-          const sr = i % 2 === 0 ? r + 8 + pulse * 3 : r * 0.78;
-          const px = Math.cos(ang) * sr;
-          const py = Math.sin(ang) * sr;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+      // Flat-shaded crescent shadow inside the smooth moon
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 1.5, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = isShining ? '#ebd483' : '#b7bdd1';
+      ctx.beginPath();
+      ctx.arc(r * 0.34, r * 0.3, r * 0.96, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
-        // Radiant full moon disc
-        const moonGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
-        moonGrad.addColorStop(0, '#ffffff');
-        moonGrad.addColorStop(0.55, '#fff3b0');
-        moonGrad.addColorStop(1, '#f2b844');
-        ctx.fillStyle = moonGrad;
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+      // Re-stroke bold black outer ink outline for razor-sharp smooth silhouette
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
 
-        // Soft warm craters
-        ctx.fillStyle = 'rgba(214, 146, 46, 0.35)';
+      // Subtle flat-shaded crater arcs
+      ctx.fillStyle = isShining ? '#d8bd68' : '#96a0bd';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.8;
+      const craters: [number, number, number][] = [
+        [-r * 0.28, -r * 0.16, r * 0.21],
+        [r * 0.24, r * 0.22, r * 0.23],
+        [r * 0.18, -r * 0.34, r * 0.12],
+      ];
+      for (const [cx, cy, cr] of craters) {
         ctx.beginPath();
-        ctx.arc(-r * 0.28, -r * 0.16, r * 0.2, 0, Math.PI * 2);
-        ctx.arc(r * 0.26, r * 0.22, r * 0.22, 0, Math.PI * 2);
-        ctx.arc(r * 0.18, -r * 0.34, r * 0.12, 0, Math.PI * 2);
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
         ctx.fill();
-      } else {
-        // PHASE 1: Dark Eclipsed Moon with shadowed craters & eerie silver eclipse rim!
-        const darkGlow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.7);
-        darkGlow.addColorStop(0, 'rgba(110, 128, 178, 0.42)');
-        darkGlow.addColorStop(0.6, 'rgba(34, 42, 72, 0.32)');
-        darkGlow.addColorStop(1, 'rgba(18, 22, 42, 0)');
-        ctx.fillStyle = darkGlow;
         ctx.beginPath();
-        ctx.arc(0, 0, r * 1.7, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Dark charcoal-indigo moon disc
-        const darkGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
-        darkGrad.addColorStop(0, '#363f5e');
-        darkGrad.addColorStop(0.6, '#1c2238');
-        darkGrad.addColorStop(1, '#0e1120');
-        ctx.fillStyle = darkGrad;
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Deep shadowed craters
-        ctx.fillStyle = 'rgba(8, 10, 18, 0.58)';
-        ctx.beginPath();
-        ctx.arc(-r * 0.3, -r * 0.15, r * 0.21, 0, Math.PI * 2);
-        ctx.arc(r * 0.24, r * 0.24, r * 0.24, 0, Math.PI * 2);
-        ctx.arc(r * 0.2, -r * 0.32, r * 0.12, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Crisp silver-slate eclipse crescent rim highlight
-        ctx.strokeStyle = 'rgba(188, 208, 245, 0.65)';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(0, 0, r - 3, -Math.PI * 0.82, Math.PI * 0.12);
+        ctx.arc(cx, cy, cr, Math.PI * 0.15, Math.PI * 1.15);
         ctx.stroke();
       }
     } else {
@@ -4968,97 +4925,93 @@ export class CartoonRenderer {
     const bitePhase = kitsune ? kitsune.bitePhase : 'idle';
     const biteProgress = kitsune ? kitsune.biteProgress : 0;
     const biteLungeX = kitsune ? kitsune.biteLungeX : 0;
-    const ink = boss.config.palette.ink;
+    const animState = kitsune ? kitsune.animState : 'IDLE';
+    const moonCastProgress = kitsune ? kitsune.moonCastProgress : 0;
+    const moonCastRingRadius = kitsune ? kitsune.moonCastRingRadius : 0;
+    const eyeFlash = kitsune ? kitsune.eyeFlashIntensity : 0;
+    const ink = '#000000';
 
-    // 0. Compute 1930s rubber-hose cartoon animation channels (idle bounce, predatory sway, charge coil, attack lunge, bite lunge, hit recoil)
-    const idleFreq = isSpirit ? 4.8 : 3.4;
+    // 0. Dedicated Kitsune Animation State Machine kinematics
+    // (IDLE hover + swaying tails, MOON_CAST tail halo + paw raise, ORB_LASER_STANCE lean back + fan tails,
+    //  PHASE_2_TRANSITION spirit flame burst, HIT_FLASH crisp 80ms white silhouette)
+    const idleFreq = isSpirit ? 4.4 : 3.2;
     const idleWave = Math.sin(time * idleFreq);
     const swayWave = Math.sin(time * (isSpirit ? 2.6 : 1.9));
 
     const chargeAmt = isCharging ? Math.min(1, boss.mouthOpenAmount + 0.35) : 0;
-    const lungeAmt = attacking && !isCharging && !isRoaring ? Math.sin(Math.min(1, boss.poseTimer / Math.max(0.15, boss.poseDuration)) * Math.PI) : 0;
+    const lungeAmt =
+      attacking && !isCharging && !isRoaring
+        ? Math.sin(Math.min(1, boss.poseTimer / Math.max(0.15, boss.poseDuration)) * Math.PI)
+        : 0;
     const roarAmt = isRoaring ? Math.sin(Math.min(1, boss.poseTimer / Math.max(0.2, boss.poseDuration)) * Math.PI) : 0;
-    const recoilAmt = boss.hitFlashTimer > 0 ? Math.min(1, boss.hitFlashTimer / 0.065) : 0;
+    const recoilAmt = boss.hitFlashTimer > 0 ? Math.min(1, boss.hitFlashTimer / 0.08) : 0;
     const biteSnapTilt = bitePhase === 'snap' ? -0.14 : bitePhase === 'telegraph' ? 0.11 : 0;
 
-    // Elastic squash & stretch + hover
-    const scaleY = 1 + idleWave * (isSpirit ? 0.042 : 0.032) - chargeAmt * 0.065 + lungeAmt * 0.03 + roarAmt * 0.055 - recoilAmt * 0.025 + (bitePhase === 'telegraph' ? -0.05 : bitePhase === 'snap' ? 0.04 : 0);
-    const scaleX = 1 - idleWave * (isSpirit ? 0.03 : 0.024) + chargeAmt * 0.055 - lungeAmt * 0.02 + recoilAmt * 0.028 + (bitePhase === 'snap' ? 0.08 : 0);
-    const bodyTilt = howlTilt * 0.24 + roarAmt * 0.12 + chargeAmt * 0.08 - lungeAmt * 0.09 + biteSnapTilt + swayWave * 0.028;
-    const bodyOffsetX = chargeAmt * 10 - lungeAmt * 18 + biteLungeX + recoilAmt * 6 + swayWave * 4;
-    const bodyOffsetY = (isSpirit ? Math.sin(time * 3.9) * 8 - 5 : 0) - Math.abs(idleWave) * 3.5;
+    // Dedicated state-driven posture channels
+    const isMoonCast = animState === 'MOON_CAST' || moonCastProgress > 0;
+    const isOrbStance = animState === 'ORB_LASER_STANCE';
+    const isPhase2Trans = animState === 'PHASE_2_TRANSITION';
 
-    // Reactive pendulum lantern sway (swings harder when wolf lunges, charges, or takes a hit!)
+    const stateTilt = isOrbStance
+      ? 0.095 + Math.sin(time * 9) * 0.015 // Leans back proudly while firing sequential orbs
+      : isMoonCast
+        ? -0.04 * Math.sin(moonCastProgress * Math.PI)
+        : isPhase2Trans
+          ? 0.14
+          : 0;
+    const stateOffsetX = isOrbStance ? 14 : isMoonCast ? -8 * Math.sin(moonCastProgress * Math.PI) : 0;
+    const stateHoverY = Math.sin(time * (isSpirit ? 3.4 : 2.5)) * (isSpirit ? 9 : 5.5);
+
+    const scaleY =
+      1 +
+      idleWave * (isSpirit ? 0.035 : 0.025) -
+      chargeAmt * 0.055 +
+      lungeAmt * 0.03 +
+      roarAmt * 0.045 -
+      recoilAmt * 0.025 +
+      (isMoonCast ? Math.sin(moonCastProgress * Math.PI) * 0.04 : 0) +
+      (bitePhase === 'telegraph' ? -0.05 : bitePhase === 'snap' ? 0.04 : 0);
+    const scaleX =
+      1 -
+      idleWave * (isSpirit ? 0.025 : 0.02) +
+      chargeAmt * 0.045 -
+      lungeAmt * 0.02 +
+      recoilAmt * 0.028 +
+      (bitePhase === 'snap' ? 0.08 : 0);
+    const bodyTilt =
+      howlTilt * 0.2 + stateTilt + roarAmt * 0.1 + chargeAmt * 0.06 - lungeAmt * 0.08 + biteSnapTilt + swayWave * 0.022;
+    const bodyOffsetX = chargeAmt * 8 - lungeAmt * 16 + biteLungeX + recoilAmt * 5 + swayWave * 3 + stateOffsetX;
+    const bodyOffsetY = stateHoverY - Math.abs(idleWave) * 2.5;
+
+    // Reactive pendulum lantern sway (Phase 1)
     const baseLanternSway = kitsune ? kitsune.lanternSway : Math.sin(time * 2.4) * 0.08;
-    const lanternSway = baseLanternSway + Math.sin(time * 4.2) * 0.07 + lungeAmt * 0.24 - chargeAmt * 0.16 + recoilAmt * 0.18;
+    const lanternSway = baseLanternSway + Math.sin(time * 4.2) * 0.07 + lungeAmt * 0.22 - chargeAmt * 0.14 + recoilAmt * 0.16;
 
-    // 1. Phase 2 Swirling Pink-and-White Spirit Aura, Spinning Sacred Ring, Animated Tail Plumes & Back Orbiting Wisps!
-    if (!flash && isSpirit) {
-      const pulse = 0.55 + 0.45 * Math.sin(time * 14);
-      ctx.save();
-      ctx.translate(bodyOffsetX * 0.4, bodyOffsetY * 0.6);
-
-      // Soft magenta-white lunar aura
-      const auraR = 205 + pulse * 28;
-      const grad = ctx.createRadialGradient(20, -25, 28, 20, -25, auraR);
-      grad.addColorStop(0, `rgba(255, 225, 250, ${0.44 + pulse * 0.18})`);
-      grad.addColorStop(0.45, `rgba(255, 108, 224, ${0.36 + pulse * 0.16})`);
-      grad.addColorStop(0.8, `rgba(176, 56, 212, ${0.15 + pulse * 0.08})`);
-      grad.addColorStop(1, 'rgba(140, 40, 180, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(20, -25, auraR, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Slowly rotating dashed celestial spirit halo behind Kitsune's shoulders
-      ctx.save();
-      ctx.translate(6, -32);
-      ctx.rotate(time * 0.85);
-      ctx.strokeStyle = 'rgba(255, 222, 248, 0.52)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([14, 10]);
-      ctx.beginPath();
-      ctx.arc(0, 0, 146 + pulse * 6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-
-      // 6 animated undulating 1930s spirit-flame tail plumes waving dynamically behind the 9 tails
-      for (let f = 0; f < 6; f++) {
-        const fx = -28 + f * 36;
-        const fy = -126 + Math.abs(f - 2.5) * 28;
-        const sway = Math.sin(time * 6.8 + f * 1.25) * 16;
-        const whip = Math.cos(time * 9.2 + f * 0.9) * 8;
-        ctx.fillStyle = f % 2 === 0 ? 'rgba(255, 126, 228, 0.68)' : 'rgba(255, 240, 252, 0.64)';
-        ctx.strokeStyle = 'rgba(60, 14, 72, 0.35)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(fx - 15, fy + 30);
-        ctx.quadraticCurveTo(fx - 22 + sway, fy - 16, fx + sway * 1.45 + whip, fy - 52 - pulse * 18);
-        ctx.quadraticCurveTo(fx + 22 + sway, fy - 16, fx + 15, fy + 30);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Back-half 3D orbiting Kitsunebi foxfire wisps (sin < 0 passes behind Kitsune)
-      for (let w = 0; w < 4; w++) {
-        const ang = time * 2.1 + (w * Math.PI) / 2;
-        if (Math.sin(ang) >= 0) continue;
-        const wx = Math.cos(ang) * 162 - 12;
-        const wy = Math.sin(ang) * 44 - 45 + Math.sin(time * 6 + w) * 8;
-        this.drawOrbitingKitsunebiWisp(ctx, wx, wy, 0.8, ink, time + w);
-      }
-
-      ctx.restore();
+    // 1. Flat-shaded procedural animated tails behind Kitsune (independent swaying wave in IDLE,
+    //    curled upward into halo in MOON_CAST, fanned wide in ORB_LASER_STANCE!)
+    if (!flash) {
+      this.drawKitsuneAnimatedTails(
+        ctx,
+        bodyOffsetX,
+        bodyOffsetY,
+        time,
+        isSpirit,
+        isMoonCast ? moonCastProgress : 0,
+        isOrbStance
+      );
     }
 
-    // 2. Paw-anchored 1930s rubber-hose breathing, predatory sway, charge coil, attack lunge & howl rear-back!
+    // 1.5. PHASE_2_TRANSITION flat-shaded flaring spirit flames behind Kitsune (zero blurry gradients!)
+    if (!flash && isPhase2Trans) {
+      this.drawKitsunePhase2Flames(ctx, bodyOffsetX, bodyOffsetY, time);
+    }
+
+    // 2. Paw-anchored posture transform
     const drawW = 365;
     const drawH = 384;
     const dx = -172;
     const dy = -205;
-    const pivotY = 170; // Bottom paw contact plane
+    const pivotY = 170;
 
     ctx.save();
     ctx.translate(bodyOffsetX, pivotY + bodyOffsetY);
@@ -5066,7 +5019,7 @@ export class CartoonRenderer {
     ctx.scale(scaleX, scaleY);
     ctx.translate(0, -pivotY);
 
-    // Choose Phase 1 Earthly Guardian Wolf sprite vs Phase 2 9-Tailed Spirit Kitsune sprite!
+    // Choose Phase 1 Guardian sprite vs Phase 2 9-Tailed Spirit Kitsune sprite
     const activeSprite = isSpirit
       ? this.kitsuneBodySprite
       : (this.kitsunePhase1Sprite ?? this.kitsuneBodySprite);
@@ -5075,47 +5028,73 @@ export class CartoonRenderer {
       : (this.kitsunePhase1FlashCanvas ?? this.kitsuneBodyFlashCanvas);
 
     if (activeSprite) {
-      // Always keep the detailed sprite visible; layer a subtle 28% white hit-tint on impact instead of solid white!
-      ctx.drawImage(activeSprite, dx, dy, drawW, drawH);
       if (flash && activeFlash) {
-        ctx.save();
-        ctx.globalAlpha = 0.28;
+        // HIT_FLASH: Crisp solid white silhouette flash (80ms) on taking damage
         ctx.drawImage(activeFlash, dx, dy, drawW, drawH);
-        ctx.restore();
+      } else {
+        ctx.drawImage(activeSprite, dx, dy, drawW, drawH);
       }
     } else {
-      ctx.fillStyle = isSpirit ? boss.config.palette.bossPrimary : '#6e7685';
+      ctx.fillStyle = flash ? '#ffffff' : isSpirit ? boss.config.palette.bossPrimary : '#6e7685';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.ellipse(0, 10, 95, 145, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // 3. Eye shimmer: natural warm gold/amber in Phase 1 vs blazing magenta spirit energy in Phase 2!
+    // 3. Flat-shaded crisp eye flash (bright cyan/magenta during ORB_LASER_STANCE or attacks — NO blurry radial gradients!)
     if (!flash) {
       const wp = boss.config.weakPointOffset;
-      const eyePulse = 0.6 + 0.4 * Math.sin(time * (isSpirit || attacking ? 18 : 4));
-      if (isSpirit) {
-        const eyeGlowR = attacking || isCharging ? 26 + eyePulse * 10 : 17 + eyePulse * 6;
-        const eyeGrad = ctx.createRadialGradient(wp.x, wp.y, 1, wp.x, wp.y, eyeGlowR);
-        eyeGrad.addColorStop(0, 'rgba(255, 240, 255, 0.96)');
-        eyeGrad.addColorStop(0.45, 'rgba(255, 64, 214, 0.76)');
-        eyeGrad.addColorStop(1, 'rgba(255, 40, 190, 0)');
-        ctx.fillStyle = eyeGrad;
+      const isCyanFrame = Math.floor(time * 24) % 2 === 0;
+      if (isOrbStance || eyeFlash > 0.08) {
+        const flashR = 9 + eyeFlash * 6;
+        ctx.save();
+        ctx.translate(wp.x, wp.y);
+        // Crisp 4-point flat vector eye gleam star
+        ctx.fillStyle = isCyanFrame ? '#47f3ff' : '#ff4fd8';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(wp.x, wp.y, eyeGlowR, 0, Math.PI * 2);
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          const r = i % 2 === 0 ? flashR * 1.55 : flashR * 0.48;
+          const px = Math.cos(a) * r;
+          const py = Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
         ctx.fill();
-      } else {
-        const eyeGlowR = attacking || isCharging ? 15 + eyePulse * 5 : 8 + eyePulse * 2.5;
-        const eyeGrad = ctx.createRadialGradient(wp.x, wp.y, 1, wp.x, wp.y, eyeGlowR);
-        eyeGrad.addColorStop(0, 'rgba(255, 236, 150, 0.68)');
-        eyeGrad.addColorStop(0.6, 'rgba(242, 174, 48, 0.3)');
-        eyeGrad.addColorStop(1, 'rgba(242, 174, 48, 0)');
-        ctx.fillStyle = eyeGrad;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(wp.x, wp.y, eyeGlowR, 0, Math.PI * 2);
+        ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+      } else if (isSpirit || attacking || isCharging) {
+        ctx.save();
+        ctx.translate(wp.x, wp.y);
+        ctx.fillStyle = isSpirit ? '#ff4fd8' : '#ffe45e';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7.5, 4.5, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(-1, -0.5, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
+    }
+
+    // 3.25. MOON_CAST animation: raised paws together + crisp inward-snapping white/gold ink ring + materializing smooth moon!
+    if (!flash && isMoonCast) {
+      this.drawKitsuneMoonCastPawsAndRing(ctx, moonCastProgress, moonCastRingRadius, isSpirit);
     }
 
     // 3.5. Animated Jaw Telegraph Vortex / Foxfire Attack Burst / Howl Sound-Wave Rings!
@@ -5313,6 +5292,423 @@ export class CartoonRenderer {
       ctx.beginPath();
       ctx.arc(-10, -10, waveR * 0.88, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Independent swaying flat-shaded Kitsune tails with bold #000000 ink outlines:
+   * - IDLE: smooth independent wave motion
+   * - MOON_CAST: curls upward into a halo
+   * - ORB_LASER_STANCE: fans out dramatically behind Kitsune
+   */
+  private drawKitsuneAnimatedTails(
+    ctx: CanvasRenderingContext2D,
+    offsetX: number,
+    offsetY: number,
+    time: number,
+    isSpirit: boolean,
+    moonCastProgress: number,
+    isOrbStance: boolean
+  ): void {
+    const tailCount = isSpirit ? 5 : 3;
+    const castCurve = Math.sin(moonCastProgress * Math.PI);
+
+    ctx.save();
+    ctx.translate(offsetX + 26, offsetY + 62);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    for (let i = 0; i < tailCount; i++) {
+      const norm = tailCount > 1 ? i / (tailCount - 1) - 0.5 : 0; // -0.5 .. +0.5
+      // Independent wave sway per tail
+      const wave = Math.sin(time * (3.2 + i * 0.45) + i * 1.4) * (isOrbStance ? 0.12 : 0.08);
+      const fanSpread = isOrbStance ? 1.55 : isSpirit ? 1.2 : 0.85;
+      const baseAngle = -Math.PI * 0.52 + norm * fanSpread + wave;
+      // During MOON_CAST, curl tails upward toward top-center halo
+      const haloPull = castCurve * (-norm * 0.55 - 0.18);
+      const angle = baseAngle + haloPull;
+      const len = (isSpirit ? 215 : 165) + (1 - Math.abs(norm)) * 34 + (isOrbStance ? 18 : 0);
+      const swayTip = Math.sin(time * 4.5 + i * 1.7) * 18;
+
+      ctx.save();
+      ctx.rotate(angle);
+
+      // Flat-shaded tail body (snow-white in Phase 2, slate-cream in Phase 1)
+      ctx.fillStyle = isSpirit ? '#f8f2fa' : '#d8dde8';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.quadraticCurveTo(len * 0.52, -32 + swayTip * 0.4, len, swayTip * 0.5);
+      ctx.quadraticCurveTo(len * 0.52, 26 + swayTip * 0.4, 0, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Flat-shaded pink/gold spirit tip accent (zero gradients)
+      ctx.fillStyle = isSpirit ? (i % 2 === 0 ? '#ff6ad5' : '#ff9ee8') : '#9aa6bf';
+      ctx.beginPath();
+      ctx.moveTo(len * 0.68, -14 + swayTip * 0.35);
+      ctx.quadraticCurveTo(len * 0.88, -10 + swayTip * 0.45, len, swayTip * 0.5);
+      ctx.quadraticCurveTo(len * 0.86, 12 + swayTip * 0.45, len * 0.68, 12 + swayTip * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * PHASE_2_TRANSITION flat-shaded flaring spirit flames around Kitsune (bold #000000 outlines, zero blur).
+   */
+  private drawKitsunePhase2Flames(
+    ctx: CanvasRenderingContext2D,
+    offsetX: number,
+    offsetY: number,
+    time: number
+  ): void {
+    ctx.save();
+    ctx.translate(offsetX - 8, offsetY + 120);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2.6;
+
+    for (let i = 0; i < 7; i++) {
+      const fx = (i - 3) * 44;
+      const flicker = Math.sin(time * 24 + i * 1.9) * 26;
+      const flameH = 190 + (3 - Math.abs(i - 3)) * 38 + flicker;
+      const lean = Math.cos(time * 14 + i) * 14;
+
+      // Outer flat magenta flame tongue
+      ctx.fillStyle = i % 2 === 0 ? '#ff4fd8' : '#47f3ff';
+      ctx.beginPath();
+      ctx.moveTo(fx - 26, 20);
+      ctx.quadraticCurveTo(fx - 34 + lean * 0.5, -flameH * 0.45, fx + lean, -flameH);
+      ctx.quadraticCurveTo(fx + 34 + lean * 0.5, -flameH * 0.45, fx + 26, 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner flat gold/white flame tongue
+      ctx.fillStyle = i % 2 === 0 ? '#ffe875' : '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(fx - 12, 16);
+      ctx.quadraticCurveTo(fx - 16 + lean * 0.4, -flameH * 0.3, fx + lean * 0.6, -flameH * 0.66);
+      ctx.quadraticCurveTo(fx + 16 + lean * 0.4, -flameH * 0.3, fx + 12, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * MOON_CAST animation (0.5s wind-up): raised paws together + crisp white/gold inward-snapping ink ring
+   * + materializing smooth small moon (zero spikes, zero radial gradients).
+   */
+  private drawKitsuneMoonCastPawsAndRing(
+    ctx: CanvasRenderingContext2D,
+    progress: number,
+    ringRadius: number,
+    isSpirit: boolean
+  ): void {
+    const lift = Math.sin(progress * Math.PI);
+    const castX = -132;
+    const castY = -36 - lift * 14;
+
+    ctx.save();
+    ctx.translate(castX, castY);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 1. Crisp flat-shaded raised paws cupped together around the summoning point
+    const pawFill = isSpirit ? '#fff4fa' : '#dce1ec';
+    const pawTip = isSpirit ? '#ff8ae2' : '#9ca6bc';
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * (20 - lift * 6), 24 - lift * 8);
+      ctx.rotate(side * (-0.38 - lift * 0.16));
+      ctx.fillStyle = pawFill;
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 12, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flat pink/slate paw pad accent
+      ctx.fillStyle = pawTip;
+      ctx.beginPath();
+      ctx.ellipse(0, -6, 6.5, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Crisp white/gold ink ring snapping inward as the moon materializes
+    if (ringRadius > 4) {
+      // Bold black ink backing ring
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Crisp pale-gold / white inner ink ring
+      ctx.strokeStyle = progress > 0.65 ? '#ffffff' : '#ffe875';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 3. Smooth small moon materializing cleanly at the center of the snapping ring
+    const moonR = Math.max(4, progress * 22);
+    ctx.fillStyle = '#fff6c8';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, moonR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * Attack A: Clean, smooth flat-shaded Tracking Small Moon (ZERO spikes, bold #000000 ink outline,
+   * pale yellow/cream fill, subtle crater arcs). Tracks player for 5.0s then shrinks cleanly.
+   */
+  private drawKitsuneTrackingMoons(
+    ctx: CanvasRenderingContext2D,
+    kitsune: KitsuneRenderState,
+    time: number
+  ): void {
+    for (const moon of kitsune.trackingMoons) {
+      if (!moon.active) continue;
+
+      const shrinkScale = moon.lifetime > 0 ? 1 : Math.max(0.05, moon.dissipateTimer / 0.32);
+      const r = moon.radius * shrinkScale;
+      if (r <= 1.5) continue;
+
+      ctx.save();
+      ctx.translate(moon.x, moon.y);
+
+      // Subtle flat tracking ring (NO spikes, NO blurry radial glow — pure crisp vector line)
+      const ringPulse = 3.5 + Math.sin(time * (moon.phase2 ? 18 : 10)) * 1.5;
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + ringPulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = moon.phase2 ? '#ff4fd8' : '#ffe875';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + ringPulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.rotate(moon.rotation);
+
+      // Flat-shaded pale yellow/cream smooth moon body
+      ctx.fillStyle = '#fff6c8';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Flat-shaded crescent shadow band
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = moon.phase2 ? '#f5cf6e' : '#ebd486';
+      ctx.beginPath();
+      ctx.arc(r * 0.34, r * 0.3, r * 0.96, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Crisp bold #000000 ink outline (completely smooth circular silhouette — ZERO spikes!)
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Subtle flat crater arcs
+      ctx.fillStyle = moon.phase2 ? '#e3b54f' : '#d8be6a';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.8;
+      const craters: [number, number, number][] = [
+        [-r * 0.3, -r * 0.16, r * 0.22],
+        [r * 0.24, r * 0.22, r * 0.24],
+        [r * 0.16, -r * 0.34, r * 0.13],
+      ];
+      for (const [cx, cy, cr] of craters) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, Math.PI * 0.15, Math.PI * 1.15);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Attack B (Phase 2 ONLY): 3 floating spirit orbs vertically/arced in front of Kitsune +
+   * thin dashed targeting telegraph line (0.35s) + narrow high-precision 16px vector laser beam (0.30s).
+   * Strictly flat-shaded with bold #000000 outlines (no blurry glows).
+   */
+  private drawKitsuneLaserOrbs(
+    ctx: CanvasRenderingContext2D,
+    kitsune: KitsuneRenderState,
+    time: number
+  ): void {
+    if (!kitsune.orbsVisible) return;
+
+    const beamLength = 1150;
+
+    // Pass 1: Draw active narrow laser beams & thin dashed targeting lines BEHIND the orbs
+    for (const orb of kitsune.laserOrbs) {
+      if (orb.materializeProgress <= 0.05) continue;
+
+      if (orb.state === 'telegraph') {
+        // Thin dashed targeting line across the screen (0.35s telegraph)
+        ctx.save();
+        ctx.translate(orb.x, orb.y);
+        ctx.rotate(orb.beamAngle);
+        ctx.lineCap = 'butt';
+
+        // Crisp black outer dash stroke for contrast on any background
+        ctx.setLineDash([12, 8]);
+        ctx.lineDashOffset = -time * 120;
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(beamLength, 0);
+        ctx.stroke();
+
+        // Bright cyan/magenta dashed inner targeting line
+        ctx.strokeStyle = orb.id % 2 === 0 ? '#47f3ff' : '#ff4fd8';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(beamLength, 0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (orb.state === 'firing') {
+        // High-precision narrow laser beam (16px total width: bold black edge, magenta/cyan mid, white core!)
+        const fadeOut = orb.stateProgress > 0.8 ? (1 - orb.stateProgress) / 0.2 : 1;
+        const totalW = Math.max(4, orb.beamWidth * fadeOut); // 16px max width
+        const midW = Math.max(2.5, totalW * 0.62); // ~10px magenta/cyan mid-layer
+        const coreW = Math.max(1.5, totalW * 0.28); // ~4.5px crisp white core
+
+        ctx.save();
+        ctx.translate(orb.x, orb.y);
+        ctx.rotate(orb.beamAngle);
+
+        // 1. Bold #000000 outer ink beam edge (16px)
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, -totalW * 0.5, beamLength, totalW);
+
+        // 2. Flat magenta/cyan mid-layer (10px)
+        ctx.fillStyle = orb.id % 2 === 0 ? '#ff4fd8' : '#47f3ff';
+        ctx.fillRect(0, -midW * 0.5, beamLength, midW);
+
+        // 3. Crisp #ffffff inner core (4px)
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, -coreW * 0.5, beamLength, coreW);
+
+        ctx.restore();
+      }
+    }
+
+    // Pass 2: Draw the 3 flat-shaded floating spirit orbs on top
+    for (const orb of kitsune.laserOrbs) {
+      if (orb.materializeProgress <= 0.05) continue;
+
+      const scale = orb.materializeProgress * orb.pulseScale;
+      const r = 16 * scale;
+      const isActive = orb.state !== 'idle';
+      const primaryColor = orb.id % 2 === 0 ? '#ff4fd8' : '#47f3ff';
+      const accentColor = orb.id % 2 === 0 ? '#47f3ff' : '#ff4fd8';
+
+      ctx.save();
+      ctx.translate(orb.x, orb.y);
+
+      // Crisp rotating outer ink ring when charging or firing
+      if (isActive) {
+        ctx.save();
+        ctx.rotate(time * (orb.state === 'firing' ? 14 : 7));
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 4.5;
+        ctx.setLineDash([9, 7]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = orb.state === 'firing' ? '#ffffff' : accentColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Main flat-shaded spirit orb body with bold #000000 ink outline
+      ctx.fillStyle = orb.state === 'firing' ? '#ffffff' : primaryColor;
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flat inner energy band
+      ctx.fillStyle = orb.state === 'firing' ? primaryColor : '#ffffff';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flat specular dot
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-r * 0.28, -r * 0.28, Math.max(2, r * 0.18), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp 4-point flat muzzle flash diamond when firing
+      if (orb.state === 'firing') {
+        const flashR = 18 * (1 - orb.stateProgress * 0.35);
+        ctx.save();
+        ctx.rotate(orb.beamAngle);
+        ctx.translate(r * 0.85, 0);
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(flashR, 0);
+        ctx.lineTo(0, flashR * 0.55);
+        ctx.lineTo(-flashR * 0.6, 0);
+        ctx.lineTo(0, -flashR * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.restore();
     }
   }

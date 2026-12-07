@@ -368,6 +368,42 @@ export interface PharaohRenderState {
 
 export type KitsunePhaseState = 'PHASE_1' | 'TRANSITIONING' | 'PHASE_2';
 
+export type KitsuneAnimState =
+  | 'IDLE'
+  | 'MOON_CAST'
+  | 'ORB_LASER_STANCE'
+  | 'PHASE_2_TRANSITION'
+  | 'HIT_FLASH';
+
+export interface KitsuneTrackingMoon {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  lifetime: number;
+  maxLifetime: number;
+  dissipateTimer: number;
+  phase2: boolean;
+  rotation: number;
+}
+
+export interface KitsuneLaserOrb {
+  id: number; // 0 = Orb 1 (top), 1 = Orb 2 (mid), 2 = Orb 3 (bottom)
+  x: number;
+  y: number;
+  baseOffsetX: number;
+  baseOffsetY: number;
+  materializeProgress: number; // 0..1
+  state: 'idle' | 'telegraph' | 'firing';
+  stateProgress: number; // 0..1
+  beamAngle: number;
+  beamWidth: number; // Narrow 16px laser
+  recoilX: number;
+  pulseScale: number;
+}
+
 export interface KitsuneTailTip {
   id: number;
   active: boolean;
@@ -420,6 +456,15 @@ export interface KitsuneRenderState {
   tailRayOriginY: number;
   tailRayAngle: number;
   tailRayWidth: number;
+  // Dedicated Kitsune Animation State Machine + Tracking Small Moon + Phase 2 Sequential Orb Lasers
+  animState: KitsuneAnimState;
+  moonCastProgress: number; // 0..1 during 0.5s MOON_CAST wind-up
+  moonCastRingRadius: number; // Inward-snapping summon ring radius
+  trackingMoons: readonly KitsuneTrackingMoon[];
+  orbsVisible: boolean;
+  laserOrbs: readonly KitsuneLaserOrb[];
+  activeOrbIndex: number; // -1 when none active, else 0..2
+  eyeFlashIntensity: number; // 0..1 cyan/magenta flash when firing orbs
 }
 
 export interface InputState {

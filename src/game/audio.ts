@@ -20,7 +20,11 @@ type SampleKey =
   | 'kitsuneFireballVolley'
   | 'kitsuneMoonBlade'
   | 'kitsuneToriiDestroy'
-  | 'obstacleStoneDestroy';
+  | 'obstacleStoneDestroy'
+  | 'kitsuneMoonLaunch'
+  | 'kitsuneOrbLaser'
+  | 'kitsuneOrbCharge'
+  | 'kitsunePhase2Burst';
 
 const VOLUME_STORAGE_KEY = 'dbb_volume';
 const MUTED_STORAGE_KEY = 'dbb_muted';
@@ -321,6 +325,10 @@ export class RetroAudio {
       { key: 'kitsuneMoonBlade', url: '/audio/kitsune-moon-blade.mp3' },
       { key: 'kitsuneToriiDestroy', url: '/audio/kitsune-torii-destroy.mp3' },
       { key: 'obstacleStoneDestroy', url: '/audio/obstacle-stone-destroy.mp3' },
+      { key: 'kitsuneMoonLaunch', url: '/sfx/kitsune/kitsune_moon_launch.mp3' },
+      { key: 'kitsuneOrbLaser', url: '/sfx/kitsune/kitsune_orb_laser.mp3' },
+      { key: 'kitsuneOrbCharge', url: '/sfx/kitsune/kitsune_orb_charge.mp3' },
+      { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
     ];
 
     for (const entry of entries) {
@@ -2228,6 +2236,165 @@ export class RetroAudio {
   public playToriiDestroy(): void {
     if (this.playDecodedSample('kitsuneToriiDestroy', 0.9, undefined, 0.05)) return;
     this.playObeliskDestroy();
+  }
+
+  /**
+   * Tracking Small Moon launch SFX (/sfx/kitsune/kitsune_moon_launch.mp3)
+   * with pure non-musical deep air whoosh + plasma hum procedural fallback.
+   */
+  public playKitsuneMoonLaunch(): void {
+    if (this.playDecodedSample('kitsuneMoonLaunch', 0.9, undefined, 0.04)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Deep air whoosh
+    const whoosh = this.createNoiseSource(ctx, true);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(320, now);
+    bp.frequency.exponentialRampToValueAtTime(1450, now + 0.16);
+    bp.frequency.exponentialRampToValueAtTime(280, now + 0.52);
+    bp.Q.value = 2.0;
+    const wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(0.005, now);
+    wGain.gain.linearRampToValueAtTime(0.32, now + 0.08);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    whoosh.connect(bp);
+    bp.connect(wGain);
+    wGain.connect(bus);
+    this.scheduleDisconnect(whoosh, bp, wGain);
+    whoosh.start(now, this.randomNoiseOffset(true), 0.56);
+
+    // Subtle plasma hum sweep
+    const hum = ctx.createOscillator();
+    hum.type = 'triangle';
+    hum.frequency.setValueAtTime(140, now);
+    hum.frequency.exponentialRampToValueAtTime(320, now + 0.14);
+    hum.frequency.exponentialRampToValueAtTime(110, now + 0.42);
+    const hGain = ctx.createGain();
+    hGain.gain.setValueAtTime(0.005, now);
+    hGain.gain.linearRampToValueAtTime(0.2, now + 0.05);
+    hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    hum.connect(hGain);
+    hGain.connect(bus);
+    this.scheduleDisconnect(hum, hGain);
+    hum.start(now);
+    hum.stop(now + 0.46);
+  }
+
+  /**
+   * Phase 2 Sequential Orb charge telegraph (/sfx/kitsune/kitsune_orb_charge.mp3)
+   * with short focused rising energy hum procedural fallback (no musical instruments).
+   */
+  public playKitsuneOrbCharge(): void {
+    if (this.playDecodedSample('kitsuneOrbCharge', 0.85, undefined, 0.04)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(860, now + 0.32);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(420, now);
+    bp.frequency.exponentialRampToValueAtTime(2200, now + 0.32);
+    bp.Q.value = 3.2;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.005, now);
+    gain.gain.linearRampToValueAtTime(0.2, now + 0.24);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+    osc.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(osc, bp, gain);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  }
+
+  /**
+   * Phase 2 Sequential Orb narrow laser discharge (/sfx/kitsune/kitsune_orb_laser.mp3)
+   * with sharp high-energy plasma zap procedural fallback (no melody).
+   */
+  public playKitsuneOrbLaser(): void {
+    if (this.playDecodedSample('kitsuneOrbLaser', 0.9, undefined, 0.04)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const zap = ctx.createOscillator();
+    zap.type = 'sawtooth';
+    zap.frequency.setValueAtTime(1650, now);
+    zap.frequency.exponentialRampToValueAtTime(240, now + 0.24);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1900, now);
+    bp.frequency.exponentialRampToValueAtTime(520, now + 0.24);
+    bp.Q.value = 2.6;
+
+    const zGain = ctx.createGain();
+    zGain.gain.setValueAtTime(0.28, now);
+    zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+    zap.connect(bp);
+    bp.connect(zGain);
+    zGain.connect(bus);
+    this.scheduleDisconnect(zap, bp, zGain);
+    zap.start(now);
+    zap.stop(now + 0.29);
+
+    this.emitFilteredNoise(ctx, bus, now, 0.14, 'highpass', 2800, 1.8, 0.22);
+  }
+
+  /**
+   * Kitsune Phase 2 Transition Burst (/sfx/kitsune/kitsune_phase2_burst.mp3)
+   * with heavy non-musical shockwave + wind roar procedural fallback.
+   */
+  public playKitsunePhase2Burst(): void {
+    if (this.playDecodedSample('kitsunePhase2Burst', 0.95)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Deep sub-bass shockwave impact
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(145, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.65);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.45, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+    sub.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(sub, sGain);
+    sub.start(now);
+    sub.stop(now + 0.72);
+
+    // Roaring spirit wind shockwave burst (pure filtered noise, zero musical chimes)
+    const roar = this.createBrownNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1100, now);
+    lp.frequency.exponentialRampToValueAtTime(220, now + 0.85);
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(0.01, now);
+    rGain.gain.linearRampToValueAtTime(0.42, now + 0.08);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    roar.connect(lp);
+    lp.connect(rGain);
+    rGain.connect(bus);
+    this.scheduleDisconnect(roar, lp, rGain);
+    roar.start(now, this.randomBrownNoiseOffset(), 0.92);
   }
 }
 
