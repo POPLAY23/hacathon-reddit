@@ -977,10 +977,8 @@ export class PoseidonBehavior {
     cb: PoseidonBehaviorCallbacks
   ): void {
     const seq: readonly PoseidonMoveKind[] = [
-      'obelisk_summon',
       'trident_throw',
       'fish_command',
-      'obelisk_summon',
       'earthshaker_slam',
       'riptide_jet',
     ];

@@ -1711,10 +1711,8 @@ export class GameEngine {
       // Kitsune sits regally atop its carved stone shrine pedestal and updates Lunar Phase & shootable tail-tips
       this.kitsuneBehavior.update(dt, b, this.player, this.kitsuneCallbacks);
     } else if (cfg.slug === 'poseidon') {
-      // Poseidon manages his complete underwater AI loop (Whirlpool Vortex, Trident Tidal Wave, Geyser Eruption, Phase 2 Torrents)
+      // Poseidon manages his own underwater boss attacks; obelisks spawn independently as a stage mechanic below
       this.poseidonBehavior.update(dt, b, this.player, this.poseidonCallbacks);
-      this.updateBossPoseChoreography(dt);
-      return;
     } else {
       const bobAmp = b.enraged ? 54 : 38;
       const bobSpeed = b.enraged ? 1.75 : 1.25;
@@ -1726,6 +1724,11 @@ export class GameEngine {
     if (b.pillarCooldown <= 0) {
       b.pillarCooldown = Math.max(1.45, cfg.pillarInterval * (0.9 + Math.random() * 0.25));
       this.spawnSegmentedPillar(speedMult);
+    }
+
+    if (cfg.slug === 'poseidon') {
+      this.updateBossPoseChoreography(dt);
+      return;
     }
 
     // 2. Spinning blades spawner (stage hazard — only for bosses with spinning_blade in attackPool)
@@ -1953,7 +1956,7 @@ export class GameEngine {
     }
 
     slot.active = true;
-    slot.x = this.isPoseidonBoss() ? 618 : 710; // Emerges clearly in front of the boss!
+    slot.x = 710; // Emerges right in front of the boss!
     slot.width = pillarWidth;
     slot.speed = cfg.baseScrollSpeed * speedMult;
     slot.segments = segments;
