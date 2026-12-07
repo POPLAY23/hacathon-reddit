@@ -1893,6 +1893,7 @@ export class GameEngine {
     slot.color = cfg.palette.bladeColor;
     slot.style = cfg.bladeStyle;
     if (this.isKitsuneBoss()) {
+      this.requestBossPose('summon_blade', 0.56, false);
       retroAudio.playKitsuneMoonBlade();
     } else {
       retroAudio.playBladeSpinSpawn();

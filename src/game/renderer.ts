@@ -106,6 +106,66 @@ const PHARAOH_POSE_SPECS: Record<PharaohSpritePose, PharaohPoseDrawSpec> = {
   },
 };
 
+type KitsuneTailMode =
+  | 'idle'
+  | 'moon_cast'
+  | 'orb_laser'
+  | 'volley_aimed'
+  | 'volley_wave'
+  | 'blade_flick'
+  | 'bite'
+  | 'awakening';
+
+interface KitsuneTailSpec {
+  restAngle: number;
+  length: number;
+  width: number;
+  windFreq: number;
+  windPhase: number;
+  gustFreq: number;
+  gustPhase: number;
+  curlSign: number;
+  layer: 'back' | 'front';
+  orbGroup: 0 | 1 | 2;
+  rootDx: number;
+  rootDy: number;
+  tintVariant: number;
+}
+
+interface ComputedKitsuneTail {
+  spec: KitsuneTailSpec;
+  index: number;
+  joints: { x: number; y: number }[];
+  widths: number[];
+  layer: 'back' | 'front';
+  highlightColor: string | null;
+  conduitEnergy: number; // 0..1 flat cyan/magenta spine bolt for active orb laser tail
+  whipSmear: number; // 0..1 cartoon slash arc intensity for forward whip attacks
+  whipColor: string;
+}
+
+// Phase 1 (5 lush slate-grey guardian fox tails — fanned cleanly behind Kitsune, each with independent wind rhythm)
+const KITSUNE_PHASE1_TAILS: readonly KitsuneTailSpec[] = [
+  { restAngle: -1.66, length: 186, width: 29, windFreq: 1.85, windPhase: 0.3, gustFreq: 0.74, gustPhase: 1.1, curlSign: -1, layer: 'back', orbGroup: 0, rootDx: -4, rootDy: -16, tintVariant: 0 },
+  { restAngle: -1.24, length: 198, width: 32, windFreq: 2.34, windPhase: 2.1, gustFreq: 0.92, gustPhase: 3.4, curlSign: 1, layer: 'back', orbGroup: 0, rootDx: 2, rootDy: -8, tintVariant: 1 },
+  { restAngle: -0.82, length: 190, width: 31, windFreq: 1.98, windPhase: 4.3, gustFreq: 1.11, gustPhase: 0.5, curlSign: -1, layer: 'back', orbGroup: 1, rootDx: 6, rootDy: 0, tintVariant: 0 },
+  { restAngle: -0.38, length: 174, width: 28, windFreq: 2.63, windPhase: 1.2, gustFreq: 0.83, gustPhase: 4.9, curlSign: 1, layer: 'back', orbGroup: 2, rootDx: 8, rootDy: 8, tintVariant: 1 },
+  { restAngle: 0.08, length: 160, width: 26, windFreq: 2.17, windPhase: 3.5, gustFreq: 1.24, gustPhase: 2.3, curlSign: -1, layer: 'back', orbGroup: 2, rootDx: 6, rootDy: 16, tintVariant: 0 },
+];
+
+// Phase 2 (9 majestic snow-white & sakura-pink spirit tails — fanned cleanly behind Kitsune, 3x3 orb groups)
+const KITSUNE_PHASE2_TAILS: readonly KitsuneTailSpec[] = [
+  { restAngle: -1.84, length: 196, width: 28, windFreq: 1.79, windPhase: 0.2, gustFreq: 0.69, gustPhase: 1.3, curlSign: -1, layer: 'back', orbGroup: 0, rootDx: -6, rootDy: -20, tintVariant: 0 },
+  { restAngle: -1.56, length: 214, width: 31, windFreq: 2.41, windPhase: 1.9, gustFreq: 0.95, gustPhase: 4.1, curlSign: 1, layer: 'back', orbGroup: 0, rootDx: -2, rootDy: -14, tintVariant: 1 },
+  { restAngle: -1.28, length: 222, width: 33, windFreq: 2.07, windPhase: 3.7, gustFreq: 0.81, gustPhase: 2.4, curlSign: -1, layer: 'back', orbGroup: 0, rootDx: 2, rootDy: -8, tintVariant: 0 },
+  { restAngle: -1.00, length: 218, width: 32, windFreq: 2.74, windPhase: 5.1, gustFreq: 1.17, gustPhase: 0.7, curlSign: 1, layer: 'back', orbGroup: 1, rootDx: 6, rootDy: -2, tintVariant: 1 },
+  { restAngle: -0.74, length: 210, width: 31, windFreq: 1.93, windPhase: 1.1, gustFreq: 1.03, gustPhase: 5.2, curlSign: -1, layer: 'back', orbGroup: 1, rootDx: 8, rootDy: 4, tintVariant: 0 },
+  { restAngle: -0.48, length: 198, width: 29, windFreq: 2.58, windPhase: 2.8, gustFreq: 0.77, gustPhase: 3.1, curlSign: 1, layer: 'back', orbGroup: 1, rootDx: 10, rootDy: 9, tintVariant: 1 },
+  { restAngle: -0.22, length: 186, width: 28, windFreq: 2.22, windPhase: 4.6, gustFreq: 1.29, gustPhase: 1.8, curlSign: -1, layer: 'back', orbGroup: 2, rootDx: 10, rootDy: 14, tintVariant: 0 },
+  { restAngle: 0.04, length: 174, width: 27, windFreq: 2.89, windPhase: 0.8, gustFreq: 0.88, gustPhase: 4.4, curlSign: 1, layer: 'back', orbGroup: 2, rootDx: 8, rootDy: 18, tintVariant: 1 },
+  { restAngle: 0.28, length: 162, width: 25, windFreq: 2.11, windPhase: 3.2, gustFreq: 1.12, gustPhase: 0.2, curlSign: -1, layer: 'back', orbGroup: 2, rootDx: 4, rootDy: 22, tintVariant: 0 },
+];
+
 export class CartoonRenderer {
   private pharaohPoseSprites: Record<PharaohSpritePose, HTMLImageElement | null> = {
     idle: null,
@@ -127,6 +187,17 @@ export class CartoonRenderer {
   private kitsunePhase1Sprite: HTMLImageElement | null = null;
   private kitsunePhase1FlashCanvas: HTMLCanvasElement | null = null;
   private kitsuneBgImage: HTMLImageElement | null = null;
+  private kitsuneTailLastTime = -1;
+  private kitsuneTailWeights: Record<KitsuneTailMode, number> = {
+    idle: 1,
+    moon_cast: 0,
+    orb_laser: 0,
+    volley_aimed: 0,
+    volley_wave: 0,
+    blade_flick: 0,
+    bite: 0,
+    awakening: 0,
+  };
   private playerDragonSprite: HTMLImageElement | null = null;
   private playerDragonFlashCanvas: HTMLCanvasElement | null = null;
   private playerFireballSprite: HTMLImageElement | null = null;
@@ -183,27 +254,16 @@ export class CartoonRenderer {
   private loadKitsuneSprites(): void {
     if (typeof Image === 'undefined') return;
 
+    // Load clean tailless Kitsune body sprites so all 5/9 animated wind-driven tails are 100% live vector art
     const img = new Image();
-    img.src = '/sprites/kitsune-body.png';
+    img.src = '/sprites/kitsune-body-notails.png';
     img.onload = () => {
       this.kitsuneBodySprite = img;
-      if (typeof document !== 'undefined') {
-        const off = document.createElement('canvas');
-        off.width = img.naturalWidth;
-        off.height = img.naturalHeight;
-        const octx = off.getContext('2d');
-        if (octx) {
-          octx.drawImage(img, 0, 0);
-          octx.globalCompositeOperation = 'source-in';
-          octx.fillStyle = '#ffffff';
-          octx.fillRect(0, 0, off.width, off.height);
-          this.kitsuneBodyFlashCanvas = off;
-        }
-      }
+      this.kitsuneBodyFlashCanvas = this.bakeWhiteFlashCanvas(img);
     };
 
     const phase1Img = new Image();
-    phase1Img.src = '/sprites/kitsune-phase1.png';
+    phase1Img.src = '/sprites/kitsune-phase1-notails.png';
     phase1Img.onload = () => {
       this.kitsunePhase1Sprite = phase1Img;
       this.kitsunePhase1FlashCanvas = this.bakeWhiteFlashCanvas(phase1Img);
@@ -4987,26 +5047,15 @@ export class CartoonRenderer {
     const baseLanternSway = kitsune ? kitsune.lanternSway : Math.sin(time * 2.4) * 0.08;
     const lanternSway = baseLanternSway + Math.sin(time * 4.2) * 0.07 + lungeAmt * 0.22 - chargeAmt * 0.14 + recoilAmt * 0.16;
 
-    // 1. Flat-shaded procedural animated tails behind Kitsune (independent swaying wave in IDLE,
-    //    curled upward into halo in MOON_CAST, fanned wide in ORB_LASER_STANCE!)
-    if (!flash) {
-      this.drawKitsuneAnimatedTails(
-        ctx,
-        bodyOffsetX,
-        bodyOffsetY,
-        time,
-        isSpirit,
-        isMoonCast ? moonCastProgress : 0,
-        isOrbStance
-      );
-    }
+    // 1. Compute articulated wind-driven + attack-choreographed tails (5 in Phase 1, 9 in Phase 2)
+    const computedTails = this.computeKitsuneTails(boss, kitsune, time, isSpirit);
 
     // 1.5. PHASE_2_TRANSITION flat-shaded flaring spirit flames behind Kitsune (zero blurry gradients!)
     if (!flash && isPhase2Trans) {
       this.drawKitsunePhase2Flames(ctx, bodyOffsetX, bodyOffsetY, time);
     }
 
-    // 2. Paw-anchored posture transform
+    // 2. Paw-anchored posture transform (tails are anchored right inside so roots stay locked to spine/haunch!)
     const drawW = 365;
     const drawH = 384;
     const dx = -172;
@@ -5019,7 +5068,10 @@ export class CartoonRenderer {
     ctx.scale(scaleX, scaleY);
     ctx.translate(0, -pivotY);
 
-    // Choose Phase 1 Guardian sprite vs Phase 2 9-Tailed Spirit Kitsune sprite
+    // 2a. Back-layer animated tails (tucked cleanly behind Kitsune's ink-outlined back & spine!)
+    this.drawKitsuneTailLayer(ctx, computedTails, 'back', isSpirit, flash, time);
+
+    // Choose Phase 1 Guardian sprite vs Phase 2 9-Tailed Spirit Kitsune sprite (tailless body sprites!)
     const activeSprite = isSpirit
       ? this.kitsuneBodySprite
       : (this.kitsunePhase1Sprite ?? this.kitsuneBodySprite);
@@ -5043,6 +5095,9 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
     }
+
+    // 2b. Foreground-layer tails & forward-whipping attack tails (wrapping past lower haunch / lashing forward!)
+    this.drawKitsuneTailLayer(ctx, computedTails, 'front', isSpirit, flash, time);
 
     // 3. Flat-shaded crisp eye flash (bright cyan/magenta during ORB_LASER_STANCE or attacks — NO blurry radial gradients!)
     if (!flash) {
@@ -5297,69 +5352,552 @@ export class CartoonRenderer {
   }
 
   /**
-   * Independent swaying flat-shaded Kitsune tails with bold #000000 ink outlines:
-   * - IDLE: smooth independent wave motion
-   * - MOON_CAST: curls upward into a halo
-   * - ORB_LASER_STANCE: fans out dramatically behind Kitsune
+   * Computes 5-joint kinematic spines for all Kitsune tails (5 in Phase 1, 9 in Phase 2).
+   * - Always drives independent root-to-tip wind waves & gusts per tail (even in IDLE).
+   * - Smoothly blends into unmistakably distinct tail formations for every Kitsune attack:
+   *   1. IDLE: Independent wind-swept flowing S-curves per tail
+   *   2. MOON_CAST: Lunar Halo Crown curving high & inward over Kitsune's head + release bloom
+   *   3. ORB_LASER_STANCE (Phase 2): Rigid radial starburst fan + active orb's 3 tails surge forward
+   *      with crackling flat lightning & recoil-kick in exact 1 -> 2 -> 3 sync
+   *   4. volley_aimed: Coiled backward spring (windup) -> violent foreground whip-lash forward (strike)
+   *   5. volley_wave: Stacked giant cascading S-wave serpent ripples rolling top-to-bottom
+   *   6. blade_flick (summon_blade): Fast bottom-to-top staggered corkscrew tail flick
+   *   7. bite: Rigid flattened-back predator bristle (telegraph) -> explosive overhead snap whip
+   *   8. awakening (PHASE_2_TRANSITION / roar): Furious 9-tail whirlwind vortex flare
    */
-  private drawKitsuneAnimatedTails(
-    ctx: CanvasRenderingContext2D,
-    offsetX: number,
-    offsetY: number,
+  private computeKitsuneTails(
+    boss: BossState,
+    kitsune: KitsuneRenderState | null,
     time: number,
-    isSpirit: boolean,
-    moonCastProgress: number,
-    isOrbStance: boolean
-  ): void {
-    const tailCount = isSpirit ? 5 : 3;
-    const castCurve = Math.sin(moonCastProgress * Math.PI);
+    isSpirit: boolean
+  ): ComputedKitsuneTail[] {
+    const specs = isSpirit ? KITSUNE_PHASE2_TAILS : KITSUNE_PHASE1_TAILS;
+    const count = specs.length;
 
+    // 1. Determine active tail choreography mode
+    const animState = kitsune ? kitsune.animState : 'IDLE';
+    const bitePhase = kitsune ? kitsune.bitePhase : 'idle';
+    const biteProgress = kitsune ? kitsune.biteProgress : 0;
+    const moonCastProgress = kitsune ? kitsune.moonCastProgress : 0;
+    const activeOrbIndex = kitsune ? kitsune.activeOrbIndex : -1;
+    const activeOrb =
+      kitsune && activeOrbIndex >= 0 && activeOrbIndex < kitsune.laserOrbs.length
+        ? kitsune.laserOrbs[activeOrbIndex]
+        : null;
+
+    let activeMode: KitsuneTailMode = 'idle';
+    if (animState === 'PHASE_2_TRANSITION' || boss.pose === 'roar') {
+      activeMode = 'awakening';
+    } else if (bitePhase !== 'idle') {
+      activeMode = 'bite';
+    } else if (animState === 'MOON_CAST' || moonCastProgress > 0) {
+      activeMode = 'moon_cast';
+    } else if (animState === 'ORB_LASER_STANCE') {
+      activeMode = 'orb_laser';
+    } else if (boss.pose === 'volley_windup' || boss.pose === 'volley_strike') {
+      activeMode = boss.telegraphY === 1 ? 'volley_wave' : 'volley_aimed';
+    } else if (boss.pose === 'summon_blade') {
+      activeMode = 'blade_flick';
+    }
+
+    // 2. Smoothly blend mode weights (prevents snapping between attacks & idle)
+    const rawDt = this.kitsuneTailLastTime < 0 ? 0.016 : time - this.kitsuneTailLastTime;
+    this.kitsuneTailLastTime = time;
+    const modes: KitsuneTailMode[] = [
+      'idle',
+      'moon_cast',
+      'orb_laser',
+      'volley_aimed',
+      'volley_wave',
+      'blade_flick',
+      'bite',
+      'awakening',
+    ];
+    if (rawDt < -0.05 || rawDt > 1.0) {
+      for (const m of modes) this.kitsuneTailWeights[m] = m === activeMode ? 1 : 0;
+    } else {
+      const dt = Math.max(0, Math.min(0.05, rawDt));
+      const blendRate = activeMode === 'bite' || activeMode === 'volley_aimed' ? 17 : 12;
+      const alpha = 1 - Math.exp(-dt * blendRate);
+      for (const m of modes) {
+        const target = m === activeMode ? 1 : 0;
+        this.kitsuneTailWeights[m] += (target - this.kitsuneTailWeights[m]) * alpha;
+      }
+    }
+
+    const w = this.kitsuneTailWeights;
+    const poseProgress = Math.max(0, Math.min(1, boss.poseTimer / Math.max(0.12, boss.poseDuration)));
+    const isVolleyWindup = boss.pose === 'volley_windup';
+    const isVolleyStrike = boss.pose === 'volley_strike';
+
+    // Tail root sits tucked cleanly behind Kitsune's tailbone/haunch inside body transform
+    const originX = 16;
+    const originY = 92;
+    const widthProfile = [0.22, 0.72, 1.0, 0.78, 0.0];
+    const results: ComputedKitsuneTail[] = [];
+
+    // Shared mountain night breeze gust passing across the shrine from right -> left
+    const shrineBreeze = Math.sin(time * 0.95) * 0.055 + Math.sin(time * 2.15) * 0.03;
+
+    for (let i = 0; i < count; i++) {
+      const spec = specs[i];
+      const norm = count > 1 ? i / (count - 1) - 0.5 : 0; // -0.5 (top) .. +0.5 (bottom)
+      const tailFrac = count > 1 ? i / (count - 1) : 0.5;
+
+      // --- A. Always-alive independent wind-driven baseline ---
+      const windRootSway =
+        Math.sin(time * spec.windFreq + spec.windPhase) * 0.1 +
+        Math.sin(time * spec.gustFreq + spec.gustPhase) * 0.065 +
+        shrineBreeze;
+      const idleRoot = spec.restAngle + windRootSway;
+      const idleBend = spec.curlSign * (0.12 + Math.sin(time * spec.gustFreq * 1.15 + spec.windPhase) * 0.07);
+      const idleWaveAmp = 0.2;
+      const idleLenScale = 1.0;
+
+      // --- B. Attack choreography pose targets ---
+      // 1) MOON_CAST: Wide radiant Lunar Halo Crown framing Kitsune's head & back, tips curling gracefully upward/inward!
+      const moonArch = Math.sin(moonCastProgress * Math.PI);
+      const moonSnap = moonCastProgress > 0.78 ? (moonCastProgress - 0.78) / 0.22 : 0;
+      const moonRoot = -1.08 + norm * (1.88 + moonSnap * 0.28);
+      // Graceful upward-and-left crescent curl framing Kitsune's head without clumping onto torso
+      const moonBend = (-0.22 - (0.5 - Math.abs(norm)) * 0.14) * (0.45 + moonArch * 0.55) * (1 - moonSnap * 1.4);
+      const moonLen = 1.08 + moonArch * 0.1;
+
+      // 2) ORB_LASER_STANCE: Wide starburst fan + active orb's 3 tails surge taut & recoil-kick!
+      const orbBaseRoot = -0.84 + norm * 2.18 + Math.sin(time * 24 + i * 1.7) * 0.025;
+      let orbRoot = orbBaseRoot;
+      let orbBend = spec.curlSign * 0.08;
+      let orbLen = 1.06;
+      let orbConduit = 0;
+      if (activeOrb && spec.orbGroup === activeOrbIndex) {
+        if (activeOrb.state === 'telegraph') {
+          const charge = 0.35 + activeOrb.stateProgress * 0.65;
+          // Surge taut upward/forward toward the charging orb!
+          orbRoot = orbBaseRoot - 0.34 * charge;
+          orbBend = -0.1 * charge;
+          orbLen = 1.2 + 0.14 * charge;
+          orbConduit = 0.5 + activeOrb.stateProgress * 0.5;
+        } else if (activeOrb.state === 'firing') {
+          const kick = 1 - activeOrb.stateProgress * 0.75;
+          // Sharp recoil whip-back in lockstep with orb beam discharge!
+          orbRoot = orbBaseRoot + 0.38 * kick;
+          orbBend = spec.curlSign * (0.34 * kick);
+          orbLen = 1.02;
+          orbConduit = 0.85 * (1 - activeOrb.stateProgress);
+        }
+      }
+
+      // 3) VOLLEY_AIMED: Coiled spring behind back (windup) -> Violent overhead whip-lash forward (strike)!
+      let aimedRoot = spec.restAngle + 0.42;
+      let aimedBend = 0.38 * (i % 2 === 0 ? 1 : -1);
+      let aimedLen = 0.86;
+      let aimedSmear = 0;
+      if (isVolleyStrike) {
+        const strikeCurve = Math.sin(Math.min(1, poseProgress * 1.38) * Math.PI);
+        const isStriker = i % 2 === 0;
+        if (isStriker) {
+          // Whip fiercely HIGH OVER Kitsune's head/ears toward the player!
+          aimedRoot = -1.72 + norm * 0.76 - strikeCurve * 0.36;
+          aimedBend = -0.22 * strikeCurve;
+          aimedLen = 1.08 + 0.18 * strikeCurve;
+          aimedSmear = strikeCurve;
+        } else {
+          // Supporting tails fan wide behind for counterbalance
+          aimedRoot = spec.restAngle - 0.18 * strikeCurve;
+          aimedBend = -0.16 * strikeCurve;
+          aimedLen = 1.08;
+        }
+      } else if (isVolleyWindup) {
+        const coil = 0.4 + poseProgress * 0.6;
+        aimedRoot = -0.18 + norm * 0.92 + 0.32 * coil;
+        aimedBend = 0.42 * coil * (i % 2 === 0 ? 1 : -1);
+        aimedLen = 1.0 - 0.16 * coil;
+      }
+
+      // 4) VOLLEY_WAVE: Wide fanned serpent ridges -> giant cascading sinusoidal S-wave ripple!
+      const waveStrikeBoost = isVolleyStrike ? Math.sin(poseProgress * Math.PI) : isVolleyWindup ? 0.35 : 0.2;
+      const waveRoot = -0.72 + norm * 1.55 + Math.sin(time * 13 - i * 0.72) * 0.22 * waveStrikeBoost;
+      const waveBend = Math.sin(time * 15 - i * 0.65) * 0.32 * (0.45 + waveStrikeBoost * 0.55);
+      const waveLen = 1.06 + waveStrikeBoost * 0.1;
+
+      // 5) BLADE_FLICK: Bottom-to-top staggered rolling corkscrew snap!
+      const staggerT = Math.max(0, Math.min(1, poseProgress * 1.85 - (1 - tailFrac) * 0.72));
+      const localFlick = Math.sin(staggerT * Math.PI);
+      const bladeRoot = spec.restAngle - 0.62 * localFlick;
+      const bladeBend = -0.44 * localFlick;
+      const bladeLen = 1.0 + 0.16 * localFlick;
+      const bladeSmear = localFlick * 0.88;
+
+      // 6) BITE: Rigid flattened-back predator bristle (telegraph) -> explosive overhead snap whip!
+      let biteRoot = 0.08 + norm * 0.56 + Math.sin(time * 52 + i * 2.1) * 0.04;
+      let biteBend = 0.02;
+      let biteLen = 0.92;
+      let biteSmear = 0;
+      if (bitePhase === 'snap') {
+        const snapCurve = Math.sin(Math.min(1, biteProgress * 1.15) * Math.PI);
+        biteRoot = -1.62 + norm * 0.92 - snapCurve * 0.24;
+        biteBend = -0.24 * snapCurve;
+        biteLen = 1.16;
+        biteSmear = snapCurve * 0.78;
+      } else if (bitePhase === 'recover') {
+        const rec = 1 - biteProgress;
+        biteRoot = spec.restAngle - 0.35 * rec;
+        biteBend = -0.14 * rec;
+        biteLen = 1.0 + 0.08 * rec;
+      }
+
+      // 7) AWAKENING (Phase 2 Transition / Roar): Explosive 9-tail whirlwind flare!
+      const awakeRoot = -0.84 + norm * 2.28 + Math.sin(time * 13 + i * 1.35) * 0.22;
+      const awakeBend = Math.sin(time * 16 + i * 1.6) * 0.34;
+      const awakeLen = 1.22;
+
+      // --- C. Blend all active modes smoothly ---
+      const rootAngle =
+        idleRoot * w.idle +
+        moonRoot * w.moon_cast +
+        orbRoot * w.orb_laser +
+        aimedRoot * w.volley_aimed +
+        waveRoot * w.volley_wave +
+        bladeRoot * w.blade_flick +
+        biteRoot * w.bite +
+        awakeRoot * w.awakening;
+
+      const baseBend =
+        idleBend * w.idle +
+        moonBend * w.moon_cast +
+        orbBend * w.orb_laser +
+        aimedBend * w.volley_aimed +
+        waveBend * w.volley_wave +
+        bladeBend * w.blade_flick +
+        biteBend * w.bite +
+        awakeBend * w.awakening;
+
+      const lenScale =
+        idleLenScale * w.idle +
+        moonLen * w.moon_cast +
+        orbLen * w.orb_laser +
+        aimedLen * w.volley_aimed +
+        waveLen * w.volley_wave +
+        bladeLen * w.blade_flick +
+        biteLen * w.bite +
+        awakeLen * w.awakening;
+
+      const segWaveAmp =
+        idleWaveAmp * w.idle +
+        0.09 * w.moon_cast +
+        0.08 * w.orb_laser +
+        0.13 * w.volley_aimed +
+        0.46 * w.volley_wave +
+        0.16 * w.blade_flick +
+        (bitePhase === 'telegraph' ? 0.04 : 0.16) * w.bite +
+        0.34 * w.awakening;
+
+      // --- D. Forward-kinematics 5-joint spine with travelling wind wave root -> tip ---
+      const totalLen = spec.length * lenScale;
+      const segLen = totalLen / 4;
+      const joints: { x: number; y: number }[] = [{ x: originX + spec.rootDx, y: originY + spec.rootDy }];
+      const widths: number[] = [spec.width * widthProfile[0]];
+
+      let currX = joints[0].x;
+      let currY = joints[0].y;
+      let currAngle = rootAngle;
+
+      for (let k = 1; k <= 4; k++) {
+        // Travelling wind ripple propagates cleanly from root (k=1) to tip (k=4) per individual tail!
+        const travelWind =
+          Math.sin(time * spec.windFreq - k * 1.18 + spec.windPhase) * 0.72 +
+          Math.sin(time * spec.gustFreq - k * 0.72 + spec.gustPhase) * 0.36;
+        // Extra giant cascading serpent ripple during wave_barrage
+        const waveCascade =
+          w.volley_wave > 0.05 ? Math.sin(time * 16.5 - i * 0.62 - k * 1.42) * w.volley_wave * 0.42 : 0;
+        // Extra high-energy spiral whip during awakening/roar
+        const awakeWhip =
+          w.awakening > 0.05 ? Math.sin(time * 14.5 + i * 1.25 - k * 1.15) * w.awakening * 0.28 : 0;
+
+        // Bend intensifies smoothly toward the lush curling tip
+        const kWeight = k === 1 ? 0.45 : k === 2 ? 0.82 : k === 3 ? 1.15 : 1.45;
+        const deltaTheta = baseBend * (0.28 + k * 0.16) + travelWind * segWaveAmp * kWeight + waveCascade + awakeWhip;
+        currAngle += deltaTheta;
+
+        currX += Math.cos(currAngle) * segLen;
+        currY += Math.sin(currAngle) * segLen;
+        joints.push({ x: currX, y: currY });
+        widths.push(spec.width * widthProfile[k]);
+      }
+
+      const conduitEnergy = orbConduit * w.orb_laser;
+      const whipSmear = Math.max(
+        aimedSmear * w.volley_aimed,
+        bladeSmear * w.blade_flick,
+        biteSmear * w.bite
+      );
+
+      let highlightColor: string | null = null;
+      if (w.moon_cast > 0.3) {
+        highlightColor = '#fff2b0';
+      } else if (conduitEnergy > 0.25) {
+        highlightColor = Math.floor(time * 24) % 2 === 0 ? '#47f3ff' : '#ff4fd8';
+      }
+
+      const whipColor =
+        w.blade_flick > 0.4 ? '#fffdf0' : isSpirit ? '#ff9ee8' : '#e6ebf5';
+
+      results.push({
+        spec,
+        index: i,
+        joints,
+        widths,
+        layer: 'back',
+        highlightColor,
+        conduitEnergy,
+        whipSmear,
+        whipColor,
+      });
+    }
+
+    return results;
+  }
+
+  /**
+   * Draws either the 'back' or 'front' layer of Kitsune's articulated flat-shaded tails.
+   * Pure 2D cartoon vector style: flat fills, bold #000000 ink outlines (2.5-3px), Okami swirl curls,
+   * zero blurry radial gradients.
+   */
+  private drawKitsuneTailLayer(
+    ctx: CanvasRenderingContext2D,
+    tails: ComputedKitsuneTail[],
+    layer: 'back' | 'front',
+    isSpirit: boolean,
+    flash: boolean,
+    time: number
+  ): void {
     ctx.save();
-    ctx.translate(offsetX + 26, offsetY + 62);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    for (let i = 0; i < tailCount; i++) {
-      const norm = tailCount > 1 ? i / (tailCount - 1) - 0.5 : 0; // -0.5 .. +0.5
-      // Independent wave sway per tail
-      const wave = Math.sin(time * (3.2 + i * 0.45) + i * 1.4) * (isOrbStance ? 0.12 : 0.08);
-      const fanSpread = isOrbStance ? 1.55 : isSpirit ? 1.2 : 0.85;
-      const baseAngle = -Math.PI * 0.52 + norm * fanSpread + wave;
-      // During MOON_CAST, curl tails upward toward top-center halo
-      const haloPull = castCurve * (-norm * 0.55 - 0.18);
-      const angle = baseAngle + haloPull;
-      const len = (isSpirit ? 215 : 165) + (1 - Math.abs(norm)) * 34 + (isOrbStance ? 18 : 0);
-      const swayTip = Math.sin(time * 4.5 + i * 1.7) * 18;
+    for (const tail of tails) {
+      if (tail.layer !== layer) continue;
+      this.drawSingleKitsuneTail(ctx, tail, isSpirit, flash, time);
+    }
 
+    ctx.restore();
+  }
+
+  private drawSingleKitsuneTail(
+    ctx: CanvasRenderingContext2D,
+    tail: ComputedKitsuneTail,
+    isSpirit: boolean,
+    flash: boolean,
+    time: number
+  ): void {
+    const { joints, widths, spec } = tail;
+    const n = joints.length; // 5 joints
+
+    // 1. Compute left & right hull points perpendicular to spine tangent at each joint
+    const leftPts: { x: number; y: number }[] = [];
+    const rightPts: { x: number; y: number }[] = [];
+
+    for (let k = 0; k < n; k++) {
+      const prev = joints[Math.max(0, k - 1)];
+      const next = joints[Math.min(n - 1, k + 1)];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = -dy / dist;
+      const ny = dx / dist;
+      const hw = widths[k];
+      leftPts.push({ x: joints[k].x + nx * hw, y: joints[k].y + ny * hw });
+      rightPts.push({ x: joints[k].x - nx * hw, y: joints[k].y - ny * hw });
+    }
+
+    // Helper to build the smooth curved silhouette path of the tail
+    const traceTailPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(leftPts[0].x, leftPts[0].y);
+      // Smooth quadratic curve up the left contour to tip
+      for (let k = 1; k < n - 1; k++) {
+        const mx = (leftPts[k].x + leftPts[k + 1].x) * 0.5;
+        const my = (leftPts[k].y + leftPts[k + 1].y) * 0.5;
+        ctx.quadraticCurveTo(leftPts[k].x, leftPts[k].y, mx, my);
+      }
+      ctx.lineTo(joints[n - 1].x, joints[n - 1].y);
+      // Smooth quadratic curve back down the right contour to root
+      for (let k = n - 2; k >= 1; k--) {
+        const mx = (rightPts[k].x + rightPts[k - 1].x) * 0.5;
+        const my = (rightPts[k].y + rightPts[k - 1].y) * 0.5;
+        ctx.quadraticCurveTo(rightPts[k].x, rightPts[k].y, mx, my);
+      }
+      ctx.lineTo(rightPts[0].x, rightPts[0].y);
+      ctx.closePath();
+    };
+
+    // 2. Crisp flat-shaded cartoon motion-smear crescent behind fast whipping tails!
+    if (!flash && tail.whipSmear > 0.2) {
+      const p2 = joints[2];
+      const p4 = joints[4];
       ctx.save();
-      ctx.rotate(angle);
-
-      // Flat-shaded tail body (snow-white in Phase 2, slate-cream in Phase 1)
-      ctx.fillStyle = isSpirit ? '#f8f2fa' : '#d8dde8';
+      ctx.globalAlpha = Math.min(0.88, tail.whipSmear * 0.85);
+      ctx.fillStyle = tail.whipColor;
       ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 2.8;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(0, -14);
-      ctx.quadraticCurveTo(len * 0.52, -32 + swayTip * 0.4, len, swayTip * 0.5);
-      ctx.quadraticCurveTo(len * 0.52, 26 + swayTip * 0.4, 0, 14);
+      ctx.moveTo(p2.x + 18, p2.y - 16);
+      ctx.quadraticCurveTo(p4.x + 28, p4.y - 26, p4.x - 14, p4.y + 8);
+      ctx.quadraticCurveTo(p4.x + 10, p4.y - 6, p2.x + 18, p2.y - 16);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Base flat fill (solid white during HIT_FLASH)
+    const baseFill = flash
+      ? '#ffffff'
+      : isSpirit
+        ? spec.tintVariant === 0
+          ? '#fcf7ff'
+          : '#f4ecfa'
+        : spec.tintVariant === 0
+          ? '#969fad'
+          : '#868f9e';
+
+    traceTailPath();
+    ctx.fillStyle = baseFill;
+    ctx.fill();
+
+    if (!flash) {
+      // Clip interior cel-shadow band, colored tip cap, and Okami swirl accents cleanly inside silhouette!
+      ctx.save();
+      traceTailPath();
+      ctx.clip();
+
+      // 3a. Flat cel-shadow band along underside (right side of spine)
+      ctx.fillStyle = isSpirit ? '#dfd0eb' : '#6c7484';
+      ctx.beginPath();
+      ctx.moveTo(joints[0].x, joints[0].y);
+      for (let k = 1; k < n; k++) {
+        ctx.lineTo(joints[k].x, joints[k].y);
+      }
+      for (let k = n - 2; k >= 0; k--) {
+        ctx.lineTo(rightPts[k].x + 4, rightPts[k].y + 4);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // 3b. Optional lunar/orb rim highlight along upper edge during MOON_CAST or ORB_LASER
+      if (tail.highlightColor) {
+        ctx.strokeStyle = tail.highlightColor;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(leftPts[1].x, leftPts[1].y);
+        ctx.quadraticCurveTo(leftPts[2].x, leftPts[2].y, joints[4].x, joints[4].y);
+        ctx.stroke();
+      }
+
+      // 3c. Flat-shaded colored tip cap (sakura-pink in Phase 2, deep slate in Phase 1)
+      const tipFill = isSpirit
+        ? spec.tintVariant === 0
+          ? '#ff7cd6'
+          : '#ffa2e4'
+        : spec.tintVariant === 0
+          ? '#576071'
+          : '#495161';
+      const tipStart = joints[2];
+      const tipMid = joints[3];
+      const tipEnd = joints[4];
+      const tdx = tipEnd.x - tipStart.x;
+      const tdy = tipEnd.y - tipStart.y;
+      const tlen = Math.hypot(tdx, tdy) || 1;
+      const tnx = -tdy / tlen;
+      const tny = tdx / tlen;
+      const cutX = tipStart.x * 0.35 + tipMid.x * 0.65;
+      const cutY = tipStart.y * 0.35 + tipMid.y * 0.65;
+      const span = spec.width * 1.45;
+
+      ctx.fillStyle = tipFill;
+      ctx.beginPath();
+      ctx.moveTo(cutX + tnx * span, cutY + tny * span);
+      // Stylized flame-tongue scalloped seam across the tail!
+      ctx.quadraticCurveTo(
+        cutX + (tdx / tlen) * 14,
+        cutY + (tdy / tlen) * 14,
+        cutX - tnx * span,
+        cutY - tny * span
+      );
+      ctx.lineTo(tipEnd.x - tnx * span + (tdx / tlen) * 20, tipEnd.y - tny * span + (tdy / tlen) * 20);
+      ctx.lineTo(tipEnd.x + tnx * span + (tdx / tlen) * 20, tipEnd.y + tny * span + (tdy / tlen) * 20);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle dark ink scallop accent along tip transition
+      ctx.strokeStyle = isSpirit ? '#994885' : '#262b36';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cutX + tnx * (spec.width * 0.85), cutY + tny * (spec.width * 0.85));
+      ctx.quadraticCurveTo(
+        cutX + (tdx / tlen) * 14,
+        cutY + (tdy / tlen) * 14,
+        cutX - tnx * (spec.width * 0.85),
+        cutY - tny * (spec.width * 0.85)
+      );
       ctx.stroke();
 
-      // Flat-shaded pink/gold spirit tip accent (zero gradients)
-      ctx.fillStyle = isSpirit ? (i % 2 === 0 ? '#ff6ad5' : '#ff9ee8') : '#9aa6bf';
-      ctx.beginPath();
-      ctx.moveTo(len * 0.68, -14 + swayTip * 0.35);
-      ctx.quadraticCurveTo(len * 0.88, -10 + swayTip * 0.45, len, swayTip * 0.5);
-      ctx.quadraticCurveTo(len * 0.86, 12 + swayTip * 0.45, len * 0.68, 12 + swayTip * 0.35);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      // 3d. Signature Okami-inspired ink swirl curl motifs moving organically with joint 2 & joint 3!
+      const swirlColor = isSpirit ? '#88568f' : '#2b303c';
+      ctx.strokeStyle = swirlColor;
+      ctx.lineWidth = 1.9;
+      for (const sIdx of [2, 3]) {
+        const c = joints[sIdx];
+        const prev = joints[sIdx - 1];
+        const ang = Math.atan2(c.y - prev.y, c.x - prev.x);
+        const rBase = widths[sIdx] * (sIdx === 2 ? 0.42 : 0.34);
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        // Crisp spiral curl (Archimedean 1.35 turns)
+        const dir = sIdx === 2 ? spec.curlSign : -spec.curlSign;
+        for (let step = 0; step <= 14; step++) {
+          const t = step / 14;
+          const a = t * Math.PI * 2.55 * dir;
+          const r = rBase * (1 - t * 0.78);
+          const sx = Math.cos(a) * r;
+          const sy = Math.sin(a) * r;
+          if (step === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3e. Phase 2 ORB_LASER active-orb crackling flat lightning conduit along tail spine!
+      if (tail.conduitEnergy > 0.1) {
+        const boltColor = Math.floor(time * 28 + tail.index) % 2 === 0 ? '#47f3ff' : '#ff4fd8';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 6.2;
+        ctx.beginPath();
+        for (let k = 0; k < n; k++) {
+          const jitter = k === 0 || k === n - 1 ? 0 : Math.sin(time * 42 + k * 2.7 + tail.index) * 7;
+          const px = joints[k].x + jitter;
+          const py = joints[k].y - jitter * 0.7;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = boltColor;
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+      }
 
       ctx.restore();
     }
 
-    ctx.restore();
+    // 4. Bold crisp #000000 outer ink outline (always drawn last so contour is razor-sharp!)
+    traceTailPath();
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
   }
 
   /**
