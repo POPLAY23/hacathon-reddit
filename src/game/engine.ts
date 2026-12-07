@@ -444,6 +444,9 @@ export class GameEngine {
       onHydroBubbleCast: () => {
         retroAudio.playHydroBubbleCast();
       },
+      onHydroBubbleBurst: () => {
+        retroAudio.playHydroBubbleBurst();
+      },
       onTidalWaveFire: () => {
         retroAudio.playTridentWave();
       },
@@ -457,10 +460,17 @@ export class GameEngine {
         retroAudio.playTorrentCascade();
       },
       onAwakenStart: () => {
+        this.bannerText = 'POSEIDON AWAKENS...';
+        this.bannerTimer = 1.25;
+        retroAudio.playPoseidonAwaken();
         retroAudio.setUnderwaterAmbienceIntensity(2);
+        this.emitHudSnapshot();
       },
       onPhase2Roar: () => {
+        this.bannerText = 'PHASE II — WRATH OF THE AEGEAN!';
+        this.bannerTimer = 1.65;
         retroAudio.playPoseidonPhase2Roar();
+        this.emitHudSnapshot();
       },
       onAwakenComplete: () => {
         this.bannerText = 'WRATH OF THE AEGEAN — FIGHT!';

@@ -26,7 +26,9 @@ type SampleKey =
   | 'kitsuneOrbCharge'
   | 'kitsunePhase2Burst'
   | 'kitsuneAmbience'
-  | 'poseidonPhase2Roar';
+  | 'poseidonPhase2Roar'
+  | 'poseidonBubbleLaunch'
+  | 'poseidonBubbleBurst';
 
 const VOLUME_STORAGE_KEY = 'dbb_volume';
 const MUTED_STORAGE_KEY = 'dbb_muted';
@@ -377,6 +379,8 @@ export class RetroAudio {
       { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
       { key: 'kitsuneAmbience', url: '/sfx/kitsune/kitsune_ambience.mp3' },
       { key: 'poseidonPhase2Roar', url: '/sfx/poseidon/poseidon_phase2_roar.mp3' },
+      { key: 'poseidonBubbleLaunch', url: '/sfx/poseidon/poseidon_bubble_launch.mp3' },
+      { key: 'poseidonBubbleBurst', url: '/sfx/poseidon/poseidon_bubble_burst.mp3' },
     ];
 
     for (const entry of entries) {
@@ -3152,122 +3156,145 @@ export class RetroAudio {
     pop.stop(now + 0.07);
   }
 
-  /** Rising underwater vortex swirl while Poseidon charges his Trident Throw. */
+  /** Intense rising underwater vortex swirl while Poseidon charges his 3-way Trident Throw. */
   public playTridentChargeSwirl(): void {
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
     const now = ctx.currentTime;
 
-    const water = this.createNoiseSource(ctx, false);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(240, now);
-    bp.frequency.exponentialRampToValueAtTime(1450, now + 0.56);
-    bp.Q.value = 5.2;
+    // Dual counter-sweeping high-Q swirling water vortex layers
+    for (let layer = 0; layer < 2; layer++) {
+      const water = this.createNoiseSource(ctx, layer === 1);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(layer === 0 ? 220 : 480, now);
+      bp.frequency.exponentialRampToValueAtTime(layer === 0 ? 1750 : 1120, now + 0.58);
+      bp.Q.value = layer === 0 ? 6.5 : 4.2;
 
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(6.5, now);
-    lfo.frequency.linearRampToValueAtTime(15, now + 0.56);
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.setValueAtTime(190, now);
-    lfo.connect(lfoGain);
-    lfoGain.connect(bp.frequency);
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(layer === 0 ? 8 : 11.5, now);
+      lfo.frequency.linearRampToValueAtTime(layer === 0 ? 20 : 25, now + 0.58);
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.setValueAtTime(layer === 0 ? 310 : 240, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(bp.frequency);
 
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.01, now);
-    g.gain.linearRampToValueAtTime(0.28, now + 0.42);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.015, now);
+      g.gain.linearRampToValueAtTime(layer === 0 ? 0.36 : 0.24, now + 0.44);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
 
-    water.connect(bp);
-    bp.connect(g);
-    g.connect(bus);
-    this.scheduleDisconnect(water, bp, g, lfo, lfoGain);
-    water.start(now, this.randomNoiseOffset(false), 0.62);
-    lfo.start(now);
-    lfo.stop(now + 0.62);
+      water.connect(bp);
+      bp.connect(g);
+      g.connect(bus);
+      this.scheduleDisconnect(water, bp, g, lfo, lfoGain);
+      water.start(now, this.randomNoiseOffset(layer === 1), 0.64);
+      lfo.start(now);
+      lfo.stop(now + 0.64);
+    }
 
-    // Resonant swirling hydro-hum rising into launch
+    // Churning underwater vortex sub-pressure hum
     const hum = ctx.createOscillator();
-    hum.type = 'triangle';
-    hum.frequency.setValueAtTime(140, now);
-    hum.frequency.exponentialRampToValueAtTime(420, now + 0.56);
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(115, now);
+    hum.frequency.exponentialRampToValueAtTime(340, now + 0.58);
+    const humLp = ctx.createBiquadFilter();
+    humLp.type = 'lowpass';
+    humLp.frequency.setValueAtTime(640, now);
     const humLfo = ctx.createOscillator();
     humLfo.type = 'sine';
-    humLfo.frequency.setValueAtTime(9, now);
+    humLfo.frequency.setValueAtTime(13, now);
     const humLfoG = ctx.createGain();
-    humLfoG.gain.setValueAtTime(24, now);
+    humLfoG.gain.setValueAtTime(36, now);
     humLfo.connect(humLfoG);
     humLfoG.connect(hum.frequency);
     const hGain = ctx.createGain();
-    hGain.gain.setValueAtTime(0.008, now);
-    hGain.gain.linearRampToValueAtTime(0.16, now + 0.46);
-    hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-    hum.connect(hGain);
+    hGain.gain.setValueAtTime(0.01, now);
+    hGain.gain.linearRampToValueAtTime(0.22, now + 0.48);
+    hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    hum.connect(humLp);
+    humLp.connect(hGain);
     hGain.connect(bus);
-    this.scheduleDisconnect(hum, humLfo, humLfoG, hGain);
+    this.scheduleDisconnect(hum, humLp, humLfo, humLfoG, hGain);
     hum.start(now);
     humLfo.start(now);
-    hum.stop(now + 0.62);
-    humLfo.stop(now + 0.62);
+    hum.stop(now + 0.64);
+    humLfo.stop(now + 0.64);
   }
 
-  /** High-velocity swirling vortex trident launch whoosh + tri-split hydro shimmer. */
+  /** Intense churning vortex trident launch whoosh + tri-split whirlpool swirl. */
   public playTridentThrow(): void {
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
     const now = ctx.currentTime;
 
+    // Primary high-intensity swirling vortex torrent
     const whoosh = this.createNoiseSource(ctx, false);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1650, now);
-    bp.frequency.exponentialRampToValueAtTime(260, now + 0.44);
-    bp.Q.value = 4.4;
+    bp.frequency.setValueAtTime(1950, now);
+    bp.frequency.exponentialRampToValueAtTime(240, now + 0.68);
+    bp.Q.value = 5.8;
 
-    // Rapid vortex swirl LFO sweeping the bandpass resonance as the trident spins out
     const swirlLfo = ctx.createOscillator();
     swirlLfo.type = 'sine';
-    swirlLfo.frequency.setValueAtTime(16, now);
-    swirlLfo.frequency.exponentialRampToValueAtTime(7, now + 0.44);
+    swirlLfo.frequency.setValueAtTime(22, now);
+    swirlLfo.frequency.exponentialRampToValueAtTime(8.5, now + 0.68);
     const swirlDepth = ctx.createGain();
-    swirlDepth.gain.setValueAtTime(340, now);
+    swirlDepth.gain.setValueAtTime(520, now);
     swirlLfo.connect(swirlDepth);
     swirlDepth.connect(bp.frequency);
 
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.36, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    g.gain.setValueAtTime(0.46, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
     whoosh.connect(bp);
     bp.connect(g);
     g.connect(bus);
     this.scheduleDisconnect(whoosh, bp, g, swirlLfo, swirlDepth);
-    whoosh.start(now, this.randomNoiseOffset(false), 0.48);
+    whoosh.start(now, this.randomNoiseOffset(false), 0.74);
     swirlLfo.start(now);
-    swirlLfo.stop(now + 0.48);
+    swirlLfo.stop(now + 0.74);
 
-    // Three staggered metallic-water split sweeps matching the 3-way trident split at +0.14s
-    const splitFreqs = [380, 520, 690];
+    // Deep swirling undertow body layer for heavy hydro-vortex weight
+    const undertow = this.createBrownNoiseSource(ctx);
+    const uBp = ctx.createBiquadFilter();
+    uBp.type = 'bandpass';
+    uBp.frequency.setValueAtTime(520, now);
+    uBp.frequency.exponentialRampToValueAtTime(140, now + 0.62);
+    uBp.Q.value = 2.6;
+    const uGain = ctx.createGain();
+    uGain.gain.setValueAtTime(0.38, now);
+    uGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    undertow.connect(uBp);
+    uBp.connect(uGain);
+    uGain.connect(bus);
+    this.scheduleDisconnect(undertow, uBp, uGain);
+    undertow.start(now, this.randomBrownNoiseOffset(), 0.68);
+
+    // Three staggered swirling split sweeps synced to the 3-way split at +0.14s
+    const splitFreqs = [410, 560, 740];
     for (let i = 0; i < splitFreqs.length; i++) {
-      const start = now + (i === 0 ? 0 : 0.13 + (i - 1) * 0.025);
+      const start = now + (i === 0 ? 0 : 0.13 + (i - 1) * 0.03);
       const spear = ctx.createOscillator();
       spear.type = 'sawtooth';
       spear.frequency.setValueAtTime(splitFreqs[i], start);
-      spear.frequency.exponentialRampToValueAtTime(splitFreqs[i] * 0.34, start + 0.24);
+      spear.frequency.exponentialRampToValueAtTime(splitFreqs[i] * 0.28, start + 0.3);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(1100, start);
+      lp.frequency.setValueAtTime(1250, start);
       const sGain = ctx.createGain();
-      sGain.gain.setValueAtTime(i === 0 ? 0.22 : 0.14, start);
-      sGain.gain.exponentialRampToValueAtTime(0.001, start + 0.26);
+      sGain.gain.setValueAtTime(i === 0 ? 0.25 : 0.17, start);
+      sGain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
       spear.connect(lp);
       lp.connect(sGain);
       sGain.connect(bus);
       this.scheduleDisconnect(spear, lp, sGain);
       spear.start(start);
-      spear.stop(start + 0.28);
+      spear.stop(start + 0.34);
     }
   }
 
@@ -3334,29 +3361,107 @@ export class RetroAudio {
     rumble.start(now, this.randomBrownNoiseOffset(), 0.78);
   }
 
-  /** Pressurized hydro-bubble launch pulse from Poseidon's glowing palm ring. */
+  /**
+   * poseidon_bubble_launch: Deep, muffled underwater depth-charge thump + pressurized water release
+   * (uses ElevenLabs MP3 if present, otherwise non-cartoon procedural synthesis).
+   */
   public playHydroBubbleCast(): void {
+    if (this.playDecodedSample('poseidonBubbleLaunch', 0.88)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
     const now = ctx.currentTime;
 
-    for (let i = 0; i < 4; i++) {
-      const start = now + i * 0.065;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(180 + i * 45, start);
-      osc.frequency.exponentialRampToValueAtTime(490 + i * 70, start + 0.09);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.002, start);
-      g.gain.linearRampToValueAtTime(0.16, start + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
-      osc.connect(g);
-      g.connect(bus);
-      this.scheduleDisconnect(osc, g);
-      osc.start(start);
-      osc.stop(start + 0.12);
-    }
+    // Muffled underwater depth-charge sub-thump
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(92, now);
+    thump.frequency.exponentialRampToValueAtTime(34, now + 0.2);
+    const tLp = ctx.createBiquadFilter();
+    tLp.type = 'lowpass';
+    tLp.frequency.setValueAtTime(190, now);
+    const tGain = ctx.createGain();
+    tGain.gain.setValueAtTime(0.42, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    thump.connect(tLp);
+    tLp.connect(tGain);
+    tGain.connect(bus);
+    this.scheduleDisconnect(thump, tLp, tGain);
+    thump.start(now);
+    thump.stop(now + 0.24);
+
+    // Pressurized water jet release hiss (bandpassed brown/pink noise — zero cartoon bloops)
+    const release = this.createNoiseSource(ctx, true);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(640, now);
+    bp.frequency.exponentialRampToValueAtTime(210, now + 0.22);
+    bp.Q.value = 1.6;
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(0.28, now);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    release.connect(bp);
+    bp.connect(rGain);
+    rGain.connect(bus);
+    this.scheduleDisconnect(release, bp, rGain);
+    release.start(now, this.randomNoiseOffset(true), 0.26);
+  }
+
+  /**
+   * poseidon_bubble_burst: Crisp, punchy underwater cavitation snap + pressurized splash
+   * (uses ElevenLabs MP3 if present, otherwise procedural cavitation burst).
+   */
+  public playHydroBubbleBurst(): void {
+    if (this.playDecodedSample('poseidonBubbleBurst', 0.9)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Sharp underwater cavitation implosion snap
+    const snap = this.createNoiseSource(ctx, false);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2400, now);
+    hp.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+    hp.Q.value = 2.8;
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.42, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    snap.connect(hp);
+    hp.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(snap, hp, sGain);
+    snap.start(now, this.randomNoiseOffset(false), 0.18);
+
+    // Punchy low cavitation concussive thud
+    const punch = ctx.createOscillator();
+    punch.type = 'triangle';
+    punch.frequency.setValueAtTime(160, now);
+    punch.frequency.exponentialRampToValueAtTime(44, now + 0.13);
+    const pGain = ctx.createGain();
+    pGain.gain.setValueAtTime(0.32, now);
+    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    punch.connect(pGain);
+    pGain.connect(bus);
+    this.scheduleDisconnect(punch, pGain);
+    punch.start(now);
+    punch.stop(now + 0.16);
+
+    // Pressurized splash tail
+    const splash = this.createNoiseSource(ctx, true);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1350, now + 0.02);
+    lp.frequency.exponentialRampToValueAtTime(280, now + 0.28);
+    const spGain = ctx.createGain();
+    spGain.gain.setValueAtTime(0.24, now + 0.02);
+    spGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    splash.connect(lp);
+    lp.connect(spGain);
+    spGain.connect(bus);
+    this.scheduleDisconnect(splash, lp, spGain);
+    splash.start(now + 0.02, this.randomNoiseOffset(true), 0.32);
   }
 
   /**

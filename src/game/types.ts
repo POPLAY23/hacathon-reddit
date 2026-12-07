@@ -545,6 +545,7 @@ export interface PoseidonHydroBubble {
   maxHp: number;
   hitFlashTimer: number;
   age: number;
+  maxAge: number;
   wobblePhase: number;
 }
 
@@ -586,6 +587,7 @@ export interface PoseidonFishEntity {
   wigglePhase: number;
   wiggleAmp: number; // ±10px perpendicular living-school wiggle
   size: number;
+  colorIndex: number;
   age: number;
 }
 

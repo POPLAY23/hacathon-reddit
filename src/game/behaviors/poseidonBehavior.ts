@@ -61,15 +61,15 @@ const SLAM_ACTION = 0.25;
 const SLAM_RECOVERY = 0.35; // Total 1.10s
 
 const BUBBLES_WINDUP = 0.30;
-const BUBBLES_ACTION = 0.35;
-const BUBBLES_RECOVERY = 0.25; // Total 0.90s
+const BUBBLES_ACTION = 0.48; // 4 bubbles staggered cleanly every 0.12s
+const BUBBLES_RECOVERY = 0.25; // Total 1.03s
 
-// Fish swarm constants
+// Fish swarm constants (+30% faster!)
 const FISH_LANE_WIDTH = 110;
 const FISH_LANE_WARNING = 0.6;
 const FISH_SWARM_SPAWN_WINDOW = 1.1;
-const FISH_SPEED_P1 = 340;
-const FISH_SPEED_P2 = 408; // +20% faster in Phase 2
+const FISH_SPEED_P1 = 442;
+const FISH_SPEED_P2 = 530;
 const FISH_HP = 36;
 
 type PoseidonMoveKind =
@@ -127,6 +127,7 @@ export interface PoseidonBehaviorCallbacks {
   onFishPop: () => void;
   onEarthshakerSlam: () => void;
   onHydroBubbleCast: () => void;
+  onHydroBubbleBurst: () => void;
   onTidalWaveFire: () => void;
   onGeyserWarning: () => void;
   onGeyserErupt: () => void;
@@ -295,6 +296,7 @@ export class PoseidonBehavior {
       maxHp: 40,
       hitFlashTimer: 0,
       age: 0,
+      maxAge: 2.5,
       wobblePhase: id * 1.4,
     }));
   }
@@ -340,6 +342,7 @@ export class PoseidonBehavior {
       wigglePhase: 0,
       wiggleAmp: 10,
       size: 1,
+      colorIndex: id % 6,
       age: 0,
     }));
   }
@@ -544,7 +547,8 @@ export class PoseidonBehavior {
       });
     }
 
-    cb.addShake(7);
+    cb.addShake(11);
+    cb.setFlashAlpha(0.32);
     cb.onAwakenStart();
     return true;
   }
@@ -826,26 +830,26 @@ export class PoseidonBehavior {
         boss.hp = Math.round(lerp(0, BOSS_PHASE2_HP * 0.55, eased));
       }
 
-      // Swirling cyan-blue water streaks gathering inward toward Poseidon's body!
-      if (Math.random() < 0.72) {
+      // Swirling cyan-gold abyssal vortex streaks pulling inward toward Poseidon's body!
+      if (Math.random() < 0.92) {
         const ang = Math.random() * Math.PI * 2;
-        const dist = 130 + Math.random() * 85;
+        const dist = 140 + Math.random() * 115;
         const sx = boss.x + Math.cos(ang) * dist;
         const sy = boss.y + Math.sin(ang) * dist;
         cb.spawnParticle({
           x: sx,
           y: sy,
-          vx: (boss.x - sx) * 2.5,
-          vy: (boss.y - sy) * 2.5,
-          size: 4.5 + Math.random() * 5.5,
-          life: 0.36,
-          color: Math.random() < 0.6 ? '#4ef7ff' : '#a8fcff',
+          vx: (boss.x - sx) * 2.8,
+          vy: (boss.y - sy) * 2.8,
+          size: 5 + Math.random() * 6.5,
+          life: 0.38,
+          color: Math.random() < 0.7 ? '#4ef7ff' : '#ffe875',
           shape: 'bubble',
           outline: true,
         });
       }
     } else if (t < TRANSITION_ROAR_END) {
-      // Stage 3: Abyssal Roar & Eruption (1.3s - 1.9s)
+      // Stage 3: Abyssal Roar & Eruption (1.3s - 1.9s) — MASSIVE unmistakable impact!
       const p = clamp01((t - TRANSITION_COIL_END) / (TRANSITION_ROAR_END - TRANSITION_COIL_END));
       const eased = easeOutCubic(p);
       this.animSubPhase = 'roar';
@@ -853,22 +857,23 @@ export class PoseidonBehavior {
       this.staggerFlash = false;
       this.coilTightness = Math.max(0, 1 - p * 1.6);
       this.roarIntensity = Math.sin(Math.min(1, p * 1.15) * Math.PI * 0.75);
-      boss.x = POSEIDON_REST_X + Math.sin(t * 42) * 3;
+      boss.x = POSEIDON_REST_X + Math.sin(t * 52) * 5;
 
       if (!this.roarTriggered) {
         this.roarTriggered = true;
         this.shockwaveProgress = 0.02;
         this.lightningFlash = 1.0;
         this.lightningX = 360 + Math.random() * 240;
-        cb.setFlashAlpha(0.45);
-        cb.addShake(8); // 8px screen shake!
+        cb.setFlashAlpha(0.72);
+        cb.addShake(14);
         cb.onPhase2Roar();
         cb.onUnderwaterThunder();
-        cb.spawnExplosion(boss.x - 10, boss.y - 36, '#5cf4ff', 28);
+        cb.spawnExplosion(boss.x - 10, boss.y - 36, '#5cf4ff', 42);
+        cb.spawnHitSparks(boss.x - 10, boss.y - 24, '#ffe875', 22);
       }
 
-      if (p < 0.66) {
-        cb.addShake(8); // Sustain 8px shake across 0.4s of roar apex
+      if (p < 0.72) {
+        cb.addShake(12);
       }
 
       this.abyssDarkness = lerp(0.45, 1.0, eased);
@@ -976,7 +981,7 @@ export class PoseidonBehavior {
       case 'hydro_bubbles':
         this.animState = 'HYDRO_BUBBLES';
         this.hydroBubblesSpawned = 0;
-        this.hydroBubblesTotal = isP2 ? 5 : 4;
+        this.hydroBubblesTotal = 4; // Exact 4-angle fan (-25°, -8°, +8°, +25°) staggered by 0.12s
         break;
     }
   }
@@ -1128,17 +1133,14 @@ export class PoseidonBehavior {
           this.palmRingAlpha = easeOutCubic(this.subPhaseProgress);
         } else if (t < BUBBLES_WINDUP + BUBBLES_ACTION) {
           this.animSubPhase = 'action';
-          this.subPhaseProgress = clamp01((t - BUBBLES_WINDUP) / BUBBLES_ACTION);
+          const actionElapsed = t - BUBBLES_WINDUP;
+          this.subPhaseProgress = clamp01(actionElapsed / BUBBLES_ACTION);
           this.palmRingAlpha = 1.0;
-          const targetCount = Math.min(
-            this.hydroBubblesTotal,
-            Math.floor(this.subPhaseProgress * this.hydroBubblesTotal) + 1
-          );
+          // Stagger each bubble cleanly by 0.12s (0.00s, 0.12s, 0.24s, 0.36s)
+          const targetCount = Math.min(this.hydroBubblesTotal, Math.floor(actionElapsed / 0.12) + 1);
           while (this.hydroBubblesSpawned < targetCount) {
-            this.spawnHydroBubble(boss, player, this.hydroBubblesSpawned, this.hydroBubblesTotal, isP2);
-            if (this.hydroBubblesSpawned === 0) {
-              cb.onHydroBubbleCast();
-            }
+            this.spawnHydroBubble(boss, this.hydroBubblesSpawned, isP2);
+            cb.onHydroBubbleCast();
             this.hydroBubblesSpawned += 1;
           }
         } else if (t < total) {
@@ -1189,7 +1191,8 @@ export class PoseidonBehavior {
   ): void {
     this.hasTridentInHand = false;
     this.tridentSplitDone = false;
-    const speed = isP2 ? 820 : 690;
+    // 25% slower trident travel speed for clean readability
+    const speed = isP2 ? 615 : 518;
     for (let i = 1; i < this.thrownTridents.length; i++) {
       this.thrownTridents[i].active = false;
     }
@@ -1230,11 +1233,12 @@ export class PoseidonBehavior {
     const lead = this.thrownTridents[0];
     const isP2 = this.state === 'PHASE_2';
 
-    // Split lead trident into 3 tridents flying in 3 different directions shortly after launch!
+    // Split lead trident into 3 wide-spread tridents flying in 3 different directions!
     if (!this.tridentSplitDone && lead.active && lead.phase === 'outgoing' && lead.age >= 0.14) {
       this.tridentSplitDone = true;
-      const speed = isP2 ? 820 : 690;
-      const spreadAngles = [-0.36, 0.36];
+      const speed = isP2 ? 615 : 518;
+      // Wide ±32° spread (0.56 rad) leaves generous dodging lanes between all 3 tridents
+      const spreadAngles = [-0.56, 0.56];
       for (let s = 0; s < spreadAngles.length; s++) {
         const clone = this.thrownTridents[s + 1];
         const ang = spreadAngles[s];
@@ -1301,7 +1305,7 @@ export class PoseidonBehavior {
         const dx = catchX - tr.x;
         const dy = catchY - tr.y;
         const dist = Math.max(1, Math.hypot(dx, dy));
-        const retSpeed = isP2 ? 880 : 760;
+        const retSpeed = isP2 ? 660 : 570;
         tr.vx = (dx / dist) * retSpeed;
         tr.vy = (dy / dist) * retSpeed;
         tr.x += tr.vx * dt;
@@ -1361,7 +1365,7 @@ export class PoseidonBehavior {
       slot.height = 36 + (i % 2) * 8;
       slot.hp = 46;
       slot.maxHp = 46;
-      slot.maxWarning = 0.46 + i * 0.08;
+      slot.maxWarning = (0.46 + i * 0.08) * 0.83;
       slot.warningTimer = slot.maxWarning;
       slot.hitFlashTimer = 0;
       slot.rotation = (Math.random() - 0.5) * 0.5;
@@ -1399,8 +1403,8 @@ export class PoseidonBehavior {
         continue;
       }
 
-      // Gravity-accelerated underwater plummet!
-      r.vy = Math.min(isP2 ? 390 : 320, r.vy + (isP2 ? 480 : 380) * dt);
+      // Gravity-accelerated underwater plummet (+20% faster!)
+      r.vy = Math.min(isP2 ? 468 : 384, r.vy + (isP2 ? 576 : 456) * dt);
       r.y += r.vy * dt;
       r.rotation += r.vRot * dt;
 
@@ -1423,34 +1427,70 @@ export class PoseidonBehavior {
 
   private spawnHydroBubble(
     boss: BossState,
-    player: PlayerState,
     index: number,
-    total: number,
     isP2: boolean
   ): void {
     const slot = this.hydroBubbles.find((b) => !b.active);
     if (!slot) return;
 
-    // Emerge directly from Poseidon's glowing left palm ring!
-    const originX = boss.x - 74;
-    const originY = boss.y - 12;
-    const baseAngle = Math.atan2(player.y - originY, player.x - originX);
-    const fanOff = (index - (total - 1) / 2) * (isP2 ? 0.16 : 0.19);
-    const ang = baseAngle + fanOff;
-    const speed = (isP2 ? 275 : 225) + (index % 2) * 28;
+    // Wide vertical fan (-25°, -8°, +8°, +25°) from Poseidon's outstretched casting palm
+    const fanDeg = [-25, -8, 8, 25][index % 4];
+    const ang = (fanDeg * Math.PI) / 180;
+    const launchSpeed = 380;
+    const originX = boss.x - 135;
+    const originY = boss.y - 18;
 
     slot.active = true;
     slot.x = originX;
     slot.y = originY;
     slot.baseY = originY;
-    slot.vx = Math.cos(ang) * speed;
-    slot.vy = Math.sin(ang) * speed;
-    slot.radius = isP2 ? 21 : 20;
+    slot.vx = -Math.cos(ang) * launchSpeed;
+    slot.vy = Math.sin(ang) * launchSpeed;
+    slot.radius = isP2 ? 23 : 22;
     slot.hp = 42;
     slot.maxHp = 42;
     slot.hitFlashTimer = 0;
     slot.age = 0;
-    slot.wobblePhase = index * 1.3;
+    slot.maxAge = isP2 ? 2.15 : 2.55;
+    slot.wobblePhase = index * 1.6;
+  }
+
+  private detonateHydroBubble(
+    b: PoseidonHydroBubble,
+    isP2: boolean,
+    cb: PoseidonBehaviorCallbacks
+  ): void {
+    b.active = false;
+    cb.onHydroBubbleBurst();
+    cb.spawnExplosion(b.x, b.y, '#ff9d2e', 12);
+    cb.spawnParticle({
+      x: b.x,
+      y: b.y,
+      vx: 0,
+      vy: 0,
+      size: b.radius * 2.2,
+      life: 0.24,
+      color: '#7ae5ff',
+      shape: 'ring',
+    });
+
+    // Burst into radial water needles!
+    const needles = isP2 ? 6 : 5;
+    const needleSpeed = isP2 ? 310 : 265;
+    const baseAngle = b.wobblePhase;
+    for (let k = 0; k < needles; k++) {
+      const a = baseAngle + (k / needles) * Math.PI * 2;
+      cb.spawnProjectile({
+        x: b.x,
+        y: b.y,
+        vx: Math.cos(a) * needleSpeed,
+        vy: Math.sin(a) * needleSpeed,
+        radius: 7,
+        color: '#7ae5ff',
+        outlineColor: '#081b2c',
+        shape: 'water_arc',
+      });
+    }
   }
 
   private updateHydroBubbles(
@@ -1458,23 +1498,46 @@ export class PoseidonBehavior {
     player: PlayerState,
     cb: PoseidonBehaviorCallbacks
   ): void {
+    const isP2 = this.state === 'PHASE_2';
+    // Exact exponential water drag matching vx *= 0.96 per 60fps frame
+    const drag = Math.pow(0.96, dt * 60);
     for (const b of this.hydroBubbles) {
       if (!b.active) continue;
       b.age += dt;
       b.hitFlashTimer = Math.max(0, b.hitFlashTimer - dt);
+
+      // Smooth exponential water drag settling down to ~85 px/s slow drift
+      const speed = Math.hypot(b.vx, b.vy);
+      if (speed > 85) {
+        b.vx *= drag;
+        b.vy *= drag;
+        const newSpeed = Math.hypot(b.vx, b.vy);
+        if (newSpeed < 85 && newSpeed > 0.01) {
+          const scale = 85 / newSpeed;
+          b.vx *= scale;
+          b.vy *= scale;
+        }
+      }
+
       b.x += b.vx * dt;
-      b.baseY += b.vy * dt;
-      b.y = b.baseY + Math.sin(b.age * 5.2 + b.wobblePhase) * 14;
+      b.baseY = Math.max(54, Math.min(PLAY_FLOOR_Y - 34, b.baseY + b.vy * dt));
+      b.y = b.baseY + Math.sin(b.age * 4.6 + b.wobblePhase) * 8;
 
       if (b.x < -50 || b.y < -50 || b.y > VIRTUAL_HEIGHT + 50) {
         b.active = false;
         continue;
       }
 
+      if (b.age >= b.maxAge) {
+        this.detonateHydroBubble(b, isP2, cb);
+        continue;
+      }
+
       if (Math.hypot(player.x - b.x, player.y - b.y) <= b.radius * 0.84 + player.radius) {
         b.active = false;
         cb.onDamagePlayer();
-        cb.spawnExplosion(b.x, b.y, '#7ae5ff', 10);
+        cb.onHydroBubbleBurst();
+        cb.spawnExplosion(b.x, b.y, '#ff9d2e', 10);
       }
     }
   }
@@ -1635,6 +1698,7 @@ export class PoseidonBehavior {
     slot.wigglePhase = Math.random() * Math.PI * 2;
     slot.wiggleAmp = 9 + Math.random() * 3;
     slot.size = 0.88 + Math.random() * 0.24;
+    slot.colorIndex = Math.floor(Math.random() * 6);
     slot.age = 0;
   }
 
@@ -1707,7 +1771,7 @@ export class PoseidonBehavior {
         b.hitFlashTimer = 0.08;
         if (b.hp <= 0) {
           b.active = false;
-          cb.onFishPop();
+          cb.onHydroBubbleBurst();
           cb.addSuperCharge(8);
           cb.spawnExplosion(b.x, b.y, '#7ae5ff', 8);
         } else {

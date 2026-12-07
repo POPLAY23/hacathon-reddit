@@ -7966,20 +7966,20 @@ export class CartoonRenderer {
       } else if (sub === 'roar') {
         const e = Math.min(1, sp * 1.4);
         poseKey = 'cast';
-        offX = Math.sin(time * 48) * 3.5;
-        offY = 16 - 42 * e;
+        offX = Math.sin(time * 54) * 5;
+        offY = 16 - 48 * e;
         rot = 0.08 * e;
-        sx = 0.92 + 0.18 * e;
-        sy = 0.9 + 0.2 * e;
-        tailWaveAmp = 16;
+        sx = 0.94 + 0.3 * e;
+        sy = 0.92 + 0.32 * e;
+        tailWaveAmp = 18;
         crownFlash = 1;
       } else {
         const e = sp;
         poseKey = e < 0.4 ? 'cast' : 'idle';
-        offY = -24 * (1 - e);
-        sx = 1.1 - 0.1 * e;
-        sy = 1.1 - 0.1 * e;
-        crownFlash = 0.9;
+        offY = -32 * (1 - e);
+        sx = 1.24 - 0.19 * e;
+        sy = 1.24 - 0.19 * e;
+        crownFlash = 0.95;
       }
     }
 
@@ -7997,34 +7997,83 @@ export class CartoonRenderer {
       ctx.restore();
     }
 
-    // Massive Phase 2 Abyssal Roar expanding cyan-white pressure shockwave!
-    if (shockwave > 0.01 && shockwave < 1) {
+    // Dramatic Phase 2 Transformation vortex suction rings during COIL stage
+    if (animState === 'PHASE_2_TRANSITION' && (sub === 'coil' || sub === 'roar')) {
       ctx.save();
-      const swR = 45 + shockwave * 420;
-      ctx.globalAlpha = (1 - shockwave) * 0.9;
-      ctx.strokeStyle = '#6cf7ff';
-      ctx.lineWidth = 12 * (1 - shockwave) + 2;
+      const vR = sub === 'coil' ? 230 * (1 - sp * 0.55) : 140 + sp * 120;
+      const vGrad = ctx.createRadialGradient(0, 0, 20, 0, 0, vR);
+      vGrad.addColorStop(0, 'rgba(130, 255, 255, 0.55)');
+      vGrad.addColorStop(0.55, 'rgba(28, 175, 225, 0.28)');
+      vGrad.addColorStop(1, 'rgba(5, 20, 40, 0)');
+      ctx.fillStyle = vGrad;
       ctx.beginPath();
-      ctx.arc(0, -10, swR, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 5 * (1 - shockwave) + 1;
-      ctx.beginPath();
-      ctx.arc(0, -10, swR * 0.86, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.arc(0, 0, vR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(time * (sub === 'coil' ? -8 : 11));
+      ctx.strokeStyle = sub === 'coil' ? '#7af7ff' : '#fff29e';
+      ctx.lineWidth = 4.5;
+      for (let ring = 0; ring < 3; ring++) {
+        ctx.globalAlpha = 0.65 - ring * 0.16;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(36, vR * (0.45 + ring * 0.24)), ring * 1.4, ring * 1.4 + 2.4);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
-    // Phase 2 permanent bioluminescent abyssal aura behind Poseidon
+    // Massive Phase 2 Abyssal Roar: TRIPLE expanding cyan-white-gold shockwaves + jagged lightning bolts!
+    if (shockwave > 0.01 && shockwave < 1) {
+      ctx.save();
+      const swR = 50 + shockwave * 560;
+      ctx.globalAlpha = (1 - shockwave) * 0.95;
+      ctx.strokeStyle = '#6cf7ff';
+      ctx.lineWidth = 18 * (1 - shockwave) + 3;
+      ctx.beginPath();
+      ctx.arc(0, -10, swR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 8 * (1 - shockwave) + 2;
+      ctx.beginPath();
+      ctx.arc(0, -10, swR * 0.84, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffe875';
+      ctx.lineWidth = 5 * (1 - shockwave) + 1.5;
+      ctx.beginPath();
+      ctx.arc(0, -10, swR * 0.68, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Radiating jagged underwater lightning arcs bursting out from Poseidon
+      if (shockwave < 0.72) {
+        ctx.strokeStyle = '#d4ffff';
+        ctx.lineWidth = 3.5;
+        for (let b = 0; b < 6; b++) {
+          const ang = (b / 6) * Math.PI * 2 + Math.floor(time * 24) * 0.25;
+          const len = 110 + shockwave * 240;
+          const midX = Math.cos(ang + 0.14) * len * 0.55;
+          const midY = Math.sin(ang + 0.14) * len * 0.55;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * 32, Math.sin(ang) * 32);
+          ctx.lineTo(midX, midY);
+          ctx.lineTo(Math.cos(ang) * len, Math.sin(ang) * len);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Phase 2 permanent bioluminescent abyssal aura + subtle crackling arcs behind Poseidon
     if (isP2 && !boss.defeated) {
       const auraPulse = 0.5 + 0.5 * Math.sin(time * 8.5);
-      const auraGrad = ctx.createRadialGradient(0, -10, 26, 0, 12, 172 + auraPulse * 18);
-      auraGrad.addColorStop(0, `rgba(74, 245, 255, ${0.28 + auraPulse * 0.14})`);
-      auraGrad.addColorStop(0.55, `rgba(38, 160, 210, ${0.12 + auraPulse * 0.08})`);
+      const auraGrad = ctx.createRadialGradient(0, -10, 30, 0, 12, 200 + auraPulse * 24);
+      auraGrad.addColorStop(0, `rgba(92, 250, 255, ${0.38 + auraPulse * 0.18})`);
+      auraGrad.addColorStop(0.55, `rgba(38, 175, 225, ${0.18 + auraPulse * 0.1})`);
       auraGrad.addColorStop(1, 'rgba(10, 40, 80, 0)');
       ctx.fillStyle = auraGrad;
       ctx.beginPath();
-      ctx.arc(0, 12, 182, 0, Math.PI * 2);
+      ctx.arc(0, 12, 215, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -8394,50 +8443,103 @@ export class CartoonRenderer {
     }
   }
 
-  /** HYDRO_BUBBLES: Pressurized glowing cyan hydro-bubbles launched sequentially from Poseidon's palm! */
+  /**
+   * HYDRO_BUBBLES: Pressurized explosive hydro-bubbles with translucent cyan shell, dark-blue/white rim,
+   * growing amber-orange pressurized core (#ff9d2e), organic ±8% squash-stretch wobble, and final 0.5s
+   * vibration + rapid red-white detonation warning flash!
+   */
   private drawPoseidonHydroBubbles(
     ctx: CanvasRenderingContext2D,
     poseidon: PoseidonRenderState,
-    ink: string,
+    _ink: string,
     time: number
   ): void {
     for (let i = 0; i < poseidon.hydroBubbles.length; i++) {
       const b = poseidon.hydroBubbles[i];
       if (!b.active) continue;
       const flash = b.hitFlashTimer > 0;
-      const pulse = 1 + Math.sin(time * 12 + b.wobblePhase) * 0.06;
+      const maxAge = Math.max(0.5, b.maxAge || 2.5);
+      const pressure = Math.max(0, Math.min(1, b.age / maxAge));
+      const remaining = Math.max(0, maxAge - b.age);
+      const critical = remaining <= 0.5;
+      const criticalFlashWhite = critical && Math.floor(time * 28 + i) % 2 === 0;
+
+      // Subtle ±8% organic squash-and-stretch wobble + last-0.5s high-frequency vibration jitter
+      const wobble = Math.sin(time * (critical ? 24 : 9.5) + b.wobblePhase);
+      const scaleX = 1 + wobble * 0.08;
+      const scaleY = 1 - wobble * 0.08;
+      const vibX = critical ? Math.sin(time * 95 + b.wobblePhase) * 3.2 : 0;
+      const vibY = critical ? Math.cos(time * 88 + b.wobblePhase) * 3.2 : 0;
 
       ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.scale(pulse, pulse);
+      ctx.translate(b.x + vibX, b.y + vibY);
+      ctx.scale(scaleX, scaleY);
 
+      // Soft outer pressurized glow (shifts amber-red when about to detonate)
       const aura = ctx.createRadialGradient(0, 0, b.radius * 0.2, 0, 0, b.radius * 1.65);
-      aura.addColorStop(0, 'rgba(180, 254, 255, 0.65)');
-      aura.addColorStop(0.55, 'rgba(54, 218, 245, 0.32)');
+      aura.addColorStop(
+        0,
+        critical
+          ? 'rgba(255, 72, 62, 0.58)'
+          : `rgba(255, 157, 46, ${0.22 + pressure * 0.34})`
+      );
+      aura.addColorStop(0.55, 'rgba(122, 229, 255, 0.22)');
       aura.addColorStop(1, 'rgba(20, 140, 200, 0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
       ctx.arc(0, 0, b.radius * 1.65, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = flash ? '#ffffff' : 'rgba(104, 236, 255, 0.62)';
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 3;
+      // Translucent cyan outer shell (rgba(122, 229, 255, 0.25)) + crisp dark-blue outer rim
+      ctx.fillStyle = flash ? 'rgba(255, 255, 255, 0.8)' : 'rgba(122, 229, 255, 0.25)';
+      ctx.strokeStyle = '#082c46';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Inner pressurized ring & glossy highlight
-      ctx.strokeStyle = 'rgba(235, 255, 255, 0.85)';
-      ctx.lineWidth = 2;
+      // Crisp inner white rim highlight around shell
+      ctx.strokeStyle = 'rgba(236, 252, 255, 0.82)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(0, 0, b.radius * 0.62, 0, Math.PI * 2);
+      ctx.arc(0, 0, b.radius - 2.6, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
+      // Growing & pulsing glowing amber-orange pressurized core (#ff9d2e -> rapid red-white flash in last 0.5s!)
+      const corePulse = 1 + Math.sin(time * (critical ? 32 : 14) + b.wobblePhase) * 0.14;
+      const coreR = b.radius * (0.24 + pressure * 0.38) * corePulse;
+      const coreCol = flash || criticalFlashWhite ? '#ffffff' : critical ? '#ff2a38' : '#ff9d2e';
+
+      const coreGrad = ctx.createRadialGradient(0, 0, coreR * 0.15, 0, 0, coreR * 1.35);
+      coreGrad.addColorStop(0, criticalFlashWhite ? '#ffffff' : '#fff0b8');
+      coreGrad.addColorStop(0.5, coreCol);
+      coreGrad.addColorStop(1, 'rgba(255, 110, 20, 0)');
+      ctx.fillStyle = coreGrad;
       ctx.beginPath();
-      ctx.ellipse(-b.radius * 0.34, -b.radius * 0.34, b.radius * 0.28, b.radius * 0.14, -0.6, 0, Math.PI * 2);
+      ctx.arc(0, 0, coreR * 1.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = coreCol;
+      ctx.strokeStyle = '#082c46';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, coreR * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glossy top-left bubble specular highlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.beginPath();
+      ctx.ellipse(
+        -b.radius * 0.38,
+        -b.radius * 0.36,
+        b.radius * 0.28,
+        b.radius * 0.13,
+        -0.65,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
 
       ctx.restore();
@@ -9107,8 +9209,8 @@ export class CartoonRenderer {
   }
 
   /**
-   * POSEIDON ATTACK 3 SWARM: 12-16 stylized bold-outlined teal-and-silver barracudas/piranhas
-   * with glowing eyes, sleek fins, fluttering tails, and crisp hit-flash!
+   * POSEIDON ATTACK 3 SWARM: Vibrant multi-colored stylized reef/abyssal fish
+   * with random fishy palettes, sleek fins, fluttering tails, and crisp hit-flash!
    */
   private drawPoseidonFishSwarm(
     ctx: CanvasRenderingContext2D,
@@ -9116,12 +9218,23 @@ export class CartoonRenderer {
     ink: string,
     time: number
   ): void {
+    // 6 distinct vibrant fishy palettes: [body, dorsalFin, tailFin, belly, eye]
+    const fishPalettes: readonly [string, string, string, string, string][] = [
+      ['#ff7338', '#e04f1e', '#c93e14', '#ffe3c4', '#fff27a'], // Coral Clownfish
+      ['#2ad4d8', '#1ca8b8', '#147f94', '#d6fbff', '#ffe85c'], // Reef Turquoise
+      ['#ffd13b', '#e6a817', '#c7850c', '#fff7cc', '#7ef9ff'], // Sunburst Tang
+      ['#f554a6', '#cc2f82', '#a81e68', '#ffd6eb', '#fff27a'], // Magenta Anthias
+      ['#4fd96c', '#2eb353', '#1e8c40', '#d8ffe0', '#ffe85c'], // Emerald Wrasse
+      ['#3b8eff', '#2466d6', '#184bb0', '#d4e8ff', '#ffe85c'], // Electric Blue Tang
+    ];
+
     for (let i = 0; i < poseidon.fishSwarm.length; i++) {
       const f = poseidon.fishSwarm[i];
       if (!f.active) continue;
 
       const flash = f.hitFlashTimer > 0;
       const tailWag = Math.sin(time * 28 + f.wigglePhase) * 5;
+      const [bodyCol, finCol, tailCol, bellyCol, eyeCol] = fishPalettes[(f.colorIndex ?? i) % fishPalettes.length];
 
       ctx.save();
       ctx.translate(f.x, f.y);
@@ -9132,7 +9245,7 @@ export class CartoonRenderer {
       ctx.lineJoin = 'round';
 
       // Forked darting tail fin (trailing at -X since angle points along velocity +X)
-      ctx.fillStyle = flash ? '#ffffff' : '#1f8ea6';
+      ctx.fillStyle = flash ? '#ffffff' : tailCol;
       ctx.beginPath();
       ctx.moveTo(-13, 0);
       ctx.lineTo(-26, -9 + tailWag);
@@ -9142,8 +9255,8 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Sharp dorsal & pectoral fins
-      ctx.fillStyle = flash ? '#ffffff' : '#26aac4';
+      // Sharp dorsal fin
+      ctx.fillStyle = flash ? '#ffffff' : finCol;
       ctx.beginPath();
       ctx.moveTo(-4, -7);
       ctx.lineTo(-12, -14);
@@ -9152,10 +9265,10 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Sleek teal-and-silver barracuda/piranha torso
-      ctx.fillStyle = flash ? '#ffffff' : '#2db4cc';
+      // Sleek stylized fish torso
+      ctx.fillStyle = flash ? '#ffffff' : bodyCol;
       ctx.beginPath();
-      ctx.moveTo(19, 0); // Sharp pointed snout
+      ctx.moveTo(19, 0);
       ctx.quadraticCurveTo(8, -11, -15, -3);
       ctx.lineTo(-15, 3);
       ctx.quadraticCurveTo(8, 11, 19, 0);
@@ -9163,9 +9276,9 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Gleaming silver belly & fierce jagged teeth accent
+      // Pale belly highlight & gill slash
       if (!flash) {
-        ctx.fillStyle = '#d6f4f8';
+        ctx.fillStyle = bellyCol;
         ctx.beginPath();
         ctx.moveTo(15, 1);
         ctx.quadraticCurveTo(4, 8, -12, 2);
@@ -9173,7 +9286,6 @@ export class CartoonRenderer {
         ctx.closePath();
         ctx.fill();
 
-        // Dark gill slash
         ctx.strokeStyle = ink;
         ctx.lineWidth = 1.8;
         ctx.beginPath();
@@ -9182,8 +9294,8 @@ export class CartoonRenderer {
         ctx.stroke();
       }
 
-      // Fierce glowing cyan-yellow eye
-      ctx.fillStyle = flash ? '#ffffff' : '#ffe85c';
+      // Bright eye
+      ctx.fillStyle = flash ? '#ffffff' : eyeCol;
       ctx.strokeStyle = ink;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
