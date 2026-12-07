@@ -43,26 +43,26 @@ const TRANSITION_COIL_END = 1.3;
 const TRANSITION_ROAR_END = 1.9;
 const TRANSITION_TOTAL_DUR = 2.3;
 
-// Attack animation exact timings (Windup / Action / Recovery)
-const OBELISK_WINDUP = 0.35;
-const OBELISK_ACTION = 0.25;
-const OBELISK_RECOVERY = 0.30; // Total 0.90s
+// Attack animation exact timings (Windup / Action / Recovery — snappy boss-rush cadence)
+const OBELISK_WINDUP = 0.28;
+const OBELISK_ACTION = 0.22;
+const OBELISK_RECOVERY = 0.20; // Total 0.70s
 
-const THROW_WINDUP = 0.60;
-const THROW_ACTION = 0.15; // Total 0.75s -> EMPTY_HANDED -> TRIDENT_CATCH (0.25s)
-const CATCH_DURATION = 0.25;
+const THROW_WINDUP = 0.48;
+const THROW_ACTION = 0.14; // Total 0.62s -> EMPTY_HANDED -> TRIDENT_CATCH (0.18s)
+const CATCH_DURATION = 0.18;
 
-const FISH_WINDUP = 0.40;
-const FISH_ACTION = 0.30;
-const FISH_RECOVERY = 0.30; // Total 1.00s
+const FISH_WINDUP = 0.32;
+const FISH_ACTION = 0.26;
+const FISH_RECOVERY = 0.20; // Total 0.78s
 
-const SLAM_WINDUP = 0.50;
-const SLAM_ACTION = 0.25;
-const SLAM_RECOVERY = 0.35; // Total 1.10s
+const SLAM_WINDUP = 0.38;
+const SLAM_ACTION = 0.22;
+const SLAM_RECOVERY = 0.22; // Total 0.82s
 
-const RIPTIDE_WINDUP = 0.40;
-const RIPTIDE_ACTION = 0.30;
-const RIPTIDE_RECOVERY = 0.28; // Total 0.98s
+const RIPTIDE_WINDUP = 0.34;
+const RIPTIDE_ACTION = 0.26;
+const RIPTIDE_RECOVERY = 0.20; // Total 0.80s
 const RIPTIDE_LANES: readonly { y: number; height: number }[] = [
   { y: 54, height: 134 },  // Top lane
   { y: 194, height: 134 }, // Middle lane
@@ -212,7 +212,7 @@ export class PoseidonBehavior {
   private pendingRiptideLane: 0 | 1 | 2 = 1;
 
   // Attack scheduler
-  private attackCooldown = 0.9;
+  private attackCooldown = 0.45;
   private activeMove: PoseidonMoveKind | null = null;
   private moveTimer = 0;
   private moveActionTriggered = false;
@@ -462,7 +462,7 @@ export class PoseidonBehavior {
     this.slamImpactAlpha = 0;
     this.palmRingAlpha = 0;
 
-    this.attackCooldown = 0.85;
+    this.attackCooldown = 0.45;
     this.activeMove = null;
     this.moveTimer = 0;
     this.moveActionTriggered = false;
@@ -789,7 +789,7 @@ export class PoseidonBehavior {
       this.throwTargetLineAlpha = Math.max(0, this.throwTargetLineAlpha - dt * 6);
       this.tridentGlow = isP2 ? 0.85 : 0.24 + 0.1 * Math.sin(this.time * 3);
 
-      const cadence = isP2 ? 1.25 : 1.0;
+      const cadence = isP2 ? 1.35 : 1.0;
       this.attackCooldown -= dt * cadence;
       if (this.attackCooldown <= 0) {
         this.startNextMove(player, isP2, cb);
@@ -965,7 +965,7 @@ export class PoseidonBehavior {
         boss.maxHp = BOSS_PHASE2_HP;
         boss.hp = BOSS_PHASE2_HP;
       }
-      this.attackCooldown = 0.55;
+      this.attackCooldown = 0.3;
       this.rotationIndex = 0;
       cb.onAwakenComplete();
     }
@@ -1206,11 +1206,11 @@ export class PoseidonBehavior {
     this.coilTightness = 0;
     this.attackCooldown = quickFollowUp
       ? isP2
-        ? 0.85
-        : 1.1
+        ? 0.26
+        : 0.42
       : isP2
-        ? 1.15 + Math.random() * 0.25
-        : 1.45 + Math.random() * 0.3;
+        ? 0.34 + Math.random() * 0.16
+        : 0.58 + Math.random() * 0.2;
   }
 
   private hasActiveThrownTrident(): boolean {
