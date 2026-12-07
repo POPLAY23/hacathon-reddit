@@ -8435,7 +8435,7 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  /** Horizontal gold-cyan target warning line during TRIDENT_THROW windup (0.60s). */
+  /** Triple-line gold-cyan trajectory warning showing exact 3-way split during TRIDENT_THROW windup. */
   private drawPoseidonThrowTelegraph(
     ctx: CanvasRenderingContext2D,
     boss: BossState,
@@ -8446,21 +8446,77 @@ export class CartoonRenderer {
     const y = poseidon.throwTargetY;
     const alpha = poseidon.throwTargetLineAlpha;
     const pulse = 0.65 + 0.35 * Math.sin(time * 26);
+    const isP2 = poseidon.state === 'PHASE_2';
+    const startX = boss.x - 62;
+    const splitX = Math.max(120, boss.x - 110 - (isP2 ? 615 : 518) * 0.14);
+    const minY = 54;
+    const maxY = VIRTUAL_HEIGHT - GROUND_HEIGHT - 38;
+    const angles = [0, -0.56, 0.56];
 
     ctx.save();
     ctx.globalAlpha = alpha * pulse;
-    ctx.fillStyle = 'rgba(122, 240, 255, 0.14)';
-    ctx.fillRect(0, y - 14, boss.x - 40, 28);
 
+    // 1. Short trunk corridor from Poseidon's hand to the 3-way split node
+    ctx.fillStyle = 'rgba(122, 240, 255, 0.16)';
+    ctx.fillRect(splitX, y - 12, Math.max(0, startX - splitX), 24);
     ctx.strokeStyle = '#ffe875';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([16, 10]);
+    ctx.lineWidth = 3.2;
+    ctx.setLineDash([14, 9]);
     ctx.lineDashOffset = time * 180;
     ctx.beginPath();
-    ctx.moveTo(boss.x - 52, y);
-    ctx.lineTo(12, y);
+    ctx.moveTo(startX, y);
+    ctx.lineTo(splitX, y);
     ctx.stroke();
+
+    // 2. Three diverging trajectory lanes (straight center + upper -32° + lower +32°)
+    for (let i = 0; i < angles.length; i++) {
+      const ang = angles[i];
+      const dx = -Math.cos(ang);
+      const dy = Math.sin(ang);
+      let tMax = (12 - splitX) / dx; // distance to left edge x = 12
+      if (dy < -0.001) tMax = Math.min(tMax, (minY - y) / dy);
+      if (dy > 0.001) tMax = Math.min(tMax, (maxY - y) / dy);
+      tMax = Math.max(40, tMax);
+      const endX = splitX + dx * tMax;
+      const endY = y + dy * tMax;
+
+      // Soft translucent cyan warning ribbon along each trajectory
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(122, 240, 255, 0.16)';
+      ctx.lineWidth = 22;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(splitX, y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Crisp dashed gold trajectory line
+      ctx.strokeStyle = i === 0 ? '#ffe875' : '#9cf8ff';
+      ctx.lineWidth = i === 0 ? 3.2 : 2.6;
+      ctx.setLineDash([16, 10]);
+      ctx.lineDashOffset = time * 190;
+      ctx.beginPath();
+      ctx.moveTo(splitX, y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+    }
+
+    // 3. Glowing split-point diamond marker so the 3-way fork reads instantly
     ctx.setLineDash([]);
+    ctx.fillStyle = '#fff399';
+    ctx.strokeStyle = '#081a28';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(splitX, y - 9);
+    ctx.lineTo(splitX + 9, y);
+    ctx.lineTo(splitX, y + 9);
+    ctx.lineTo(splitX - 9, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
     ctx.restore();
   }
 

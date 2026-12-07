@@ -27,6 +27,8 @@ type SampleKey =
   | 'kitsunePhase2Burst'
   | 'kitsuneAmbience'
   | 'poseidonPhase2Roar'
+  | 'poseidonTridentSwirl'
+  | 'poseidonFishWave'
   | 'poseidonBubbleLaunch'
   | 'poseidonBubbleBurst';
 
@@ -379,6 +381,8 @@ export class RetroAudio {
       { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
       { key: 'kitsuneAmbience', url: '/sfx/kitsune/kitsune_ambience.mp3' },
       { key: 'poseidonPhase2Roar', url: '/sfx/poseidon/poseidon_phase2_roar.mp3' },
+      { key: 'poseidonTridentSwirl', url: '/sfx/poseidon/poseidon_trident_swirl.mp3' },
+      { key: 'poseidonFishWave', url: '/sfx/poseidon/poseidon_fish_wave.mp3' },
       { key: 'poseidonBubbleLaunch', url: '/sfx/poseidon/poseidon_bubble_launch.mp3' },
       { key: 'poseidonBubbleBurst', url: '/sfx/poseidon/poseidon_bubble_burst.mp3' },
     ];
@@ -3084,7 +3088,9 @@ export class RetroAudio {
   }
 
   /** Filtered white-noise water-rush whoosh layered with rapid subtle bubble pops for the Diagonal Fish Swarm. */
+  /** Sweeping diagonal underwater fish-wave rush (ElevenLabs MP3 if present, else procedural). */
   public playFishSwarm(): void {
+    if (this.playDecodedSample('poseidonFishWave', 0.92)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3224,8 +3230,9 @@ export class RetroAudio {
     humLfo.stop(now + 0.64);
   }
 
-  /** Intense churning vortex trident launch whoosh + tri-split whirlpool swirl. */
+  /** Intense churning vortex trident launch whoosh + tri-split whirlpool swirl (ElevenLabs MP3 if present). */
   public playTridentThrow(): void {
+    if (this.playDecodedSample('poseidonTridentSwirl', 0.94)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
