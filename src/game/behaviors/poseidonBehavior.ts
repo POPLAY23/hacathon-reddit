@@ -666,12 +666,31 @@ export class PoseidonBehavior {
       if (this.shockwaveProgress >= 1) this.shockwaveProgress = 0;
     }
 
-    // Idle hover baseline: ±10px over 2.4s cycle (faster & punchier in Phase 2!)
+    // Living underwater figure-8 swim motion so Poseidon glides smoothly through the arena instead of hovering on one X!
     const hoverPeriod = isP2 ? 1.85 : 2.4;
-    const hoverAmp = isP2 ? 12 : 10;
+    const hoverAmp = isP2 ? 16 : 12;
+    const swimOmega = (Math.PI * 2) / hoverPeriod;
+    const swimX = Math.sin(this.time * swimOmega * 0.5) * (isP2 ? 22 : 15);
+    const swimY = Math.sin(this.time * swimOmega) * hoverAmp;
     boss.baseY = POSEIDON_REST_Y;
-    boss.x = POSEIDON_REST_X;
-    boss.y = boss.baseY + Math.sin(this.time * ((Math.PI * 2) / hoverPeriod)) * hoverAmp;
+    boss.x = POSEIDON_REST_X + swimX;
+    boss.y = boss.baseY + swimY;
+
+    // Gentle fluke-tail swim bubbles trailing off Poseidon's tail as he glides
+    if (Math.random() < (isP2 ? 0.34 : 0.2)) {
+      cb.spawnParticle({
+        x: boss.x - 95 + (Math.random() - 0.5) * 34,
+        y: boss.y + 92 + (Math.random() - 0.5) * 28,
+        vx: -28 - Math.random() * 24,
+        vy: -36 - Math.random() * 34,
+        size: 3.2 + Math.random() * 3.8,
+        life: 0.45 + Math.random() * 0.3,
+        color: '#8cf6ff',
+        shape: 'bubble',
+        outline: true,
+        gravity: -40,
+      });
+    }
 
     // 3. Delayed second diagonal lane for Phase 2 Crossing X-Pattern Fish Swarm (0.6s after first)
     if (this.pendingSecondFishLaneTimer > 0) {

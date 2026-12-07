@@ -198,6 +198,10 @@ export class CartoonRenderer {
   private poseidonBodyFlashCanvas: HTMLCanvasElement | null = null;
   private poseidonEmptySprite: HTMLImageElement | null = null;
   private poseidonEmptyFlashCanvas: HTMLCanvasElement | null = null;
+  private poseidonCastSprite: HTMLImageElement | null = null;
+  private poseidonCastFlashCanvas: HTMLCanvasElement | null = null;
+  private poseidonSlamSprite: HTMLImageElement | null = null;
+  private poseidonSlamFlashCanvas: HTMLCanvasElement | null = null;
   private poseidonTridentSprite: HTMLImageElement | null = null;
   private kitsuneTailLastTime = -1;
   private kitsuneTailWeights: Record<KitsuneTailMode, number> = {
@@ -364,6 +368,20 @@ export class CartoonRenderer {
     emptyImg.onload = () => {
       this.poseidonEmptySprite = emptyImg;
       this.poseidonEmptyFlashCanvas = this.bakeWhiteFlashCanvas(emptyImg);
+    };
+
+    const castImg = new Image();
+    castImg.src = '/sprites/poseidon-pose-cast.png';
+    castImg.onload = () => {
+      this.poseidonCastSprite = castImg;
+      this.poseidonCastFlashCanvas = this.bakeWhiteFlashCanvas(castImg);
+    };
+
+    const slamImg = new Image();
+    slamImg.src = '/sprites/poseidon-pose-slam.png';
+    slamImg.onload = () => {
+      this.poseidonSlamSprite = slamImg;
+      this.poseidonSlamFlashCanvas = this.bakeWhiteFlashCanvas(slamImg);
     };
 
     const tridentImg = new Image();
@@ -7784,153 +7802,183 @@ export class CartoonRenderer {
     const palmRingAlpha = poseidon ? poseidon.palmRingAlpha : 0;
     const effectiveFlash = flash || Boolean(poseidon?.staggerFlash);
 
-    // Compute per-attack Windup -> Action -> Recovery animation choreography directly on the photo sprite!
+    // Choose distinct hand-crafted pose sprite (different arm & fish-tail positions per attack phase!)
+    // + grounded body lunge, squash-stretch, and live sinusoidal fish-tail wave!
+    type PoseidonPoseKey = 'idle' | 'empty' | 'cast' | 'slam';
+    const hasTrident = poseidon ? poseidon.hasTridentInHand : true;
+    let poseKey: PoseidonPoseKey = hasTrident ? 'idle' : 'empty';
     let offX = 0;
     let offY = 0;
-    let rot = Math.sin(coilPhase * 0.7) * (isP2 ? 0.038 : 0.024);
-    let sx = 1 + Math.sin(time * (isP2 ? 3.8 : 2.6)) * 0.018;
-    let sy = 1 - Math.sin(time * (isP2 ? 3.8 : 2.6)) * 0.018;
+    let rot = Math.sin(coilPhase * 0.7) * (isP2 ? 0.032 : 0.02);
+    let sx = 1 + Math.sin(time * (isP2 ? 3.8 : 2.6)) * 0.016;
+    let sy = 1 - Math.sin(time * (isP2 ? 3.8 : 2.6)) * 0.016;
+    let tailWaveAmp = isP2 ? 9.5 : 6.5;
     let crownFlash = isP2 ? 0.85 : 0;
     let recallRingAlpha = 0;
 
     if (animState === 'OBELISK_SUMMON') {
       if (sub === 'windup') {
         const e = Math.sin(sp * Math.PI * 0.5);
-        offY = -22 * e;
-        rot = 0.22 * e;
-        sx = 1 - 0.06 * e;
-        sy = 1 + 0.08 * e;
+        poseKey = 'cast';
+        offX = 14 * e;
+        offY = -28 * e;
+        rot = 0.08 * e;
+        sx = 1 - 0.05 * e;
+        sy = 1 + 0.07 * e;
+        tailWaveAmp = 10;
         crownFlash = Math.max(crownFlash, e);
       } else if (sub === 'action') {
         const e = Math.min(1, sp * 1.7);
-        offY = -22 + 46 * e;
-        rot = 0.22 - 0.46 * e;
-        sx = 1 + 0.12 * e;
-        sy = 1 - 0.11 * e;
+        poseKey = 'slam';
+        offX = -26 * e;
+        offY = -12 + 44 * e;
+        rot = -0.1 * e;
+        sx = 1 + 0.09 * e;
+        sy = 1 - 0.08 * e;
+        tailWaveAmp = 13;
         crownFlash = 1;
       } else {
         const e = sp;
-        offY = 24 * (1 - e);
-        rot = -0.24 * (1 - e);
-        sx = 1 + 0.12 * (1 - e);
-        sy = 1 - 0.11 * (1 - e);
+        poseKey = e < 0.35 ? 'slam' : 'idle';
+        offX = -26 * (1 - e);
+        offY = 26 * (1 - e);
+        rot = -0.08 * (1 - e);
+        tailWaveAmp = 9;
       }
     } else if (animState === 'TRIDENT_THROW') {
       if (sub === 'windup') {
         const e = Math.sin(sp * Math.PI * 0.5);
-        offX = 24 * e;
-        // Rotate +0.43 rad so the diagonal trident in poseidon-body.png aligns straight horizontal at player's Y!
-        rot = 0.43 * e;
-        sx = 1 - 0.05 * e;
-        sy = 1 + 0.05 * e;
+        poseKey = 'cast'; // Overhead horizontal trident aim + outstretched targeting palm!
+        offX = 28 * e;
+        offY = -10 * e;
+        rot = 0.06 * e;
+        sx = 1 - 0.04 * e;
+        sy = 1 + 0.04 * e;
+        tailWaveAmp = 11;
       } else {
-        // Explosive forward throw lunge!
         const e = Math.sin(sp * Math.PI * 0.5);
-        offX = 24 - 66 * e;
-        rot = 0.43 - 0.65 * e;
-        sx = 1 + 0.14 * e;
-        sy = 1 - 0.08 * e;
+        poseKey = hasTrident ? 'cast' : 'empty';
+        offX = 28 - 70 * e;
+        rot = -0.1 * e;
+        sx = 1 + 0.1 * e;
+        sy = 1 - 0.06 * e;
+        tailWaveAmp = 14;
       }
     } else if (animState === 'EMPTY_HANDED') {
-      // Magnetic recall stance while the thrown photo-trident streaks out & boomerangs back!
-      offX = -14;
-      rot = -0.1 + Math.sin(time * 8) * 0.028;
-      sx = 1.02 + Math.sin(time * 9) * 0.018;
-      sy = 0.98 - Math.sin(time * 9) * 0.018;
-      recallRingAlpha = 0.9;
+      poseKey = 'empty';
+      offX = -22 + Math.sin(time * 5.2) * 5;
+      rot = -0.05 + Math.sin(time * 7) * 0.025;
+      tailWaveAmp = 11;
+      recallRingAlpha = 0.92;
     } else if (animState === 'TRIDENT_CATCH') {
-      // Sharp 16px backward catch recoil + squash-stretch snap!
       const recoil = Math.sin(Math.min(1, sp * 1.4) * Math.PI);
-      offX = 16 * recoil;
-      rot = 0.18 * recoil;
-      sx = 1 - 0.08 * recoil;
-      sy = 1 + 0.08 * recoil;
+      poseKey = 'idle';
+      offX = 18 * recoil;
+      rot = 0.1 * recoil;
+      sx = 1 - 0.07 * recoil;
+      sy = 1 + 0.07 * recoil;
+      tailWaveAmp = 12;
     } else if (animState === 'FISH_COMMAND') {
       const topCorner = poseidon?.fishSlashDir === 'tr_to_bl';
       if (sub === 'windup') {
         const e = Math.sin(sp * Math.PI * 0.5);
-        offX = 18 * e;
-        offY = (topCorner ? -20 : 18) * e;
-        rot = (topCorner ? 0.36 : -0.34) * e;
-        sx = 1 - 0.05 * e;
-        sy = 1 + 0.06 * e;
+        poseKey = 'cast';
+        offX = 22 * e;
+        offY = (topCorner ? -24 : 18) * e;
+        rot = (topCorner ? 0.1 : -0.1) * e;
+        tailWaveAmp = 11;
       } else if (sub === 'action') {
         const e = Math.min(1, sp * 1.5);
-        offX = 18 - 52 * e;
-        offY = topCorner ? -20 + 38 * e : 18 - 34 * e;
-        rot = topCorner ? 0.36 - 0.74 * e : -0.34 + 0.72 * e;
-        sx = 1 + 0.12 * e;
-        sy = 1 - 0.07 * e;
+        poseKey = 'slam';
+        offX = 22 - 58 * e;
+        offY = topCorner ? -24 + 42 * e : 18 - 36 * e;
+        rot = topCorner ? -0.12 * e : 0.14 * e;
+        sx = 1 + 0.09 * e;
+        sy = 1 - 0.06 * e;
+        tailWaveAmp = 14;
       } else {
         const e = sp;
-        offX = -34 * (1 - e);
+        poseKey = e < 0.35 ? 'slam' : 'idle';
+        offX = -36 * (1 - e);
         offY = (topCorner ? 18 : -16) * (1 - e);
-        rot = (topCorner ? -0.38 : 0.38) * (1 - e);
+        tailWaveAmp = 9;
       }
     } else if (animState === 'EARTHSHAKER_SLAM') {
       if (sub === 'windup') {
         const e = Math.sin(sp * Math.PI * 0.5);
-        offY = -26 * e;
-        rot = 0.34 * e;
-        sx = 1 - 0.08 * e;
-        sy = 1 + 0.09 * e;
+        poseKey = 'cast';
+        offX = 16 * e;
+        offY = -36 * e;
+        rot = 0.12 * e;
+        sx = 1 - 0.06 * e;
+        sy = 1 + 0.08 * e;
+        tailWaveAmp = 12;
       } else if (sub === 'action') {
         const e = Math.min(1, sp * 1.8);
-        offY = -26 + 56 * e;
-        rot = 0.34 - 0.68 * e;
-        sx = 1 + 0.16 * e;
-        sy = 1 - 0.14 * e;
+        poseKey = 'slam';
+        offX = -34 * e;
+        offY = -20 + 62 * e;
+        rot = -0.14 * e;
+        sx = 1 + 0.13 * e;
+        sy = 1 - 0.1 * e;
+        tailWaveAmp = 15;
       } else {
         const e = sp;
-        offY = 30 * (1 - e);
-        rot = -0.34 * (1 - e);
-        sx = 1 + 0.16 * (1 - e);
-        sy = 1 - 0.14 * (1 - e);
+        poseKey = e < 0.35 ? 'slam' : 'idle';
+        offX = -34 * (1 - e);
+        offY = 38 * (1 - e);
+        tailWaveAmp = 9;
       }
     } else if (animState === 'HYDRO_BUBBLES') {
+      poseKey = sub === 'recovery' && sp > 0.55 ? 'idle' : 'cast';
       if (sub === 'windup') {
         const e = Math.sin(sp * Math.PI * 0.5);
-        offX = 12 * e;
-        rot = 0.26 * e;
+        offX = 14 * e;
+        rot = 0.05 * e;
+        tailWaveAmp = 10;
       } else if (sub === 'action') {
         const pulse = Math.sin(sp * Math.PI * 4) * 0.5 + 0.5;
-        offX = -16 - pulse * 10;
-        rot = 0.14 - pulse * 0.16;
-        sx = 1 + pulse * 0.06;
-        sy = 1 - pulse * 0.04;
+        offX = -22 - pulse * 12;
+        rot = -0.04 - pulse * 0.05;
+        sx = 1 + pulse * 0.05;
+        sy = 1 - pulse * 0.03;
+        tailWaveAmp = 12;
       } else {
         const e = sp;
-        offX = -16 * (1 - e);
-        rot = 0.14 * (1 - e);
+        offX = -22 * (1 - e);
+        tailWaveAmp = 8;
       }
     } else if (animState === 'PHASE_2_TRANSITION') {
       if (sub === 'stagger') {
-        offX = 26 * Math.sin(Math.min(1, sp * 1.4) * Math.PI * 0.5) + Math.sin(time * 52) * 3;
-        rot = 0.22;
-        sx = 0.96;
-        sy = 1.04;
+        poseKey = 'empty';
+        offX = 28 * Math.sin(Math.min(1, sp * 1.4) * Math.PI * 0.5) + Math.sin(time * 52) * 3;
+        rot = 0.12;
+        tailWaveAmp = 12;
       } else if (sub === 'coil') {
         const e = sp;
-        offX = 26 * (1 - e);
-        offY = 16 * e;
-        rot = 0.22 * (1 - e) - 0.16 * e;
-        sx = 1 - 0.1 * e;
-        sy = 1 - 0.12 * e;
+        poseKey = 'slam';
+        offX = 20 * (1 - e);
+        offY = 20 * e;
+        sx = 1 - 0.08 * e;
+        sy = 1 - 0.1 * e;
+        tailWaveAmp = 15;
         crownFlash = 0.5 + 0.5 * e;
       } else if (sub === 'roar') {
         const e = Math.min(1, sp * 1.4);
+        poseKey = 'cast';
         offX = Math.sin(time * 48) * 3.5;
-        offY = 16 - 36 * e;
-        rot = -0.16 + 0.54 * e;
-        sx = 0.9 + 0.22 * e;
-        sy = 0.88 + 0.24 * e;
+        offY = 16 - 42 * e;
+        rot = 0.08 * e;
+        sx = 0.92 + 0.18 * e;
+        sy = 0.9 + 0.2 * e;
+        tailWaveAmp = 16;
         crownFlash = 1;
       } else {
         const e = sp;
-        offY = -20 * (1 - e);
-        rot = 0.38 * (1 - e);
-        sx = 1.12 - 0.12 * e;
-        sy = 1.12 - 0.12 * e;
+        poseKey = e < 0.4 ? 'cast' : 'idle';
+        offY = -24 * (1 - e);
+        sx = 1.1 - 0.1 * e;
+        sy = 1.1 - 0.1 * e;
         crownFlash = 0.9;
       }
     }
@@ -7986,26 +8034,54 @@ export class CartoonRenderer {
       ctx.translate(0, -disintegrate * 28);
     }
 
-    // Draw the EXACT photo Poseidon sprite with full animated choreography!
-    const drawW = 340;
+    // Resolve active pose sprite + per-pose VFX anchors (uniform 1024x900 aligned sprites!)
+    const drawW = 376;
     const drawH = Math.round(drawW * (sprite.naturalHeight / Math.max(1, sprite.naturalWidth)));
-    const dx = -178;
-    const dy = -152;
-    const tipX = -166;
-    const tipY = 42;
+    const dx = -196;
+    const dy = -162;
+
+    let activeSprite: HTMLImageElement = sprite;
+    let activeFlash: HTMLCanvasElement | null = this.poseidonBodyFlashCanvas;
+    let tipX = -143;
+    let tipY = -133;
+    let eyeCx = 8;
+    let eyeCy = -93;
+    let palmX = -148;
+    let palmY = -19;
+
+    if (poseKey === 'empty' && this.poseidonEmptySprite) {
+      activeSprite = this.poseidonEmptySprite;
+      activeFlash = this.poseidonEmptyFlashCanvas;
+      eyeCx = 37;
+      eyeCy = -76;
+      palmX = -73;
+      palmY = -46;
+    } else if (poseKey === 'cast' && this.poseidonCastSprite) {
+      activeSprite = this.poseidonCastSprite;
+      activeFlash = this.poseidonCastFlashCanvas;
+      tipX = -132;
+      tipY = -120;
+      eyeCx = -15;
+      eyeCy = -82;
+      palmX = -148;
+      palmY = -19;
+    } else if (poseKey === 'slam' && this.poseidonSlamSprite) {
+      activeSprite = this.poseidonSlamSprite;
+      activeFlash = this.poseidonSlamFlashCanvas;
+      tipX = -143;
+      tipY = 126;
+      eyeCx = -30;
+      eyeCy = -49;
+      palmX = -96;
+      palmY = 34;
+    }
 
     ctx.save();
     ctx.translate(offX, offY);
     ctx.rotate(rot);
     ctx.scale(sx, sy);
 
-    const hasTrident = poseidon ? poseidon.hasTridentInHand : true;
-    const activeSprite = !hasTrident && this.poseidonEmptySprite ? this.poseidonEmptySprite : sprite;
-    const activeFlash = !hasTrident && this.poseidonEmptyFlashCanvas
-      ? this.poseidonEmptyFlashCanvas
-      : this.poseidonBodyFlashCanvas;
-
-    // Trident prong energy aura aligned directly to the photo's 3-pronged trident tip (-166, +42)
+    // Trident prong energy aura aligned to whichever pose's 3-pronged gold trident tip is active!
     if (hasTrident && tridentGlow > 0.1) {
       const isGoldCyan = animState === 'TRIDENT_THROW' || animState === 'FISH_COMMAND';
       const tGrad = ctx.createRadialGradient(
@@ -8014,71 +8090,92 @@ export class CartoonRenderer {
         4,
         tipX,
         tipY,
-        (isGoldCyan ? 68 : 56) * (0.65 + 0.45 * tridentGlow)
+        (isGoldCyan ? 66 : 52) * (0.65 + 0.45 * tridentGlow)
       );
       tGrad.addColorStop(
         0,
         isGoldCyan
-          ? `rgba(255, 242, 136, ${0.88 * tridentGlow})`
-          : `rgba(176, 254, 255, ${0.82 * tridentGlow})`
+          ? `rgba(255, 242, 136, ${0.86 * tridentGlow})`
+          : `rgba(176, 254, 255, ${0.8 * tridentGlow})`
       );
-      tGrad.addColorStop(0.5, `rgba(54, 230, 255, ${0.48 * tridentGlow})`);
+      tGrad.addColorStop(0.5, `rgba(54, 230, 255, ${0.46 * tridentGlow})`);
       tGrad.addColorStop(1, 'rgba(20, 160, 220, 0)');
       ctx.fillStyle = tGrad;
       ctx.beginPath();
-      ctx.arc(tipX, tipY, isGoldCyan ? 70 : 58, 0, Math.PI * 2);
+      ctx.arc(tipX, tipY, isGoldCyan ? 68 : 54, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // EXACT PHOTO POSEIDON SPRITE (switches cleanly to empty-handed photo sprite when trident is thrown!)
-    ctx.drawImage(activeSprite, dx, dy, drawW, drawH);
+    // Draw Poseidon with LIVE swimming fish-tail wave slicing on the lower 42% (keeps torso crisp, makes fish tail swim!)
+    const drawPoseWithTailWave = (img: HTMLImageElement | HTMLCanvasElement) => {
+      const natW = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
+      const natH = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
+      if (natW <= 0 || natH <= 0) return;
+      const splitRatio = 0.56;
+      const topSrcH = Math.round(natH * splitRatio);
+      const topDstH = Math.round(drawH * splitRatio);
+
+      // Upper body (crown, face, torso, arms, trident) drawn razor-sharp
+      ctx.drawImage(img, 0, 0, natW, topSrcH, dx, dy, drawW, topDstH);
+
+      // Lower emerald fish tail drawn in 8 smooth undulating horizontal wave slices
+      const slices = 8;
+      const botSrcH = natH - topSrcH;
+      const botDstH = drawH - topDstH;
+      for (let k = 0; k < slices; k++) {
+        const sy0 = topSrcH + Math.floor((botSrcH * k) / slices);
+        const sy1 = topSrcH + Math.floor((botSrcH * (k + 1)) / slices);
+        const dy0 = dy + topDstH + (botDstH * k) / slices;
+        const dh = (botDstH * (k + 1)) / slices - (botDstH * k) / slices;
+        const frac = (k + 0.5) / slices;
+        const waveX = Math.sin(coilPhase * 1.55 - frac * 2.4) * tailWaveAmp * frac * frac;
+        ctx.drawImage(img, 0, sy0, natW, Math.max(1, sy1 - sy0), dx + waveX, dy0, drawW, dh + 0.8);
+      }
+    };
+
+    drawPoseWithTailWave(activeSprite);
 
     // Soft translucent 27% white hit-flash (keeps face & animations crystal clear under auto-fire!)
     if (effectiveFlash && activeFlash) {
       ctx.save();
       ctx.globalAlpha = 0.27;
-      ctx.drawImage(activeFlash, dx, dy, drawW, drawH);
+      drawPoseWithTailWave(activeFlash);
       ctx.restore();
     }
 
-    // Glowing crown jewel flare aligned to the photo's golden crown (-34, -124)
+    // Glowing crown jewel flare tracking active pose head
     if (crownFlash > 0.25 || isP2) {
-      const cg = ctx.createRadialGradient(-34, -122, 2, -34, -122, 22);
+      const cg = ctx.createRadialGradient(eyeCx, eyeCy - 24, 2, eyeCx, eyeCy - 24, 24);
       cg.addColorStop(0, `rgba(155, 255, 255, ${0.85 * Math.max(crownFlash, isP2 ? 0.85 : 0)})`);
       cg.addColorStop(1, 'rgba(40, 220, 255, 0)');
       ctx.fillStyle = cg;
       ctx.beginPath();
-      ctx.arc(-34, -122, 22, 0, Math.PI * 2);
+      ctx.arc(eyeCx, eyeCy - 24, 24, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Permanent bioluminescent cyan eye flares aligned precisely to the photo's eyes (-41, -98) & (-26, -99)
+    // Bioluminescent cyan eye flares aligned dynamically to the active pose's eyes!
     if (isP2 && eyeGlow > 0.55) {
       const eyePulse = 0.78 + 0.22 * Math.sin(time * 9);
       const eyes: readonly [number, number][] = [
-        [-41, -98],
-        [-26, -99],
+        [eyeCx - 7, eyeCy],
+        [eyeCx + 7, eyeCy - 1],
       ];
       ctx.save();
       for (const [ex, ey] of eyes) {
-        const eg = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, 12 * eyeGlow);
-        eg.addColorStop(0, `rgba(180, 255, 255, ${0.92 * eyePulse})`);
-        eg.addColorStop(0.45, `rgba(60, 240, 255, ${0.65 * eyePulse})`);
+        const eg = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, 11 * eyeGlow);
+        eg.addColorStop(0, `rgba(180, 255, 255, ${0.9 * eyePulse})`);
+        eg.addColorStop(0.45, `rgba(60, 240, 255, ${0.6 * eyePulse})`);
         eg.addColorStop(1, 'rgba(30, 190, 255, 0)');
         ctx.fillStyle = eg;
         ctx.beginPath();
-        ctx.arc(ex, ey, 12, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#a8ffff';
-        ctx.beginPath();
-        ctx.ellipse(ex, ey, 3.6, 2.2, 0.1, 0, Math.PI * 2);
+        ctx.arc(ex, ey, 11, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // Bold comic impact lines radiating from the photo trident prongs on EARTHSHAKER_SLAM action!
+    // Bold comic impact lines radiating from the downward trident prongs on EARTHSHAKER_SLAM action!
     if (slamImpactAlpha > 0.05) {
       ctx.save();
       ctx.globalAlpha = slamImpactAlpha;
@@ -8094,10 +8191,10 @@ export class CartoonRenderer {
       ctx.restore();
     }
 
-    // Magnetic recall ring around his front gripping hand while thrown trident is in flight!
+    // Magnetic recall ring around his outstretched empty hand while the 3 tridents are in flight!
     if (recallRingAlpha > 0.05) {
       ctx.save();
-      ctx.translate(-68, -6);
+      ctx.translate(palmX, palmY);
       ctx.globalAlpha = recallRingAlpha * (0.7 + 0.3 * Math.sin(time * 16));
       ctx.strokeStyle = '#8cf8ff';
       ctx.lineWidth = 3;
@@ -8110,31 +8207,35 @@ export class CartoonRenderer {
       ctx.restore();
     }
 
-    // Glowing cyan pressure ring in front of his left hand during HYDRO_BUBBLES!
-    if (palmRingAlpha > 0.05) {
+    // Swirling glowing cyan hydro-orb in his open outstretched casting palm during HYDRO_BUBBLES / Phase 2 Roar!
+    if (palmRingAlpha > 0.05 || (animState === 'PHASE_2_TRANSITION' && sub === 'roar')) {
+      const orbAlpha = Math.max(palmRingAlpha, animState === 'PHASE_2_TRANSITION' && sub === 'roar' ? 0.95 : 0);
       ctx.save();
-      ctx.translate(-76, -8);
-      ctx.globalAlpha = palmRingAlpha;
-      const pGlow = ctx.createRadialGradient(0, 0, 3, 0, 0, 30);
-      pGlow.addColorStop(0, 'rgba(215, 255, 255, 0.92)');
-      pGlow.addColorStop(0.5, 'rgba(68, 232, 255, 0.55)');
+      ctx.translate(palmX, palmY);
+      ctx.globalAlpha = orbAlpha;
+      const pGlow = ctx.createRadialGradient(0, 0, 3, 0, 0, 36);
+      pGlow.addColorStop(0, 'rgba(215, 255, 255, 0.95)');
+      pGlow.addColorStop(0.5, 'rgba(68, 232, 255, 0.62)');
       pGlow.addColorStop(1, 'rgba(20, 160, 220, 0)');
       ctx.fillStyle = pGlow;
       ctx.beginPath();
-      ctx.arc(0, 0, 30, 0, Math.PI * 2);
+      ctx.arc(0, 0, 36, 0, Math.PI * 2);
       ctx.fill();
+      ctx.rotate(time * 7);
       ctx.strokeStyle = '#9cf8ff';
       ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 15 + Math.sin(time * 16) * 2.5, 0, Math.PI * 2);
-      ctx.stroke();
+      for (let arc = 0; arc < 3; arc++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 15 + arc * 4 + Math.sin(time * 16) * 2, arc * 2.1, arc * 2.1 + 1.5);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
-    // Crisp metallic golden spark burst when the returning trident snaps back into his hand!
+    // Crisp metallic golden spark burst when the returning tridents snap back into his hand!
     if (catchSpark > 0.01 && catchSpark < 1) {
       ctx.save();
-      ctx.translate(-64, -6);
+      ctx.translate(-68, -42);
       ctx.globalAlpha = 1 - catchSpark;
       ctx.strokeStyle = '#fff399';
       ctx.lineWidth = 3.2;
