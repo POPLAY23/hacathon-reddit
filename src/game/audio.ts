@@ -648,8 +648,12 @@ export class RetroAudio {
   }
 
   // ============================================================================
-  // 1B. AMBIENCE LOOP: KITSUNE JAPANESE NIGHT BAMBOO FOREST (22%–28% MIX)
+  // 1B. AMBIENCE LOOP: KITSUNE JAPANESE NIGHT BAMBOO FOREST (55%–68% MIX)
   // ============================================================================
+
+  private getKitsuneAmbienceGain(phase: 1 | 2): number {
+    return phase === 2 ? 0.68 : 0.55;
+  }
 
   public startKitsuneAmbience(phase: 1 | 2 = 1): void {
     this.kitsuneAmbienceDesired = true;
@@ -685,7 +689,7 @@ export class RetroAudio {
     source.loop = true;
 
     const gain = ctx.createGain();
-    const targetGain = this.kitsuneAmbiencePaused ? 0 : this.kitsuneAmbiencePhase === 2 ? 0.28 : 0.22;
+    const targetGain = this.kitsuneAmbiencePaused ? 0 : this.getKitsuneAmbienceGain(this.kitsuneAmbiencePhase);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(Math.max(0.0001, targetGain), now + 0.55);
 
@@ -700,7 +704,7 @@ export class RetroAudio {
     this.kitsuneAmbiencePhase = phase;
     if (!this.kitsuneAmbienceNodes || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const targetGain = this.kitsuneAmbiencePaused ? 0 : phase === 2 ? 0.28 : 0.22;
+    const targetGain = this.kitsuneAmbiencePaused ? 0 : this.getKitsuneAmbienceGain(phase);
     this.kitsuneAmbienceNodes.gain.gain.setTargetAtTime(targetGain, now, 0.45);
   }
 
@@ -708,7 +712,7 @@ export class RetroAudio {
     this.kitsuneAmbiencePaused = paused;
     if (!this.kitsuneAmbienceNodes || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const targetGain = paused ? 0 : this.kitsuneAmbiencePhase === 2 ? 0.28 : 0.22;
+    const targetGain = paused ? 0 : this.getKitsuneAmbienceGain(this.kitsuneAmbiencePhase);
     this.kitsuneAmbienceNodes.gain.gain.setTargetAtTime(targetGain, now, 0.08);
   }
 
