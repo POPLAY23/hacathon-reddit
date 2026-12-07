@@ -25,7 +25,28 @@ type SampleKey =
   | 'kitsuneOrbLaser'
   | 'kitsuneOrbCharge'
   | 'kitsunePhase2Burst'
-  | 'kitsuneAmbience';
+  | 'kitsuneAmbience'
+  | 'thorAmbience'
+  | 'thorMjolnirTelegraph'
+  | 'thorMjolnirThrow'
+  | 'thorMjolnirApex'
+  | 'thorMjolnirDeflect'
+  | 'thorMjolnirCatch'
+  | 'thorSkyfallTelegraph'
+  | 'thorThunderStrike'
+  | 'thorShieldSummon'
+  | 'thorShieldShatter'
+  | 'thorLightningGrab'
+  | 'thorLightningThrow'
+  | 'thorBifrostCharge'
+  | 'thorBifrostFire'
+  | 'thorPhase2Awakening'
+  | 'thorPhase2Laugh'
+  | 'thorGlassHit'
+  | 'thorGlassShatter'
+  | 'thorSnowyWind'
+  | 'thorPhase2Storm'
+  | 'thorHardThunder';
 
 const VOLUME_STORAGE_KEY = 'dbb_volume';
 const MUTED_STORAGE_KEY = 'dbb_muted';
@@ -50,6 +71,13 @@ interface WindNodes {
 interface KitsuneAmbienceNodes {
   source: AudioBufferSourceNode;
   gain: GainNode;
+}
+
+interface ThorAmbienceNodes {
+  windSource: AudioBufferSourceNode | null;
+  windGain: GainNode | null;
+  stormSource: AudioBufferSourceNode | null;
+  stormGain: GainNode | null;
 }
 
 export class RetroAudio {
@@ -88,6 +116,12 @@ export class RetroAudio {
   private kitsuneAmbienceDesired = false;
   private kitsuneAmbiencePhase: 1 | 2 = 1;
   private kitsuneAmbiencePaused = false;
+
+  // Continuous Asgard snowy wind (Phase 1) -> hard thunder storm (Phase 2) ambience loop
+  private thorAmbienceNodes: ThorAmbienceNodes | null = null;
+  private thorAmbienceDesired = false;
+  private thorAmbiencePhase: 1 | 2 = 1;
+  private thorAmbiencePaused = false;
 
   constructor() {
     try {
@@ -231,6 +265,9 @@ export class RetroAudio {
           if (this.kitsuneAmbienceDesired && !this.kitsuneAmbienceNodes) {
             this.buildKitsuneAmbienceGraph();
           }
+          if (this.thorAmbienceDesired && !this.thorAmbienceNodes) {
+            this.buildThorAmbienceGraph();
+          }
         })
         .catch(() => {
           // Autoplay policy blocked resume until next user gesture — fail silently
@@ -241,6 +278,9 @@ export class RetroAudio {
       }
       if (this.kitsuneAmbienceDesired && !this.kitsuneAmbienceNodes) {
         this.buildKitsuneAmbienceGraph();
+      }
+      if (this.thorAmbienceDesired && !this.thorAmbienceNodes) {
+        this.buildThorAmbienceGraph();
       }
     }
   }
@@ -350,6 +390,27 @@ export class RetroAudio {
       { key: 'kitsuneOrbCharge', url: '/sfx/kitsune/kitsune_orb_charge.mp3' },
       { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
       { key: 'kitsuneAmbience', url: '/sfx/kitsune/kitsune_ambience.mp3' },
+      { key: 'thorAmbience', url: '/sfx/thor/thor_ambience.mp3' },
+      { key: 'thorMjolnirTelegraph', url: '/sfx/thor/thor_mjolnir_telegraph.mp3' },
+      { key: 'thorMjolnirThrow', url: '/sfx/thor/thor_mjolnir_throw.mp3' },
+      { key: 'thorMjolnirApex', url: '/sfx/thor/thor_mjolnir_apex.mp3' },
+      { key: 'thorMjolnirDeflect', url: '/sfx/thor/thor_mjolnir_deflect.mp3' },
+      { key: 'thorMjolnirCatch', url: '/sfx/thor/thor_mjolnir_catch.mp3' },
+      { key: 'thorSkyfallTelegraph', url: '/sfx/thor/thor_skyfall_telegraph.mp3' },
+      { key: 'thorThunderStrike', url: '/sfx/thor/thor_thunder_strike.mp3' },
+      { key: 'thorShieldSummon', url: '/sfx/thor/thor_shield_summon.mp3' },
+      { key: 'thorShieldShatter', url: '/sfx/thor/thor_shield_shatter.mp3' },
+      { key: 'thorLightningGrab', url: '/sfx/thor/thor_lightning_grab.mp3' },
+      { key: 'thorLightningThrow', url: '/sfx/thor/thor_lightning_throw.mp3' },
+      { key: 'thorBifrostCharge', url: '/sfx/thor/thor_bifrost_charge.mp3' },
+      { key: 'thorBifrostFire', url: '/sfx/thor/thor_bifrost_fire.mp3' },
+      { key: 'thorPhase2Awakening', url: '/sfx/thor/thor_phase2_awakening.mp3' },
+      { key: 'thorPhase2Laugh', url: '/sfx/thor/thor_phase2_laugh.mp3' },
+      { key: 'thorGlassHit', url: '/sfx/thor/thor_glass_hit.mp3' },
+      { key: 'thorGlassShatter', url: '/sfx/thor/thor_glass_shatter.mp3' },
+      { key: 'thorSnowyWind', url: '/sfx/thor/thor_snowy_wind.mp3' },
+      { key: 'thorPhase2Storm', url: '/sfx/thor/thor_phase2_storm.mp3' },
+      { key: 'thorHardThunder', url: '/sfx/thor/thor_hard_thunder.mp3' },
     ];
 
     for (const entry of entries) {
@@ -366,6 +427,14 @@ export class RetroAudio {
             this.ctx.state === 'running'
           ) {
             this.buildKitsuneAmbienceGraph();
+          }
+          if (
+            (entry.key === 'thorSnowyWind' || entry.key === 'thorPhase2Storm') &&
+            this.thorAmbienceDesired &&
+            this.ctx &&
+            this.ctx.state === 'running'
+          ) {
+            this.buildThorAmbienceGraph();
           }
         })
         .catch(() => {
@@ -733,6 +802,140 @@ export class RetroAudio {
     } catch {
       this.disconnectNodes(allNodes);
     }
+  }
+
+  // ============================================================================
+  // 1C. AMBIENCE LOOP: THOR SNOWY WIND (PHASE 1) -> HARD THUNDER STORM (PHASE 2)
+  // ============================================================================
+
+  public startThorAmbience(phase: 1 | 2 = 1): void {
+    this.thorAmbienceDesired = true;
+    this.thorAmbiencePhase = phase;
+    this.thorAmbiencePaused = false;
+
+    if (!this.ctx || !this.compressor) {
+      this.unlock();
+    }
+    if (!this.ctx || !this.compressor || this.ctx.state !== 'running') {
+      return;
+    }
+
+    this.buildThorAmbienceGraph();
+    this.setThorAmbienceIntensity(phase);
+    this.setThorAmbiencePaused(false);
+  }
+
+  private getThorTargetGains(): { wind: number; storm: number } {
+    if (this.thorAmbiencePaused) return { wind: 0, storm: 0 };
+    if (this.thorAmbiencePhase === 2) {
+      return { wind: 0.16, storm: 0.36 };
+    }
+    return { wind: 0.28, storm: 0 };
+  }
+
+  private buildThorAmbienceGraph(): void {
+    if (!this.ctx || !this.compressor) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    if (!this.thorAmbienceNodes) {
+      this.thorAmbienceNodes = {
+        windSource: null,
+        windGain: null,
+        stormSource: null,
+        stormGain: null,
+      };
+    }
+
+    const targets = this.getThorTargetGains();
+
+    // Layer 1: Freezing Nordic Snowy Wind (plays in Phase 1 and stays gently layered in Phase 2)
+    const windBuf = this.sampleBuffers.thorSnowyWind ?? this.sampleBuffers.thorAmbience;
+    if (windBuf && !this.thorAmbienceNodes.windSource) {
+      const src = ctx.createBufferSource();
+      src.buffer = windBuf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(Math.max(0.0001, targets.wind), now + 0.55);
+      src.connect(gain);
+      gain.connect(this.compressor);
+      src.start(now);
+      this.thorAmbienceNodes.windSource = src;
+      this.thorAmbienceNodes.windGain = gain;
+    }
+
+    // Layer 2: Phase 2 Raging Hard-Thunder Storm Tempest (crossfades in dramatically for Phase 2!)
+    const stormBuf = this.sampleBuffers.thorPhase2Storm;
+    if (stormBuf && !this.thorAmbienceNodes.stormSource) {
+      const src = ctx.createBufferSource();
+      src.buffer = stormBuf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      if (targets.storm > 0.001) {
+        gain.gain.linearRampToValueAtTime(targets.storm, now + 0.65);
+      }
+      src.connect(gain);
+      gain.connect(this.compressor);
+      src.start(now);
+      this.thorAmbienceNodes.stormSource = src;
+      this.thorAmbienceNodes.stormGain = gain;
+    }
+  }
+
+  public setThorAmbienceIntensity(phase: 1 | 2): void {
+    this.thorAmbiencePhase = phase;
+    if (!this.thorAmbienceNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const targets = this.getThorTargetGains();
+    if (this.thorAmbienceNodes.windGain) {
+      this.thorAmbienceNodes.windGain.gain.setTargetAtTime(targets.wind, now, 0.45);
+    }
+    if (this.thorAmbienceNodes.stormGain) {
+      this.thorAmbienceNodes.stormGain.gain.setTargetAtTime(targets.storm, now, 0.45);
+    }
+  }
+
+  public setThorAmbiencePaused(paused: boolean): void {
+    this.thorAmbiencePaused = paused;
+    if (!this.thorAmbienceNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const targets = this.getThorTargetGains();
+    if (this.thorAmbienceNodes.windGain) {
+      this.thorAmbienceNodes.windGain.gain.setTargetAtTime(targets.wind, now, 0.08);
+    }
+    if (this.thorAmbienceNodes.stormGain) {
+      this.thorAmbienceNodes.stormGain.gain.setTargetAtTime(targets.storm, now, 0.08);
+    }
+  }
+
+  public stopThorAmbience(): void {
+    this.thorAmbienceDesired = false;
+    this.thorAmbiencePaused = false;
+    const nodes = this.thorAmbienceNodes;
+    this.thorAmbienceNodes = null;
+    if (!nodes || !this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const stopLayer = (src: AudioBufferSourceNode | null, gain: GainNode | null) => {
+      if (!src || !gain) return;
+      const pair: AudioNode[] = [src, gain];
+      src.onended = () => {
+        src.onended = null;
+        this.disconnectNodes(pair);
+      };
+      try {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0.0001, now + 0.22);
+        src.stop(now + 0.25);
+      } catch {
+        this.disconnectNodes(pair);
+      }
+    };
+    stopLayer(nodes.windSource, nodes.windGain);
+    stopLayer(nodes.stormSource, nodes.stormGain);
   }
 
   // ============================================================================
@@ -2513,6 +2716,498 @@ export class RetroAudio {
     rGain.connect(bus);
     this.scheduleDisconnect(roar, lp, rGain);
     roar.start(now, this.randomBrownNoiseOffset(), 0.92);
+  }
+
+  // ==================== THOR — GOD OF THUNDER PROCEDURAL SFX ====================
+
+  /** Mjölnir wind-up telegraph: rising electric crackle + metallic magnetic hum. */
+  public playThorMjolnirTelegraph(): void {
+    if (this.playDecodedSample('thorMjolnirTelegraph', 0.85, undefined, 0.04)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const hum = ctx.createOscillator();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(115, now);
+    hum.frequency.exponentialRampToValueAtTime(340, now + 0.42);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(280, now);
+    bp.frequency.exponentialRampToValueAtTime(1400, now + 0.42);
+    bp.Q.value = 3.0;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.005, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.34);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    hum.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(hum, bp, gain);
+    hum.start(now);
+    hum.stop(now + 0.48);
+
+    this.emitFilteredNoise(ctx, bus, now + 0.14, 0.22, 'highpass', 3200, 2.0, 0.14);
+  }
+
+  /** Mjölnir heavy boomerang throw: deep metallic whoosh + thunder snap. */
+  public playThorMjolnirThrow(): void {
+    if (this.playDecodedSample('thorMjolnirThrow', 0.92, undefined, 0.04)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Heavy air-splitting swoosh
+    const whoosh = this.createNoiseSource(ctx, true);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(240, now);
+    bp.frequency.exponentialRampToValueAtTime(1350, now + 0.12);
+    bp.frequency.exponentialRampToValueAtTime(260, now + 0.48);
+    bp.Q.value = 1.8;
+    const wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(0.01, now);
+    wGain.gain.linearRampToValueAtTime(0.36, now + 0.06);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    whoosh.connect(bp);
+    bp.connect(wGain);
+    wGain.connect(bus);
+    this.scheduleDisconnect(whoosh, bp, wGain);
+    whoosh.start(now, this.randomNoiseOffset(true), 0.52);
+
+    // Sub punch
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(150, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.34, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    sub.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(sub, sGain);
+    sub.start(now);
+    sub.stop(now + 0.26);
+  }
+
+  /** Mjölnir apex radial lightning spark burst. */
+  public playThorMjolnirApexBurst(): void {
+    if (this.playDecodedSample('thorMjolnirApex', 0.9, undefined, 0.05)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const zap = ctx.createOscillator();
+    zap.type = 'sawtooth';
+    zap.frequency.setValueAtTime(1400, now);
+    zap.frequency.exponentialRampToValueAtTime(190, now + 0.2);
+    const zGain = ctx.createGain();
+    zGain.gain.setValueAtTime(0.22, now);
+    zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    zap.connect(zGain);
+    zGain.connect(bus);
+    this.scheduleDisconnect(zap, zGain);
+    zap.start(now);
+    zap.stop(now + 0.24);
+
+    this.emitFilteredNoise(ctx, bus, now, 0.16, 'highpass', 2600, 1.5, 0.24);
+  }
+
+  /** Crisp breaking-glass impact when player shots hit flying Mjölnir! */
+  public playThorMjolnirDeflect(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    if (now - this.lastHitTime < 0.065) return;
+    this.lastHitTime = now;
+    if (this.playDecodedSample('thorGlassHit', 0.85, undefined, 0.09)) return;
+
+    const ring = ctx.createOscillator();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(1980 + Math.random() * 260, now);
+    ring.frequency.exponentialRampToValueAtTime(920, now + 0.11);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    ring.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(ring, gain);
+    ring.start(now);
+    ring.stop(now + 0.13);
+  }
+
+  /** Solid catch thud when Mjölnir returns to Thor's gauntlet. */
+  public playThorMjolnirCatch(): void {
+    if (this.playDecodedSample('thorMjolnirCatch', 0.85, undefined, 0.04)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const thud = ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(130, now);
+    thud.frequency.exponentialRampToValueAtTime(45, now + 0.14);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.28, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    thud.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(thud, gain);
+    thud.start(now);
+    thud.stop(now + 0.16);
+  }
+
+  /** Skyfall lightning telegraph: sizzling overhead cloud static. */
+  public playThorSkyfallTelegraph(): void {
+    if (this.playDecodedSample('thorSkyfallTelegraph', 0.82, undefined, 0.04)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    this.emitFilteredNoise(ctx, bus, now, 0.45, 'bandpass', 3600, 3.2, 0.17);
+    const rumble = this.createBrownNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(180, now);
+    lp.frequency.linearRampToValueAtTime(420, now + 0.5);
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(0.008, now);
+    rGain.gain.linearRampToValueAtTime(0.2, now + 0.42);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+    rumble.connect(lp);
+    lp.connect(rGain);
+    rGain.connect(bus);
+    this.scheduleDisconnect(rumble, lp, rGain);
+    rumble.start(now, this.randomBrownNoiseOffset(), 0.58);
+  }
+
+  /** Jagged skyfall lightning crack + booming thunderclap! */
+  public playThorThunderStrike(): void {
+    if (this.playDecodedSample('thorThunderStrike', 0.95, undefined, 0.05)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Razor-sharp white-noise crack
+    this.emitFilteredNoise(ctx, bus, now, 0.14, 'highpass', 1800, 0.9, 0.34);
+
+    // Deep rolling thunderclap body
+    const thunder = this.createBrownNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(920, now);
+    lp.frequency.exponentialRampToValueAtTime(135, now + 0.72);
+    const tGain = ctx.createGain();
+    tGain.gain.setValueAtTime(0.42, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
+    thunder.connect(lp);
+    lp.connect(tGain);
+    tGain.connect(bus);
+    this.scheduleDisconnect(thunder, lp, tGain);
+    thunder.start(now, this.randomBrownNoiseOffset(), 0.78);
+
+    // Sub impact
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, now);
+    sub.frequency.exponentialRampToValueAtTime(32, now + 0.35);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.36, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    sub.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(sub, sGain);
+    sub.start(now);
+    sub.stop(now + 0.4);
+  }
+
+  /** Storm Conductor Orbs summon hum. */
+  public playThorStormOrbsSummon(): void {
+    if (this.playDecodedSample('thorShieldSummon', 0.9, undefined, 0.04)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.28);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(620, now);
+    bp.Q.value = 3.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(0.2, now + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(osc, bp, gain);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  }
+
+  /** Storm Conductor Orb shattered by player gunfire — full crystal glass shatter! */
+  public playThorStormOrbShatter(): void {
+    if (this.playDecodedSample('thorGlassShatter', 0.96, undefined, 0.05)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    this.emitFilteredNoise(ctx, bus, now, 0.22, 'bandpass', 2400, 1.4, 0.28);
+    const drop = ctx.createOscillator();
+    drop.type = 'sawtooth';
+    drop.frequency.setValueAtTime(980, now);
+    drop.frequency.exponentialRampToValueAtTime(95, now + 0.26);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.26, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    drop.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(drop, gain);
+    drop.start(now);
+    drop.stop(now + 0.3);
+  }
+
+  /** Storm Orb linked electric arc discharge. */
+  public playThorOrbChainDischarge(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const arc = ctx.createOscillator();
+    arc.type = 'sawtooth';
+    arc.frequency.setValueAtTime(220, now);
+    arc.frequency.linearRampToValueAtTime(640, now + 0.14);
+    arc.frequency.exponentialRampToValueAtTime(140, now + 0.36);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1200;
+    bp.Q.value = 2.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    arc.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(arc, bp, gain);
+    arc.start(now);
+    arc.stop(now + 0.4);
+    this.emitFilteredNoise(ctx, bus, now, 0.25, 'highpass', 2800, 1.8, 0.18);
+  }
+
+  /** Phase 2 Bifrost Storm Beam charge telegraph. */
+  public playThorBifrostCharge(): void {
+    if (this.playDecodedSample('thorBifrostCharge', 0.88, undefined, 0.03)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const sweep = ctx.createOscillator();
+    sweep.type = 'sawtooth';
+    sweep.frequency.setValueAtTime(140, now);
+    sweep.frequency.exponentialRampToValueAtTime(920, now + 0.78);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(340, now);
+    bp.frequency.exponentialRampToValueAtTime(2600, now + 0.78);
+    bp.Q.value = 3.5;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.005, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.68);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
+    sweep.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(sweep, bp, gain);
+    sweep.start(now);
+    sweep.stop(now + 0.84);
+  }
+
+  /** Phase 2 Bifrost Prismatic Storm Beam roaring fire! */
+  public playThorBifrostFire(): void {
+    if (this.playDecodedSample('thorBifrostFire', 0.96, undefined, 0.03)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    this.playThorThunderStrike();
+
+    const beamNoise = this.createNoiseSource(ctx, true);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, now);
+    bp.frequency.exponentialRampToValueAtTime(620, now + 0.82);
+    bp.Q.value = 1.6;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.3, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.65);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.86);
+    beamNoise.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(beamNoise, bp, gain);
+    beamNoise.start(now, this.randomNoiseOffset(true), 0.88);
+  }
+
+  /** Phase 2 Transition: Colossal storm call + thunder shockwave. */
+  public playThorPhase2SkyCall(): void {
+    if (this.playDecodedSample('thorPhase2Awakening', 0.98)) return;
+    this.playThorThunderStrike();
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const surge = ctx.createOscillator();
+    surge.type = 'sawtooth';
+    surge.frequency.setValueAtTime(95, now);
+    surge.frequency.exponentialRampToValueAtTime(420, now + 1.25);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(300, now);
+    lp.frequency.exponentialRampToValueAtTime(1900, now + 1.25);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.9);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+    surge.connect(lp);
+    lp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(surge, lp, gain);
+    surge.start(now);
+    surge.stop(now + 1.5);
+  }
+
+  /** Storm Orb Shield hit / blocking a player bullet — crisp breaking glass! */
+  public playThorShieldBlock(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    if (now - this.lastHitTime < 0.065) return;
+    this.lastHitTime = now;
+    if (this.playDecodedSample('thorGlassHit', 0.85, undefined, 0.09)) return;
+
+    const zap = ctx.createOscillator();
+    zap.type = 'triangle';
+    zap.frequency.setValueAtTime(1450 + Math.random() * 240, now);
+    zap.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    zap.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(zap, gain);
+    zap.start(now);
+    zap.stop(now + 0.11);
+  }
+
+  /** Phase 2: Grabbing surrounding aura lightning into a crackling javelin! */
+  public playThorLightningGrab(): void {
+    if (this.playDecodedSample('thorLightningGrab', 0.9, undefined, 0.05)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(260, now);
+    osc.frequency.exponentialRampToValueAtTime(1280, now + 0.36);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.exponentialRampToValueAtTime(2400, now + 0.36);
+    bp.Q.value = 3.2;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.28);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    osc.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(osc, bp, gain);
+    osc.start(now);
+    osc.stop(now + 0.42);
+    this.emitFilteredNoise(ctx, bus, now + 0.08, 0.22, 'highpass', 3000, 1.8, 0.15);
+  }
+
+  /** Phase 2: Hurling the straight non-tracking Lightning Spear! */
+  public playThorLightningThrow(): void {
+    if (this.playDecodedSample('thorLightningThrow', 0.95, undefined, 0.05)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Sharp supersonic electric crack + downward plasma whip
+    this.emitFilteredNoise(ctx, bus, now, 0.15, 'highpass', 2200, 1.2, 0.32);
+
+    const whip = ctx.createOscillator();
+    whip.type = 'sawtooth';
+    whip.frequency.setValueAtTime(1850, now);
+    whip.frequency.exponentialRampToValueAtTime(180, now + 0.24);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2200, now);
+    bp.frequency.exponentialRampToValueAtTime(480, now + 0.24);
+    bp.Q.value = 2.0;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.3, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    whip.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(whip, bp, gain);
+    whip.start(now);
+    whip.stop(now + 0.28);
+  }
+
+  /** Hard close-range thunder strike slamming onto Mjölnir (and Phase 2 thunder crashes)! */
+  public playThorHardThunder(volume = 1.0): void {
+    if (this.playDecodedSample('thorHardThunder', volume, undefined, 0.07)) return;
+    this.playThorThunderStrike();
+  }
+
+  /** Phase 2 Transition: Booming greedy Viking god laugh! */
+  public playThorPhase2Laugh(): void {
+    this.playDecodedSample('thorPhase2Laugh', 1.0);
+  }
+
+  /** Phase 2 Transition Finale: Cataclysmic Allfather's Tempest burst! */
+  public playThorPhase2Burst(): void {
+    this.playThorThunderStrike();
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.exponentialRampToValueAtTime(30, now + 0.85);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.48, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    sub.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(sub, sGain);
+    sub.start(now);
+    sub.stop(now + 0.92);
   }
 }
 

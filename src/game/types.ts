@@ -34,7 +34,7 @@ export type BossArchetype =
   | 'pharaoh_pillar'
   | 'kitsune'
   | 'clockwork_owl'
-  | 'saloon_cactus'
+  | 'thor'
   | 'kraken_jazz'
   | 'volcano_chef'
   | 'moon_jester';
@@ -54,6 +54,7 @@ export type ProjectileShape =
   | 'scarab'
   | 'flame'
   | 'wisp'
+  | 'lightning'
   | 'note'
   | 'card';
 
@@ -61,7 +62,7 @@ export type BladeStyle =
   | 'chakram'
   | 'fox_fire'
   | 'gear'
-  | 'cactus'
+  | 'mjolnir_spark'
   | 'wheel'
   | 'saw'
   | 'crescent';
@@ -465,6 +466,128 @@ export interface KitsuneRenderState {
   laserOrbs: readonly KitsuneLaserOrb[];
   activeOrbIndex: number; // -1 when none active, else 0..2
   eyeFlashIntensity: number; // 0..1 cyan/magenta flash when firing orbs
+}
+
+export type ThorPhaseState = 'PHASE_1' | 'TRANSITIONING' | 'PHASE_2';
+
+export type ThorAnimState =
+  | 'IDLE'
+  | 'MJOLNIR_WINDUP'
+  | 'MJOLNIR_THROW'
+  | 'SKYFALL_CAST'
+  | 'ORB_SUMMON'
+  | 'LIGHTNING_GRAB'
+  | 'LIGHTNING_THROW'
+  | 'BIFROST_CHARGE'
+  | 'BIFROST_FIRE'
+  | 'PHASE_2_TRANSITION';
+
+export interface ThorLightningSpear {
+  active: boolean;
+  phase: 'grabbing' | 'flying';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  originX: number;
+  originY: number;
+  lockedTargetX: number;
+  lockedTargetY: number;
+  grabProgress: number; // 0..1 while grabbing aura lightning before throwing
+  length: number;
+  age: number;
+  seed: number;
+}
+
+export interface ThorMjolnirState {
+  phase: 'held' | 'telegraph' | 'outbound' | 'apex_burst' | 'returning';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rotation: number;
+  targetX: number;
+  targetY: number;
+  handX: number;
+  handY: number;
+  telegraphProgress: number; // 0..1
+  apexTimer: number;
+  radius: number;
+  sparksFired: boolean;
+  hitFlashTimer: number;
+}
+
+export interface ThorSkyfallBolt {
+  active: boolean;
+  x: number;
+  width: number;
+  phase: 'telegraph' | 'striking' | 'fading';
+  timer: number;
+  duration: number;
+  seed: number;
+  delay: number;
+  hasStruckSound: boolean;
+}
+
+export interface ThorStormOrb {
+  id: number;
+  active: boolean;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  hitFlashTimer: number;
+  age: number;
+  maxAge: number;
+  pulsePhase: number;
+  discharging: boolean;
+}
+
+export interface ThorBifrostBeam {
+  active: boolean;
+  y: number;
+  originX: number;
+  originY: number;
+  angle: number; // world-space angle guided directly by Mjölnir's aim!
+  height: number;
+  phase: 'telegraph' | 'firing' | 'fading';
+  timer: number;
+  duration: number;
+}
+
+export interface ThorRenderState {
+  state: ThorPhaseState;
+  transitionTime: number;
+  transitionProgress: number;
+  subPhase: 'phase1' | 'sky_call' | 'bifrost_surge' | 'thunder_burst' | 'phase2';
+  bossScale: number;
+  stormIntensity: number; // 0 in P1 calm -> 1 in P2 tempest
+  bifrostGlow: number; // 0 -> 1 prismatic bridge surge
+  skyDarken: number; // 0 -> 1 dark thunderhead veil
+  lightningFlashAlpha: number; // brief white-cyan flash on strikes
+  hammerStrikeBoltAlpha: number; // 0..1 massive bolt slamming directly onto Mjölnir during Phase 2 transition
+  hammerStrikeFlash: number; // 0..1 intense white-cyan impact flare on Mjölnir's head
+  shockwaveProgress: number; // 0..1 expanding thunder shockwave
+  animState: ThorAnimState;
+  armAngle: number; // articulated right-arm angle (0 = rest, -2.15 = held HIGH UP overhead!)
+  useArticulatedArm: boolean;
+  hammerHeld: boolean;
+  mjolnir: ThorMjolnirState;
+  skyfallBolts: readonly ThorSkyfallBolt[];
+  stormOrbs: readonly ThorStormOrb[];
+  orbChainActive: boolean;
+  orbChainDischarge: number; // 0..1
+  shieldWallActive: boolean;
+  shieldWallFlashTimer: number;
+  lightningSpears: readonly ThorLightningSpear[];
+  bifrostBeam: ThorBifrostBeam;
+  runeGlow: number; // 0..1 chest/arm rune intensity
+  eyeFlashIntensity: number; // 0..1 glowing lightning eyes
+  hoverOffsetY: number;
 }
 
 export interface InputState {

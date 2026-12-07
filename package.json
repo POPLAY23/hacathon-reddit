@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "gen:kitsune-sfx": "node scripts/generate-kitsune-sfx.mjs"
+    "gen:kitsune-sfx": "node scripts/generate-kitsune-sfx.mjs",
+    "gen:thor-sfx": "node scripts/generate-thor-sfx.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
