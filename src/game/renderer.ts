@@ -189,6 +189,9 @@ export class CartoonRenderer {
   private kitsunePhase1Sprite: HTMLImageElement | null = null;
   private kitsunePhase1FlashCanvas: HTMLCanvasElement | null = null;
   private kitsuneBgImage: HTMLImageElement | null = null;
+  private poseidonBgImage: HTMLImageElement | null = null;
+  private poseidonBodySprite: HTMLImageElement | null = null;
+  private poseidonBodyFlashCanvas: HTMLCanvasElement | null = null;
   private kitsuneTailLastTime = -1;
   private kitsuneTailWeights: Record<KitsuneTailMode, number> = {
     idle: 1,
@@ -222,6 +225,7 @@ export class CartoonRenderer {
   constructor() {
     this.loadPharaohSprites();
     this.loadKitsuneSprites();
+    this.loadPoseidonSprites();
     this.loadPlayerSprite();
   }
 
@@ -275,6 +279,23 @@ export class CartoonRenderer {
     bgImg.src = '/backgrounds/kitsune-bg.jpg';
     bgImg.onload = () => {
       this.kitsuneBgImage = bgImg;
+    };
+  }
+
+  private loadPoseidonSprites(): void {
+    if (typeof Image === 'undefined') return;
+
+    const bgImg = new Image();
+    bgImg.src = '/backgrounds/poseidon-bg.jpg';
+    bgImg.onload = () => {
+      this.poseidonBgImage = bgImg;
+    };
+
+    const bodyImg = new Image();
+    bodyImg.src = '/sprites/poseidon-body.png';
+    bodyImg.onload = () => {
+      this.poseidonBodySprite = bodyImg;
+      this.poseidonBodyFlashCanvas = this.bakeWhiteFlashCanvas(bodyImg);
     };
   }
 
@@ -458,7 +479,9 @@ export class CartoonRenderer {
 
     // 9. Scrolling Foreground Ground
     if (boss.config.slug === 'poseidon') {
-      this.drawPoseidonSeafloorForeground(ctx, state.time, state.poseidon);
+      if (!this.poseidonBgImage) {
+        this.drawPoseidonSeafloorForeground(ctx, state.time, state.poseidon);
+      }
     } else {
       this.drawForegroundGround(ctx, boss.config, state.scrollDistance);
     }
@@ -6615,6 +6638,143 @@ export class CartoonRenderer {
     const lightningX = poseidon ? poseidon.lightningX : 480;
     const speedMult = poseidon ? poseidon.currentSpeedMult : 1.0;
 
+    // When the painted Atlantis arena image is loaded, render it full-bleed with live animated underwater VFX layered on top!
+    if (this.poseidonBgImage) {
+      const img = this.poseidonBgImage;
+      const pad = 16;
+      const targetW = VIRTUAL_WIDTH + pad * 2;
+      const targetH = VIRTUAL_HEIGHT + pad * 2;
+      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const viewAspect = targetW / targetH;
+
+      let drawW = targetW;
+      let drawH = targetH;
+      if (imgAspect > viewAspect) {
+        drawH = targetH;
+        drawW = targetH * imgAspect;
+      } else {
+        drawW = targetW;
+        drawH = targetW / imgAspect;
+      }
+      const dx = -pad - (drawW - targetW) * 0.5;
+      const dy = -pad - (drawH - targetH) * 0.5;
+
+      ctx.save();
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+
+      // 1. Animated swaying diagonal God Rays (rgba(122, 229, 255, 0.08))
+      const rayAlpha = 0.08 + lightning * 0.08 - darkness * 0.015;
+      const rays: readonly { xTop: number; wTop: number; slant: number; wBot: number; sway: number }[] = [
+        { xTop: 315, wTop: 58, slant: -115, wBot: 130, sway: 0.52 },
+        { xTop: 435, wTop: 72, slant: -45, wBot: 155, sway: 0.68 },
+        { xTop: 540, wTop: 64, slant: 42, wBot: 145, sway: 0.6 },
+        { xTop: 645, wTop: 50, slant: 112, wBot: 120, sway: 0.46 },
+      ];
+      for (let i = 0; i < rays.length; i++) {
+        const r = rays[i];
+        const swayOff = Math.sin(time * r.sway * speedMult + i * 1.6) * 22;
+        const rayGrad = ctx.createLinearGradient(r.xTop, 0, r.xTop + r.slant, 470);
+        rayGrad.addColorStop(0, `rgba(122, 229, 255, ${rayAlpha * 1.35})`);
+        rayGrad.addColorStop(0.55, `rgba(122, 229, 255, ${rayAlpha})`);
+        rayGrad.addColorStop(1, 'rgba(122, 229, 255, 0)');
+        ctx.fillStyle = rayGrad;
+        ctx.beginPath();
+        ctx.moveTo(r.xTop - r.wTop * 0.5 + swayOff * 0.25, -16);
+        ctx.lineTo(r.xTop + r.wTop * 0.5 + swayOff * 0.25, -16);
+        ctx.lineTo(r.xTop + r.slant + r.wBot * 0.5 + swayOff, 475);
+        ctx.lineTo(r.xTop + r.slant - r.wBot * 0.5 + swayOff, 475);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 2. Bioluminescent Atlantean palace rune glow boost (especially radiant in Phase 2!)
+      const runePulse = 0.72 + 0.28 * Math.sin(time * (darkness > 0.2 ? 5.2 : 2.6));
+      if (runeGlow > 0.4) {
+        const boost = (runeGlow - 0.35) * runePulse;
+        const runeCenters: readonly [number, number, number][] = [
+          [348, 212, 34], // Sanctuary gable crest rune
+          [312, 294, 40], // Left doorway rune column
+          [388, 296, 40], // Right doorway rune column
+          [545, 294, 46], // Colonnade frieze runes
+        ];
+        for (const [rx, ry, rr] of runeCenters) {
+          const rg = ctx.createRadialGradient(rx, ry, 2, rx, ry, rr);
+          rg.addColorStop(0, `rgba(92, 252, 255, ${0.42 * boost})`);
+          rg.addColorStop(0.6, `rgba(42, 215, 245, ${0.18 * boost})`);
+          rg.addColorStop(1, 'rgba(20, 140, 200, 0)');
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(rx, ry, rr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 3. Distant Phase 2 muffled underwater surface lightning bolt & diffuse flash
+      if (lightning > 0.02) {
+        ctx.save();
+        ctx.fillStyle = `rgba(168, 246, 255, ${lightning * 0.18})`;
+        ctx.fillRect(-pad, -pad, targetW, 255);
+        ctx.strokeStyle = `rgba(218, 253, 255, ${lightning * 0.8})`;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(lightningX, -10);
+        ctx.lineTo(lightningX - 18, 42);
+        ctx.lineTo(lightningX + 12, 76);
+        ctx.lineTo(lightningX - 24, 134);
+        ctx.lineTo(lightningX + 8, 178);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4. Dark Volcanic Vent Bubble Streams + Drifting Bioluminescent Plankton
+      if (poseidon) {
+        ctx.save();
+        for (let i = 0; i < poseidon.ventBubbles.length; i++) {
+          const b = poseidon.ventBubbles[i];
+          if (!b.active) continue;
+          const a = Math.max(0, b.life / b.maxLife);
+          ctx.globalAlpha = a * 0.78;
+          ctx.fillStyle = b.dark ? '#17384d' : '#58d4eb';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(195, 248, 255, 0.75)';
+          ctx.beginPath();
+          ctx.arc(
+            b.x - b.radius * 0.3,
+            b.y - b.radius * 0.3,
+            Math.max(1, b.radius * 0.25),
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+
+        for (let i = 0; i < poseidon.plankton.length; i++) {
+          const sp = poseidon.plankton[i];
+          const pulse = 0.45 + 0.55 * Math.sin(time * 3.1 + sp.phase);
+          ctx.globalAlpha = (0.32 + runeGlow * 0.45) * pulse;
+          ctx.fillStyle = sp.cyanTint ? '#7ae5ff' : '#d6ff99';
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 5. Phase 2 Abyss Darkness Atmospheric Overlay
+      if (darkness > 0.01) {
+        ctx.fillStyle = `rgba(3, 10, 22, ${0.38 * darkness})`;
+        ctx.fillRect(-pad, -pad, targetW, targetH);
+      }
+
+      ctx.restore();
+      return;
+    }
+
     ctx.save();
 
     // 1. Backmost vertical ocean gradient (#1c5d7d near surface -> #071626 deep abyssal navy)
@@ -7344,6 +7504,97 @@ export class CartoonRenderer {
     if (disintegrate > 0.01) {
       ctx.globalAlpha = Math.max(0.06, 1 - disintegrate);
       ctx.translate(0, -disintegrate * 28);
+    }
+
+    // Use the extracted custom Poseidon sprite matching the reference illustration!
+    if (this.poseidonBodySprite) {
+      const sprite = this.poseidonBodySprite;
+      const drawW = 340;
+      const drawH = Math.round(drawW * (sprite.naturalHeight / Math.max(1, sprite.naturalWidth)));
+      const dx = -178;
+      const dy = -152;
+
+      const breathSX = 1 + Math.sin(time * 2.6) * 0.018;
+      const breathSY = 1 - Math.sin(time * 2.6) * 0.018;
+      const tilt = tridentAngle * 0.42 + Math.sin(coilPhase * 0.7) * 0.025;
+
+      ctx.save();
+      ctx.translate(-tridentThrust * 0.85, 0);
+      ctx.rotate(tilt);
+      ctx.scale(breathSX, breathSY);
+
+      // Trident tip energy glow behind prongs during attacks
+      if (tridentGlow > 0.1) {
+        const tipX = -166;
+        const tipY = 42;
+        const isWhirlpool = poseidon?.animState === 'WHIRLPOOL_CAST';
+        const tGrad = ctx.createRadialGradient(
+          tipX,
+          tipY,
+          4,
+          tipX,
+          tipY,
+          56 * (0.65 + 0.45 * tridentGlow)
+        );
+        tGrad.addColorStop(
+          0,
+          isWhirlpool
+            ? `rgba(218, 255, 110, ${0.72 * tridentGlow})`
+            : `rgba(170, 252, 255, ${0.75 * tridentGlow})`
+        );
+        tGrad.addColorStop(
+          0.5,
+          isWhirlpool
+            ? `rgba(82, 245, 128, ${0.42 * tridentGlow})`
+            : `rgba(45, 220, 245, ${0.42 * tridentGlow})`
+        );
+        tGrad.addColorStop(1, 'rgba(30, 180, 220, 0)');
+        ctx.fillStyle = tGrad;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 58, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Main crisp Poseidon sprite
+      ctx.drawImage(sprite, dx, dy, drawW, drawH);
+
+      // Soft translucent white hit-flash (~27% alpha so face & details stay readable under auto-fire!)
+      if (flash && this.poseidonBodyFlashCanvas) {
+        ctx.save();
+        ctx.globalAlpha = 0.27;
+        ctx.drawImage(this.poseidonBodyFlashCanvas, dx, dy, drawW, drawH);
+        ctx.restore();
+      }
+
+      // Bioluminescent cyan/teal eye glow overlay in Phase 2 (The Abyss Wakens!)
+      if (isP2 && eyeGlow > 0.55) {
+        const eyePulse = 0.78 + 0.22 * Math.sin(time * 9);
+        const eyes: readonly [number, number][] = [
+          [-41, -98],
+          [-26, -99],
+        ];
+        ctx.save();
+        for (const [ex, ey] of eyes) {
+          const eg = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, 11 * eyeGlow);
+          eg.addColorStop(0, `rgba(180, 255, 255, ${0.92 * eyePulse})`);
+          eg.addColorStop(0.45, `rgba(60, 240, 255, ${0.65 * eyePulse})`);
+          eg.addColorStop(1, 'rgba(30, 190, 255, 0)');
+          ctx.fillStyle = eg;
+          ctx.beginPath();
+          ctx.arc(ex, ey, 11, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#a8ffff';
+          ctx.beginPath();
+          ctx.ellipse(ex, ey, 3.6, 2.2, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+      ctx.restore();
+      return;
     }
 
     ctx.strokeStyle = ink;

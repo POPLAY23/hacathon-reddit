@@ -15,17 +15,17 @@ import {
   VIRTUAL_WIDTH,
 } from '../types';
 
-export const POSEIDON_REST_X = 682;
-export const POSEIDON_REST_Y = 212;
-export const POSEIDON_ENTRANCE_START_X = VIRTUAL_WIDTH + 175;
+export const POSEIDON_REST_X = 690;
+export const POSEIDON_REST_Y = 262;
+export const POSEIDON_ENTRANCE_START_X = VIRTUAL_WIDTH + 185;
 export const POSEIDON_ENTRANCE_DURATION = 1.15;
 export const POSEIDON_PHASE2_HP_RATIO = 0.5;
 export const POSEIDON_ENDLESS_PHASE2_DAMAGE = 5000;
 
-export const POSEIDON_LEFT_VENT_X = 114;
-export const POSEIDON_LEFT_VENT_Y = 472;
-export const POSEIDON_RIGHT_VENT_X = 882;
-export const POSEIDON_RIGHT_VENT_Y = 446;
+export const POSEIDON_LEFT_VENT_X = 76;
+export const POSEIDON_LEFT_VENT_Y = 304;
+export const POSEIDON_RIGHT_VENT_X = 916;
+export const POSEIDON_RIGHT_VENT_Y = 332;
 
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
 const AWAKEN_DURATION = 1.75;
@@ -340,9 +340,9 @@ export class PoseidonBehavior {
    */
   public isPointOnCoiledTail(boss: BossState, x: number, y: number, radius: number): boolean {
     const tailCircles: readonly [number, number, number][] = [
-      [boss.x - 14, boss.y + 84, 42],
-      [boss.x + 28, boss.y + 104, 46],
-      [boss.x + 76, boss.y + 84, 36],
+      [boss.x - 16, boss.y + 82, 44],
+      [boss.x + 22, boss.y + 114, 48],
+      [boss.x + 76, boss.y + 92, 40],
     ];
     for (let i = 0; i < tailCircles.length; i++) {
       const [cx, cy, cr] = tailCircles[i];
@@ -1159,10 +1159,14 @@ export class PoseidonBehavior {
   }
 
   private syncTridentTip(boss: BossState): void {
-    const baseAngle = -0.14 + this.tridentAngle;
-    const reach = 136 + this.tridentThrust;
-    this.tridentTipX = boss.x - Math.cos(baseAngle) * reach;
-    this.tridentTipY = boss.y - 8 + Math.sin(baseAngle) * reach;
+    // Matches the exact 3-pronged trident tip on public/sprites/poseidon-body.png!
+    const rot = this.tridentAngle * 0.42;
+    const localX = -168 - this.tridentThrust * 0.85;
+    const localY = 42;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    this.tridentTipX = boss.x + localX * cos - localY * sin;
+    this.tridentTipY = boss.y + localX * sin + localY * cos;
   }
 
   public getRenderState(boss: BossState): PoseidonRenderState {

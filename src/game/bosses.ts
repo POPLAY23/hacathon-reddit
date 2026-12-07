@@ -108,8 +108,8 @@ export const BOSS_CONFIGS: readonly BossConfig[] = [
     attackPool: ['aimed_volley', 'wave_barrage'],
     projectileShape: 'water_arc',
     bladeStyle: 'wheel',
-    weakPointOffset: { x: -12, y: -42, radius: 34 },
-    bodyHitbox: { width: 156, height: 150 },
+    weakPointOffset: { x: -26, y: -88, radius: 34 },
+    bodyHitbox: { width: 152, height: 156 },
     badgeColor: '#2de3d8',
     palette: {
       skyTop: '#1c5d7d',
