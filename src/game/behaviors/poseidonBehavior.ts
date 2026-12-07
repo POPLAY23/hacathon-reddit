@@ -119,6 +119,7 @@ export interface PoseidonBehaviorCallbacks {
   onWhirlpoolCast: () => void;
   onWhirlpoolHit: () => void;
   onWhirlpoolBreak: (x: number, y: number) => void;
+  onTridentCharge: () => void;
   onTridentThrow: () => void;
   onTridentCatch: () => void;
   onTridentCommand: () => void;
@@ -215,7 +216,8 @@ export class PoseidonBehavior {
   private pendingSecondFishLaneDir: PoseidonSwarmDirection = 'br_to_tl';
 
   // Active Poseidon entities & pools
-  private thrownTrident: PoseidonThrownTrident;
+  private thrownTridents: PoseidonThrownTrident[];
+  private tridentSplitDone = false;
   private fallingRuins: PoseidonFallingRuin[] = [];
   private hydroBubbles: PoseidonHydroBubble[] = [];
   private whirlpools: PoseidonWhirlpool[] = [];
@@ -229,7 +231,11 @@ export class PoseidonBehavior {
   private rightVentAccum = 0;
 
   constructor() {
-    this.thrownTrident = this.createEmptyTrident();
+    this.thrownTridents = [
+      this.createEmptyTrident(),
+      this.createEmptyTrident(),
+      this.createEmptyTrident(),
+    ];
     this.fallingRuins = this.createFallingRuinPool();
     this.hydroBubbles = this.createHydroBubblePool();
     this.whirlpools = [];
@@ -453,7 +459,8 @@ export class PoseidonBehavior {
     this.palmRingAlpha = 0;
     this.obeliskShockwaveProgress = 0;
     this.catchSparkProgress = 0;
-    this.thrownTrident.active = false;
+    this.tridentSplitDone = false;
+    for (const tr of this.thrownTridents) tr.active = false;
     for (const r of this.fallingRuins) r.active = false;
     for (const b of this.hydroBubbles) b.active = false;
     for (const lane of this.fishLanes) lane.active = false;
@@ -699,8 +706,8 @@ export class PoseidonBehavior {
           shape: 'spark',
         });
       }
-      // Safety fallback if trident somehow finished without triggering catch
-      if (!this.thrownTrident.active || this.emptyHandedTimer > 3.2) {
+      // Safety fallback if all 3 tridents returned or timed out
+      if (!this.hasActiveThrownTrident() || this.emptyHandedTimer > 3.2) {
         this.enterTridentCatch(boss, cb);
       }
     } else if (this.animState === 'TRIDENT_CATCH') {
@@ -936,6 +943,7 @@ export class PoseidonBehavior {
       case 'trident_throw':
         this.animState = 'TRIDENT_THROW';
         this.throwTargetY = Math.max(76, Math.min(PLAY_FLOOR_Y - 68, player.y));
+        cb.onTridentCharge();
         break;
       case 'fish_command':
         this.animState = 'FISH_COMMAND';
@@ -1148,29 +1156,42 @@ export class PoseidonBehavior {
         : 1.45 + Math.random() * 0.3;
   }
 
+  private hasActiveThrownTrident(): boolean {
+    for (let i = 0; i < this.thrownTridents.length; i++) {
+      if (this.thrownTridents[i].active) return true;
+    }
+    return false;
+  }
+
   private launchThrownTrident(
     boss: BossState,
     isP2: boolean,
     cb: PoseidonBehaviorCallbacks
   ): void {
     this.hasTridentInHand = false;
+    this.tridentSplitDone = false;
     const speed = isP2 ? 820 : 690;
-    this.thrownTrident.active = true;
-    this.thrownTrident.phase = 'outgoing';
-    this.thrownTrident.x = boss.x - 110;
-    this.thrownTrident.y = this.throwTargetY;
-    this.thrownTrident.targetY = this.throwTargetY;
-    this.thrownTrident.vx = -speed;
-    this.thrownTrident.vy = 0;
-    this.thrownTrident.hoverTimer = 0.18;
-    this.thrownTrident.age = 0;
+    for (let i = 1; i < this.thrownTridents.length; i++) {
+      this.thrownTridents[i].active = false;
+    }
+    const lead = this.thrownTridents[0];
+    lead.active = true;
+    lead.phase = 'outgoing';
+    lead.x = boss.x - 110;
+    lead.y = this.throwTargetY;
+    lead.targetY = this.throwTargetY;
+    lead.vx = -speed;
+    lead.vy = 0;
+    lead.hoverTimer = 0.18;
+    lead.age = 0;
     cb.onTridentThrow();
     cb.addShake(5.5);
     cb.spawnHitSparks(boss.x - 115, this.throwTargetY, '#ffe875', 10);
   }
 
   private enterTridentCatch(boss: BossState, cb: PoseidonBehaviorCallbacks): void {
-    this.thrownTrident.active = false;
+    for (const tr of this.thrownTridents) tr.active = false;
+    this.tridentSplitDone = false;
     this.hasTridentInHand = true;
     this.animState = 'TRIDENT_CATCH';
     this.animSubPhase = 'recovery';
@@ -1187,60 +1208,110 @@ export class PoseidonBehavior {
     player: PlayerState,
     cb: PoseidonBehaviorCallbacks
   ): void {
-    const tr = this.thrownTrident;
-    if (!tr.active) return;
-    tr.age += dt;
+    const lead = this.thrownTridents[0];
+    const isP2 = this.state === 'PHASE_2';
 
-    if (tr.phase === 'outgoing') {
-      tr.x += tr.vx * dt;
-      if (Math.random() < 0.65) {
-        cb.spawnParticle({
-          x: tr.x + 48,
-          y: tr.y + (Math.random() - 0.5) * 14,
-          vx: 45,
-          vy: (Math.random() - 0.5) * 35,
-          size: 4 + Math.random() * 4,
-          life: 0.25,
-          color: '#7ae5ff',
-          shape: 'bubble',
-          outline: true,
-        });
+    // Split lead trident into 3 tridents flying in 3 different directions shortly after launch!
+    if (!this.tridentSplitDone && lead.active && lead.phase === 'outgoing' && lead.age >= 0.14) {
+      this.tridentSplitDone = true;
+      const speed = isP2 ? 820 : 690;
+      const spreadAngles = [-0.36, 0.36];
+      for (let s = 0; s < spreadAngles.length; s++) {
+        const clone = this.thrownTridents[s + 1];
+        const ang = spreadAngles[s];
+        clone.active = true;
+        clone.phase = 'outgoing';
+        clone.x = lead.x;
+        clone.y = lead.y;
+        clone.targetY = lead.targetY;
+        clone.vx = -Math.cos(ang) * speed;
+        clone.vy = Math.sin(ang) * speed;
+        clone.hoverTimer = isP2 ? 0.12 : 0.2;
+        clone.age = lead.age;
       }
-      if (tr.x <= 66) {
-        tr.x = 66;
-        tr.phase = 'hover';
-        tr.hoverTimer = this.state === 'PHASE_2' ? 0.12 : 0.2;
-      }
-    } else if (tr.phase === 'hover') {
-      tr.hoverTimer -= dt;
-      if (tr.hoverTimer <= 0) {
-        tr.phase = 'returning';
-      }
-    } else {
-      // Magnetic recall back into Poseidon's open right palm!
-      const catchX = boss.x - 52;
-      const catchY = boss.y - 4;
-      const dx = catchX - tr.x;
-      const dy = catchY - tr.y;
-      const dist = Math.max(1, Math.hypot(dx, dy));
-      const retSpeed = this.state === 'PHASE_2' ? 880 : 760;
-      tr.vx = (dx / dist) * retSpeed;
-      tr.vy = (dy / dist) * retSpeed;
-      tr.x += tr.vx * dt;
-      tr.y += tr.vy * dt;
+      cb.spawnHitSparks(lead.x, lead.y, '#7ae5ff', 14);
+      cb.spawnParticle({
+        x: lead.x,
+        y: lead.y,
+        vx: 0,
+        vy: 0,
+        size: 46,
+        life: 0.24,
+        color: '#9cf8ff',
+        shape: 'ring',
+      });
+    }
 
-      if (dist <= 38) {
-        this.enterTridentCatch(boss, cb);
-        return;
+    let anyActive = false;
+    for (let i = 0; i < this.thrownTridents.length; i++) {
+      const tr = this.thrownTridents[i];
+      if (!tr.active) continue;
+      tr.age += dt;
+
+      if (tr.phase === 'outgoing') {
+        tr.x += tr.vx * dt;
+        tr.y += tr.vy * dt;
+        if (Math.random() < 0.45) {
+          cb.spawnParticle({
+            x: tr.x + 32,
+            y: tr.y + (Math.random() - 0.5) * 12,
+            vx: 40,
+            vy: (Math.random() - 0.5) * 30,
+            size: 3.5 + Math.random() * 3.5,
+            life: 0.22,
+            color: '#7ae5ff',
+            shape: 'bubble',
+            outline: true,
+          });
+        }
+        if (tr.x <= 66 || tr.y <= 54 || tr.y >= PLAY_FLOOR_Y - 38) {
+          tr.x = Math.max(66, tr.x);
+          tr.y = Math.max(54, Math.min(PLAY_FLOOR_Y - 38, tr.y));
+          tr.phase = 'hover';
+          tr.hoverTimer = isP2 ? 0.12 : 0.2;
+        }
+      } else if (tr.phase === 'hover') {
+        tr.hoverTimer -= dt;
+        if (tr.hoverTimer <= 0) {
+          tr.phase = 'returning';
+        }
+      } else {
+        // Magnetic recall back into Poseidon's empty right hand!
+        const catchX = boss.x - 52;
+        const catchY = boss.y - 4;
+        const dx = catchX - tr.x;
+        const dy = catchY - tr.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const retSpeed = isP2 ? 880 : 760;
+        tr.vx = (dx / dist) * retSpeed;
+        tr.vy = (dy / dist) * retSpeed;
+        tr.x += tr.vx * dt;
+        tr.y += tr.vy * dt;
+
+        if (dist <= 38) {
+          tr.active = false;
+          cb.spawnHitSparks(catchX, catchY, '#fff29c', 6);
+          continue;
+        }
+      }
+
+      anyActive = true;
+
+      // Oriented blade hitbox against player (handles straight & diagonal split tridents accurately)
+      const spd = Math.max(1, Math.hypot(tr.vx, tr.vy));
+      const ux = tr.vx / spd;
+      const uy = tr.vy / spd;
+      const px = player.x - tr.x;
+      const py = player.y - tr.y;
+      const along = px * ux + py * uy;
+      const perp = Math.abs(-px * uy + py * ux);
+      if (Math.abs(along) <= 50 + player.radius && perp <= 14 + player.radius) {
+        cb.onDamagePlayer();
       }
     }
 
-    // Capsule collision against player (trident horizontal blade ~108px long, 26px tall)
-    if (
-      Math.abs(player.x - tr.x) <= 52 + player.radius &&
-      Math.abs(player.y - tr.y) <= 15 + player.radius
-    ) {
-      cb.onDamagePlayer();
+    if (!this.hasTridentInHand && !anyActive && this.animState === 'EMPTY_HANDED') {
+      this.enterTridentCatch(boss, cb);
     }
   }
 
@@ -1805,7 +1876,7 @@ export class PoseidonBehavior {
       palmRingAlpha: this.palmRingAlpha,
       shockwaveProgress: this.shockwaveProgress,
       defeatDisintegrate: this.defeatDisintegrate,
-      thrownTrident: this.thrownTrident,
+      thrownTridents: this.thrownTridents,
       fallingRuins: this.fallingRuins,
       hydroBubbles: this.hydroBubbles,
       whirlpools: this.whirlpools,

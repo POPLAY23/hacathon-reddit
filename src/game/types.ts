@@ -684,7 +684,7 @@ export interface PoseidonRenderState {
   palmRingAlpha: number; // 0..1 glowing cyan palm ring during HYDRO_BUBBLES
   shockwaveProgress: number; // 0..1 expanding abyss shockwave during Phase 2 transition
   defeatDisintegrate: number; // 0..1 underwater bubble disintegration progress
-  thrownTrident: PoseidonThrownTrident;
+  thrownTridents: readonly PoseidonThrownTrident[];
   fallingRuins: readonly PoseidonFallingRuin[];
   hydroBubbles: readonly PoseidonHydroBubble[];
   whirlpools: readonly PoseidonWhirlpool[];

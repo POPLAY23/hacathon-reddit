@@ -409,7 +409,7 @@ export class GameEngine {
         this.flashAlpha = Math.max(this.flashAlpha, alpha);
       },
       onSummonMarbleColumn: (speedMult) => {
-        this.spawnPoseidonMarbleColumn(speedMult);
+        this.spawnSegmentedPillar(speedMult);
       },
       onWhirlpoolCast: () => {
         retroAudio.playWhirlpoolChurn();
@@ -419,6 +419,9 @@ export class GameEngine {
       },
       onWhirlpoolBreak: () => {
         retroAudio.playWhirlpoolBreak();
+      },
+      onTridentCharge: () => {
+        retroAudio.playTridentChargeSwirl();
       },
       onTridentThrow: () => {
         retroAudio.playTridentThrow();
@@ -1941,67 +1944,6 @@ export class GameEngine {
 
     slot.active = true;
     slot.x = 710; // Emerges right in front of the boss!
-    slot.width = pillarWidth;
-    slot.speed = cfg.baseScrollSpeed * speedMult;
-    slot.segments = segments;
-    slot.passed = false;
-    retroAudio.playObeliskSpawn();
-  }
-
-  /**
-   * POSEIDON ATTACK 1: MARBLE COLUMN SURGE — Stacked destructible Greek marble blocks scrolling left!
-   * Every destructible marble block rolls the mandatory 15% chance (Math.random() < 0.15) to hold 1 power-up.
-   */
-  private spawnPoseidonMarbleColumn(speedMult: number): void {
-    const slot = this.pillars.find((p) => !p.active);
-    if (!slot) return;
-
-    const cfg = this.boss.config;
-    const pillarWidth = 72;
-    const segments: PillarSegment[] = [];
-    const blockCount = 7; // 7 stacked fluted marble blocks spanning top -> seafloor
-    const segH = PLAY_FLOOR_Y / blockCount;
-    const middleMotifs: ObeliskBlockKind[] = ['eye', 'ankh', 'falcon'];
-
-    for (let i = 0; i < blockCount; i++) {
-      let blockKind: ObeliskBlockKind;
-      let isGroundBase = false;
-      if (i === 0) {
-        blockKind = 'ceiling_base';
-      } else if (i === blockCount - 1) {
-        blockKind = 'cat_base';
-        isGroundBase = true;
-      } else if (i === 1) {
-        blockKind = 'pyramidion_down';
-      } else if (i === blockCount - 2) {
-        blockKind = 'pyramidion_up';
-      } else {
-        blockKind = middleMotifs[(i - 2) % middleMotifs.length];
-      }
-
-      // Mandatory 15% chance per destructible marble block to hold exactly 1 random power-up!
-      const powerUp: PowerUpType | null =
-        Math.random() < 0.15
-          ? POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)]
-          : null;
-
-      segments.push({
-        y: i * segH,
-        height: segH,
-        destructible: true,
-        hp: 48, // Crisp 2-shot shatter so players can blast open their own lane & chase power-up blocks!
-        maxHp: 48,
-        destroyed: false,
-        hitFlash: 0,
-        blockKind,
-        isGroundBase,
-        rubbleSeed: Math.random() * 100,
-        powerUp,
-      });
-    }
-
-    slot.active = true;
-    slot.x = 670;
     slot.width = pillarWidth;
     slot.speed = cfg.baseScrollSpeed * speedMult;
     slot.segments = segments;

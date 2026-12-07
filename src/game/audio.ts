@@ -3152,7 +3152,68 @@ export class RetroAudio {
     pop.stop(now + 0.07);
   }
 
-  /** High-velocity trident spear launch whoosh + steel resonance. */
+  /** Rising underwater vortex swirl while Poseidon charges his Trident Throw. */
+  public playTridentChargeSwirl(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const water = this.createNoiseSource(ctx, false);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(240, now);
+    bp.frequency.exponentialRampToValueAtTime(1450, now + 0.56);
+    bp.Q.value = 5.2;
+
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(6.5, now);
+    lfo.frequency.linearRampToValueAtTime(15, now + 0.56);
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.setValueAtTime(190, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(bp.frequency);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.42);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+
+    water.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    this.scheduleDisconnect(water, bp, g, lfo, lfoGain);
+    water.start(now, this.randomNoiseOffset(false), 0.62);
+    lfo.start(now);
+    lfo.stop(now + 0.62);
+
+    // Resonant swirling hydro-hum rising into launch
+    const hum = ctx.createOscillator();
+    hum.type = 'triangle';
+    hum.frequency.setValueAtTime(140, now);
+    hum.frequency.exponentialRampToValueAtTime(420, now + 0.56);
+    const humLfo = ctx.createOscillator();
+    humLfo.type = 'sine';
+    humLfo.frequency.setValueAtTime(9, now);
+    const humLfoG = ctx.createGain();
+    humLfoG.gain.setValueAtTime(24, now);
+    humLfo.connect(humLfoG);
+    humLfoG.connect(hum.frequency);
+    const hGain = ctx.createGain();
+    hGain.gain.setValueAtTime(0.008, now);
+    hGain.gain.linearRampToValueAtTime(0.16, now + 0.46);
+    hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    hum.connect(hGain);
+    hGain.connect(bus);
+    this.scheduleDisconnect(hum, humLfo, humLfoG, hGain);
+    hum.start(now);
+    humLfo.start(now);
+    hum.stop(now + 0.62);
+    humLfo.stop(now + 0.62);
+  }
+
+  /** High-velocity swirling vortex trident launch whoosh + tri-split hydro shimmer. */
   public playTridentThrow(): void {
     const audio = this.getReadyBus();
     if (!audio) return;
@@ -3162,34 +3223,52 @@ export class RetroAudio {
     const whoosh = this.createNoiseSource(ctx, false);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1400, now);
-    bp.frequency.exponentialRampToValueAtTime(280, now + 0.34);
-    bp.Q.value = 2.4;
+    bp.frequency.setValueAtTime(1650, now);
+    bp.frequency.exponentialRampToValueAtTime(260, now + 0.44);
+    bp.Q.value = 4.4;
+
+    // Rapid vortex swirl LFO sweeping the bandpass resonance as the trident spins out
+    const swirlLfo = ctx.createOscillator();
+    swirlLfo.type = 'sine';
+    swirlLfo.frequency.setValueAtTime(16, now);
+    swirlLfo.frequency.exponentialRampToValueAtTime(7, now + 0.44);
+    const swirlDepth = ctx.createGain();
+    swirlDepth.gain.setValueAtTime(340, now);
+    swirlLfo.connect(swirlDepth);
+    swirlDepth.connect(bp.frequency);
+
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.32, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    g.gain.setValueAtTime(0.36, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
     whoosh.connect(bp);
     bp.connect(g);
     g.connect(bus);
-    this.scheduleDisconnect(whoosh, bp, g);
-    whoosh.start(now, this.randomNoiseOffset(false), 0.38);
+    this.scheduleDisconnect(whoosh, bp, g, swirlLfo, swirlDepth);
+    whoosh.start(now, this.randomNoiseOffset(false), 0.48);
+    swirlLfo.start(now);
+    swirlLfo.stop(now + 0.48);
 
-    const spear = ctx.createOscillator();
-    spear.type = 'sawtooth';
-    spear.frequency.setValueAtTime(340, now);
-    spear.frequency.exponentialRampToValueAtTime(96, now + 0.28);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(880, now);
-    const sGain = ctx.createGain();
-    sGain.gain.setValueAtTime(0.22, now);
-    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-    spear.connect(lp);
-    lp.connect(sGain);
-    sGain.connect(bus);
-    this.scheduleDisconnect(spear, lp, sGain);
-    spear.start(now);
-    spear.stop(now + 0.32);
+    // Three staggered metallic-water split sweeps matching the 3-way trident split at +0.14s
+    const splitFreqs = [380, 520, 690];
+    for (let i = 0; i < splitFreqs.length; i++) {
+      const start = now + (i === 0 ? 0 : 0.13 + (i - 1) * 0.025);
+      const spear = ctx.createOscillator();
+      spear.type = 'sawtooth';
+      spear.frequency.setValueAtTime(splitFreqs[i], start);
+      spear.frequency.exponentialRampToValueAtTime(splitFreqs[i] * 0.34, start + 0.24);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1100, start);
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(i === 0 ? 0.22 : 0.14, start);
+      sGain.gain.exponentialRampToValueAtTime(0.001, start + 0.26);
+      spear.connect(lp);
+      lp.connect(sGain);
+      sGain.connect(bus);
+      this.scheduleDisconnect(spear, lp, sGain);
+      spear.start(start);
+      spear.stop(start + 0.28);
+    }
   }
 
   /** Crisp underwater metallic clang when the returning trident snaps back into Poseidon's hand. */

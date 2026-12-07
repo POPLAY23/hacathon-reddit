@@ -196,6 +196,8 @@ export class CartoonRenderer {
   private poseidonBgSeamlessCanvas: HTMLCanvasElement | null = null;
   private poseidonBodySprite: HTMLImageElement | null = null;
   private poseidonBodyFlashCanvas: HTMLCanvasElement | null = null;
+  private poseidonEmptySprite: HTMLImageElement | null = null;
+  private poseidonEmptyFlashCanvas: HTMLCanvasElement | null = null;
   private poseidonTridentSprite: HTMLImageElement | null = null;
   private kitsuneTailLastTime = -1;
   private kitsuneTailWeights: Record<KitsuneTailMode, number> = {
@@ -355,6 +357,13 @@ export class CartoonRenderer {
     bodyImg.onload = () => {
       this.poseidonBodySprite = bodyImg;
       this.poseidonBodyFlashCanvas = this.bakeWhiteFlashCanvas(bodyImg);
+    };
+
+    const emptyImg = new Image();
+    emptyImg.src = '/sprites/poseidon-body-empty.png';
+    emptyImg.onload = () => {
+      this.poseidonEmptySprite = emptyImg;
+      this.poseidonEmptyFlashCanvas = this.bakeWhiteFlashCanvas(emptyImg);
     };
 
     const tridentImg = new Image();
@@ -7990,8 +7999,14 @@ export class CartoonRenderer {
     ctx.rotate(rot);
     ctx.scale(sx, sy);
 
+    const hasTrident = poseidon ? poseidon.hasTridentInHand : true;
+    const activeSprite = !hasTrident && this.poseidonEmptySprite ? this.poseidonEmptySprite : sprite;
+    const activeFlash = !hasTrident && this.poseidonEmptyFlashCanvas
+      ? this.poseidonEmptyFlashCanvas
+      : this.poseidonBodyFlashCanvas;
+
     // Trident prong energy aura aligned directly to the photo's 3-pronged trident tip (-166, +42)
-    if (tridentGlow > 0.1) {
+    if (hasTrident && tridentGlow > 0.1) {
       const isGoldCyan = animState === 'TRIDENT_THROW' || animState === 'FISH_COMMAND';
       const tGrad = ctx.createRadialGradient(
         tipX,
@@ -8015,14 +8030,14 @@ export class CartoonRenderer {
       ctx.fill();
     }
 
-    // EXACT PHOTO POSEIDON SPRITE (never any alternate design!)
-    ctx.drawImage(sprite, dx, dy, drawW, drawH);
+    // EXACT PHOTO POSEIDON SPRITE (switches cleanly to empty-handed photo sprite when trident is thrown!)
+    ctx.drawImage(activeSprite, dx, dy, drawW, drawH);
 
     // Soft translucent 27% white hit-flash (keeps face & animations crystal clear under auto-fire!)
-    if (effectiveFlash && this.poseidonBodyFlashCanvas) {
+    if (effectiveFlash && activeFlash) {
       ctx.save();
       ctx.globalAlpha = 0.27;
-      ctx.drawImage(this.poseidonBodyFlashCanvas, dx, dy, drawW, drawH);
+      ctx.drawImage(activeFlash, dx, dy, drawW, drawH);
       ctx.restore();
     }
 
@@ -8185,38 +8200,41 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  /** Flying photo-extracted silver Atlantean Trident streaking out & magnetically recalling! */
+  /** Flying 3-way photo-extracted silver Atlantean Tridents streaking out & magnetically recalling! */
   private drawPoseidonThrownTrident(
     ctx: CanvasRenderingContext2D,
     poseidon: PoseidonRenderState,
     _ink: string,
     time: number
   ): void {
-    const tr = poseidon.thrownTrident;
-    if (!tr.active || !this.poseidonTridentSprite) return;
+    const sprite = this.poseidonTridentSprite;
+    if (!sprite) return;
 
-    ctx.save();
-    ctx.translate(tr.x, tr.y);
-    const angle = tr.phase === 'returning' ? Math.atan2(tr.vy, tr.vx) + Math.PI : 0;
-    ctx.rotate(angle);
+    const drawW = 152;
+    const drawH = Math.round(drawW * (sprite.naturalHeight / Math.max(1, sprite.naturalWidth)));
 
-    // High-speed cyan hydro-wake streak
-    const wakeGrad = ctx.createLinearGradient(-84, 0, 92, 0);
-    wakeGrad.addColorStop(0, 'rgba(175, 254, 255, 0.8)');
-    wakeGrad.addColorStop(0.5, 'rgba(64, 232, 255, 0.36)');
-    wakeGrad.addColorStop(1, 'rgba(30, 180, 220, 0)');
-    ctx.fillStyle = wakeGrad;
-    ctx.beginPath();
-    ctx.ellipse(8, 0, 86, 20 + Math.sin(time * 32) * 3, 0, 0, Math.PI * 2);
-    ctx.fill();
+    for (let i = 0; i < poseidon.thrownTridents.length; i++) {
+      const tr = poseidon.thrownTridents[i];
+      if (!tr.active) continue;
 
-    // Draw the exact extracted photo trident (`poseidon-trident.png`)!
-    const drawW = 162;
-    const drawH = Math.round(
-      drawW * (this.poseidonTridentSprite.naturalHeight / Math.max(1, this.poseidonTridentSprite.naturalWidth))
-    );
-    ctx.drawImage(this.poseidonTridentSprite, -drawW * 0.52, -drawH * 0.5, drawW, drawH);
-    ctx.restore();
+      ctx.save();
+      ctx.translate(tr.x, tr.y);
+      const angle = Math.atan2(tr.vy, tr.vx) + Math.PI;
+      ctx.rotate(angle);
+
+      // Swirling cyan hydro-wake streak
+      const wakeGrad = ctx.createLinearGradient(-80, 0, 88, 0);
+      wakeGrad.addColorStop(0, 'rgba(175, 254, 255, 0.8)');
+      wakeGrad.addColorStop(0.5, 'rgba(64, 232, 255, 0.36)');
+      wakeGrad.addColorStop(1, 'rgba(30, 180, 220, 0)');
+      ctx.fillStyle = wakeGrad;
+      ctx.beginPath();
+      ctx.ellipse(8, 0, 82, 18 + Math.sin(time * 32 + i * 2.1) * 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.drawImage(sprite, -drawW * 0.52, -drawH * 0.5, drawW, drawH);
+      ctx.restore();
+    }
   }
 
   /** EARTHSHAKER SLAM: Falling Greek marble ruin chunks with ceiling warning cracks! */
@@ -8595,10 +8613,10 @@ export class CartoonRenderer {
   }
 
   /**
-   * POSEIDON CORE MECHANIC: SUNKEN GREEK MARBLE COLUMN WALLS
-   * Fluted pale teal-white marble blocks with bold black ink outlines, subtle cracks,
-   * Greek meander borders & trident carvings — replaced by the glowing Power-Up Icon
-   * whenever a destructible block holds a power-up (15% roll).
+   * POSEIDON OBELISKS: SUNKEN EMERALD-JADE VEINED MARBLE OBELISKS
+   * Matches the underwater jade-green marble obelisk reference (deep emerald stone, pale cream-seafoam
+   * marble veining, pointed pyramidion tips framing the middle gap, stepped plinth bases, moss & coral
+   * anemone accents) using the exact same Raa/Kitsune gap + random destructible/solid block system.
    */
   private drawPoseidonMarblePillar(
     ctx: CanvasRenderingContext2D,
@@ -8609,7 +8627,7 @@ export class CartoonRenderer {
     const ink = cfg.palette.ink;
     const x = pillar.x;
     const w = pillar.width;
-    const frontW = Math.round(w * 0.78);
+    const frontW = Math.round(w * 0.76);
     const sideW = w - frontW;
 
     ctx.save();
@@ -8620,21 +8638,29 @@ export class CartoonRenderer {
       const seg = pillar.segments[i];
       if (seg.destroyed) {
         if (seg.isGroundBase) {
-          // Crumbled pale marble rubble pile on the seabed
+          // Crumbled dark emerald marble rubble pile on the seabed
           ctx.save();
-          ctx.fillStyle = '#8bb5bf';
+          ctx.fillStyle = '#244f42';
           ctx.strokeStyle = ink;
           ctx.lineWidth = 2.6;
           const baseY = seg.y + seg.height;
           ctx.beginPath();
-          ctx.moveTo(x - 4, baseY);
-          ctx.lineTo(x + 8, baseY - 14);
-          ctx.lineTo(x + 26, baseY - 8);
-          ctx.lineTo(x + 42, baseY - 18);
-          ctx.lineTo(x + 58, baseY - 10);
-          ctx.lineTo(x + w + 4, baseY);
+          ctx.moveTo(x - 6, baseY);
+          ctx.lineTo(x + 7, baseY - 15);
+          ctx.lineTo(x + 24, baseY - 9);
+          ctx.lineTo(x + 42, baseY - 19);
+          ctx.lineTo(x + 58, baseY - 11);
+          ctx.lineTo(x + w + 6, baseY);
           ctx.closePath();
           ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#b9cfb0';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(x + 12, baseY - 4);
+          ctx.lineTo(x + 28, baseY - 10);
+          ctx.moveTo(x + 40, baseY - 14);
+          ctx.lineTo(x + 52, baseY - 5);
           ctx.stroke();
           ctx.restore();
         }
@@ -8649,147 +8675,258 @@ export class CartoonRenderer {
       const bx = x + jitterX;
       const by = seg.y;
       const bh = seg.height;
-      const glyphGlow = isDestructible && !hitWhite ? 0.6 + 0.4 * Math.sin(time * 7.5 + i) : 0;
+      const glyphGlow = isDestructible && !hitWhite ? 0.62 + 0.38 * Math.sin(time * 7.5 + i) : 0;
 
-      // Pale teal-white Greek marble palette
-      const frontCol = hitWhite ? '#ffffff' : isDestructible ? '#cfe9ed' : '#7ba0ad';
-      const sideCol = hitWhite ? '#eaf8fa' : isDestructible ? '#7ca4b0' : '#4a6b78';
-      const trimCol = hitWhite ? '#ffffff' : '#e8f9fb';
+      // Emerald-jade veined marble palette (brighter weathered sea-jade for destructible vs deep abyssal jade for solid)
+      const frontCol = hitWhite ? '#ffffff' : isDestructible ? '#4d967b' : '#214a3e';
+      const sideCol = hitWhite ? '#e8f5ee' : isDestructible ? '#2c614f' : '#112922';
+      const bevelCol = hitWhite ? '#ffffff' : isDestructible ? '#84cfa9' : '#3d7460';
+      const veinMain = hitWhite ? '#ffffff' : isDestructible ? '#dff8dc' : '#b7ccb0';
+      const veinSoft = hitWhite ? '#ffffff' : isDestructible ? 'rgba(148, 245, 224, 0.55)' : 'rgba(176, 206, 168, 0.42)';
 
-      // Main 3D fluted marble block body
-      ctx.fillStyle = frontCol;
-      ctx.fillRect(bx, by, frontW, bh);
-      ctx.fillStyle = sideCol;
-      ctx.fillRect(bx + frontW, by, sideW, bh);
+      const isPyramidion = seg.blockKind === 'pyramidion_up' || seg.blockKind === 'pyramidion_down';
+      const isBase = seg.blockKind === 'cat_base' || seg.blockKind === 'ceiling_base';
 
-      // Left sunlit marble bevel highlight
-      ctx.fillStyle = trimCol;
-      ctx.fillRect(bx + 3, by + 3, 5, bh - 6);
+      if (isPyramidion) {
+        // Pointed 3D emerald marble pyramidion cap framing the fly-through gap!
+        const pointUp = seg.blockKind === 'pyramidion_up';
+        const apexX = bx + frontW * 0.58;
+        const apexY = pointUp ? by : by + bh;
+        const baseY = pointUp ? by + bh : by;
+        const neckY = pointUp ? by + bh * 0.44 : by + bh * 0.56;
 
-      // Vertical Greek column fluting grooves (left & right edges of front face)
-      if (!hitWhite) {
-        ctx.strokeStyle = 'rgba(32, 72, 86, 0.42)';
-        ctx.lineWidth = 2;
+        // Front faceted tapered obelisk tip
+        ctx.fillStyle = frontCol;
         ctx.beginPath();
-        ctx.moveTo(bx + 12, by + 8);
-        ctx.lineTo(bx + 12, by + bh - 8);
-        ctx.moveTo(bx + frontW - 10, by + 8);
-        ctx.lineTo(bx + frontW - 10, by + bh - 8);
-        ctx.stroke();
-
-        // Subtle Greek meander (key-pattern) cornice band along top edge
-        ctx.strokeStyle = 'rgba(20, 56, 72, 0.55)';
-        ctx.lineWidth = 1.7;
-        const my = by + 6;
-        ctx.beginPath();
-        for (let mx = bx + 6; mx < bx + frontW - 12; mx += 12) {
-          ctx.moveTo(mx, my + 3);
-          ctx.lineTo(mx, my);
-          ctx.lineTo(mx + 8, my);
-          ctx.lineTo(mx + 8, my + 4);
-          ctx.lineTo(mx + 4, my + 4);
-        }
-        ctx.stroke();
-
-        // Subtle weathered underwater hairline marble crack
-        ctx.strokeStyle = 'rgba(18, 42, 54, 0.45)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(bx + frontW * 0.72, by + bh - 2);
-        ctx.lineTo(bx + frontW * 0.64, by + bh - 12);
-        ctx.lineTo(bx + frontW * 0.76, by + bh - 18);
-        ctx.stroke();
-      }
-
-      // Bold black comic outlines + 3D seam
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 3.2;
-      ctx.strokeRect(bx, by, w, bh);
-      ctx.beginPath();
-      ctx.moveTo(bx + frontW, by);
-      ctx.lineTo(bx + frontW, by + bh);
-      ctx.stroke();
-
-      // Ionic scroll molding on top/bottom cap blocks
-      if (seg.blockKind === 'ceiling_base' || seg.blockKind === 'cat_base') {
-        const capY = seg.blockKind === 'cat_base' ? by + bh - 11 : by;
-        ctx.fillStyle = hitWhite ? '#ffffff' : '#9cc4cf';
-        ctx.fillRect(bx - 3, capY, w + 6, 11);
-        ctx.strokeRect(bx - 3, capY, w + 6, 11);
-      }
-
-      // Center Emblem: IF holding a 15% power-up, REPLACE Greek carving with glowing Power-Up Icon!
-      const cx = bx + frontW * 0.5;
-      const cy = by + bh * 0.5 + 2;
-      const scale = Math.min(1, Math.min(frontW / 54, bh / 64));
-
-      if (isDestructible && seg.powerUp) {
-        this.drawPowerUpBlockEmblem(
-          ctx,
-          cx,
-          cy,
-          seg.powerUp,
-          ink,
-          time,
-          glyphGlow,
-          Math.max(0.7, scale * 1.04)
-        );
-      } else if (!hitWhite) {
-        // Carved Greek Trident / Wave / Meander medallion
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(scale, scale);
-
-        ctx.fillStyle = `rgba(60, 224, 240, ${0.12 + glyphGlow * 0.14})`;
-        ctx.beginPath();
-        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(bx + 4, neckY);
+        ctx.lineTo(bx, baseY);
+        ctx.lineTo(bx + frontW, baseY);
+        ctx.lineTo(bx + frontW - 2, neckY);
+        ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = '#1d586e';
-        ctx.fillStyle = '#36bfd6';
-        ctx.lineWidth = 2.4;
+        // Dark 3D right facet
+        ctx.fillStyle = sideCol;
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(bx + frontW - 2, neckY);
+        ctx.lineTo(bx + frontW, baseY);
+        ctx.lineTo(bx + w, baseY);
+        ctx.lineTo(bx + w - 4, neckY);
+        ctx.closePath();
+        ctx.fill();
 
-        if (i % 3 === 0) {
-          // Carved Greek Trident emblem
+        if (!hitWhite) {
+          // Sunlit underwater left highlight edge
+          ctx.strokeStyle = bevelCol;
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(0, 13);
-          ctx.lineTo(0, -13);
-          ctx.moveTo(-10, -2);
-          ctx.lineTo(-10, -10);
-          ctx.moveTo(10, -2);
-          ctx.lineTo(10, -10);
-          ctx.moveTo(-10, -2);
-          ctx.quadraticCurveTo(0, 4, 10, -2);
+          ctx.moveTo(apexX - 1, apexY + (pointUp ? 5 : -5));
+          ctx.lineTo(bx + 7, neckY);
+          ctx.lineTo(bx + 4, baseY + (pointUp ? -4 : 4));
           ctx.stroke();
-          // Tiny prong arrowheads
+
+          // Diagonal pale cream-jade marble veins across the pyramidion
+          ctx.strokeStyle = veinMain;
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.moveTo(0, -15);
-          ctx.lineTo(-3, -10);
-          ctx.lineTo(3, -10);
-          ctx.closePath();
-          ctx.fill();
-        } else if (i % 3 === 1) {
-          // Carved Aegean spiral wave motif
-          ctx.beginPath();
-          ctx.moveTo(-13, 4);
-          ctx.quadraticCurveTo(-6, -10, 2, -2);
-          ctx.quadraticCurveTo(8, 4, 12, -4);
-          ctx.quadraticCurveTo(10, -10, 5, -8);
+          ctx.moveTo(bx + 8, neckY + (pointUp ? 6 : -6));
+          ctx.lineTo(bx + frontW * 0.55, (neckY + baseY) * 0.5);
+          ctx.lineTo(bx + frontW - 4, baseY + (pointUp ? -8 : 8));
           ctx.stroke();
-        } else {
-          // Carved Greek key-meander square
+
+          ctx.strokeStyle = veinSoft;
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(-11, 10);
-          ctx.lineTo(-11, -10);
-          ctx.lineTo(11, -10);
-          ctx.lineTo(11, 10);
-          ctx.lineTo(-4, 10);
-          ctx.lineTo(-4, -3);
-          ctx.lineTo(4, -3);
-          ctx.lineTo(4, 3);
+          ctx.moveTo(apexX - 6, (apexY + neckY) * 0.52);
+          ctx.lineTo(bx + frontW - 8, neckY + (pointUp ? 2 : -2));
           ctx.stroke();
         }
-        ctx.restore();
+
+        // Bold cartoon black outline + 3D ridge
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(bx + 4, neckY);
+        ctx.lineTo(bx, baseY);
+        ctx.lineTo(bx + w, baseY);
+        ctx.lineTo(bx + w - 4, neckY);
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(bx + frontW - 2, neckY);
+        ctx.lineTo(bx + frontW, baseY);
+        ctx.stroke();
+
+        // Power-up icon or glowing cyan destructible gem inside pyramidion
+        const pcx = bx + frontW * 0.52;
+        const pcy = pointUp ? by + bh * 0.66 : by + bh * 0.34;
+        if (isDestructible && seg.powerUp) {
+          this.drawPowerUpBlockEmblem(ctx, pcx, pcy, seg.powerUp, ink, time, glyphGlow, Math.min(0.95, bh / 72));
+        } else if (isDestructible && !hitWhite) {
+          ctx.fillStyle = `rgba(116, 255, 232, ${0.45 + glyphGlow * 0.45})`;
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(pcx, pcy - 9);
+          ctx.lineTo(pcx + 7, pcy);
+          ctx.lineTo(pcx, pcy + 9);
+          ctx.lineTo(pcx - 7, pcy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        // Main 3D emerald-jade obelisk block body
+        ctx.fillStyle = frontCol;
+        ctx.fillRect(bx, by, frontW, bh);
+        ctx.fillStyle = sideCol;
+        ctx.fillRect(bx + frontW, by, sideW, bh);
+
+        // Left sunlit emerald bevel highlight
+        ctx.fillStyle = bevelCol;
+        ctx.fillRect(bx + 3, by + 3, 5, bh - 6);
+
+        if (!hitWhite) {
+          // Dramatic diagonal pale cream-seafoam marble veins matching reference photo
+          const flip = Math.floor(seg.rubbleSeed) % 2 === 0;
+          ctx.strokeStyle = veinMain;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          if (flip) {
+            ctx.moveTo(bx + 4, by + bh * 0.22);
+            ctx.lineTo(bx + frontW * 0.42, by + bh * 0.46);
+            ctx.lineTo(bx + frontW * 0.72, by + bh * 0.62);
+            ctx.lineTo(bx + w - 3, by + bh * 0.84);
+          } else {
+            ctx.moveTo(bx + frontW - 2, by + bh * 0.16);
+            ctx.lineTo(bx + frontW * 0.56, by + bh * 0.44);
+            ctx.lineTo(bx + frontW * 0.24, by + bh * 0.66);
+            ctx.lineTo(bx + 4, by + bh * 0.86);
+          }
+          ctx.stroke();
+
+          ctx.strokeStyle = veinSoft;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(bx + frontW * 0.28, by + bh * 0.14);
+          ctx.lineTo(bx + frontW * 0.58, by + bh * 0.34);
+          ctx.moveTo(bx + frontW * 0.18, by + bh * 0.78);
+          ctx.lineTo(bx + frontW * 0.66, by + bh * 0.92);
+          ctx.stroke();
+
+          // Mossy dark-seaweed stone patch on corner
+          ctx.fillStyle = isDestructible ? 'rgba(42, 118, 84, 0.45)' : 'rgba(18, 62, 44, 0.55)';
+          ctx.beginPath();
+          ctx.ellipse(bx + (flip ? frontW - 9 : 11), by + bh - 8, 9, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Bold black comic outlines + 3D corner seam
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3.2;
+        ctx.strokeRect(bx, by, w, bh);
+        ctx.beginPath();
+        ctx.moveTo(bx + frontW, by);
+        ctx.lineTo(bx + frontW, by + bh);
+        ctx.stroke();
+
+        // Stepped classical emerald plinth molding on seafloor/ceiling base blocks (as in photo!)
+        if (isBase) {
+          const isBottom = seg.blockKind === 'cat_base';
+          const stepY1 = isBottom ? by + bh - 14 : by;
+          const stepY2 = isBottom ? by + bh - 24 : by + 14;
+          ctx.fillStyle = hitWhite ? '#ffffff' : isDestructible ? '#3b7b63' : '#1b3f35';
+          ctx.fillRect(bx - 5, stepY1, w + 10, 14);
+          ctx.strokeRect(bx - 5, stepY1, w + 10, 14);
+          ctx.fillStyle = hitWhite ? '#ffffff' : isDestructible ? '#5ca88c' : '#2a5a4b';
+          ctx.fillRect(bx - 2, stepY2, w + 4, 10);
+          ctx.strokeRect(bx - 2, stepY2, w + 4, 10);
+        }
+
+        // Tiny cartoon sea-anemone / coral accent on select blocks (matching reference obelisks!)
+        if (!hitWhite && (i === 0 || isBase) && bh >= 48) {
+          const coralX = bx + (i % 2 === 0 ? 5 : w - 5);
+          const coralY = isBase && seg.blockKind === 'cat_base' ? by + 10 : by + bh * 0.32;
+          ctx.fillStyle = i % 2 === 0 ? '#e88b52' : '#cf6f94';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(coralX, coralY, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Center Emblem: Power-Up Icon if holding power-up, else carved Atlantean trident/wave rune
+        const cx = bx + frontW * 0.5;
+        const cy = by + bh * 0.5 + (seg.blockKind === 'cat_base' ? -6 : seg.blockKind === 'ceiling_base' ? 6 : 0);
+        const scale = Math.min(1, Math.min(frontW / 54, bh / 64));
+
+        if (isDestructible && seg.powerUp) {
+          this.drawPowerUpBlockEmblem(
+            ctx,
+            cx,
+            cy,
+            seg.powerUp,
+            ink,
+            time,
+            glyphGlow,
+            Math.max(0.7, scale * 1.04)
+          );
+        } else if (!hitWhite && bh >= 42) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(scale, scale);
+
+          if (isDestructible) {
+            ctx.fillStyle = `rgba(92, 255, 224, ${0.18 + glyphGlow * 0.22})`;
+            ctx.beginPath();
+            ctx.arc(0, 0, 16, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.strokeStyle = isDestructible ? '#9cfce8' : '#122b24';
+          ctx.fillStyle = isDestructible ? '#6cf7dc' : '#3a6e5b';
+          ctx.lineWidth = 2.2;
+
+          if (i % 3 === 0) {
+            // Carved Atlantean Trident sigil
+            ctx.beginPath();
+            ctx.moveTo(0, 12);
+            ctx.lineTo(0, -12);
+            ctx.moveTo(-9, -2);
+            ctx.lineTo(-9, -9);
+            ctx.moveTo(9, -2);
+            ctx.lineTo(9, -9);
+            ctx.moveTo(-9, -2);
+            ctx.quadraticCurveTo(0, 4, 9, -2);
+            ctx.stroke();
+          } else if (i % 3 === 1) {
+            // Carved Aegean spiral wave
+            ctx.beginPath();
+            ctx.moveTo(-12, 4);
+            ctx.quadraticCurveTo(-5, -9, 2, -2);
+            ctx.quadraticCurveTo(7, 4, 11, -4);
+            ctx.stroke();
+          } else {
+            // Carved sunken temple key-meander
+            ctx.beginPath();
+            ctx.moveTo(-10, 9);
+            ctx.lineTo(-10, -9);
+            ctx.lineTo(10, -9);
+            ctx.lineTo(10, 9);
+            ctx.lineTo(-4, 9);
+            ctx.lineTo(-4, -3);
+            ctx.lineTo(4, -3);
+            ctx.lineTo(4, 3);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
       }
 
       // 3-Stage fracture & crack overlay when damaged
