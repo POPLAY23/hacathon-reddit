@@ -16,14 +16,16 @@ export const KITSUNE_MOON_X = 298;
 export const KITSUNE_MOON_Y = 104;
 export const KITSUNE_PHASE1_SCALE = 0.95;
 export const KITSUNE_PHASE2_SCALE = 1.09;
+export const KITSUNE_PHASE2_HP = 10000;
 export const KITSUNE_ENDLESS_PHASE2_DAMAGE = 5000;
 
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
 
-// Phase 2 Transition: brief 1.2s invulnerable spirit-flame burst while 3 orbs materialize
-const TRANSITION_DURATION = 1.2;
-const LANTERN_LINK_END = 0.4;
-const LUNAR_SHIFT_END = 0.78;
+// Classic 2.4s Lunar Awakening Phase 2 Transition:
+// 0.0-0.8s Lantern Link -> 0.8-1.5s Lantern Drain & Lunar Shift -> 1.5-2.4s Spirit Burst + 10k HP Refill
+const TRANSITION_DURATION = 2.4;
+const LANTERN_LINK_END = 0.8;
+const LUNAR_SHIFT_END = 1.5;
 
 // Tracking Small Moon constants
 const MOON_CAST_DURATION = 0.5;
@@ -34,21 +36,14 @@ const MOON_TURN_RATE_P1 = 2.4;
 const MOON_SPEED_P2 = 215;
 const MOON_TURN_RATE_P2 = 4.2;
 
-// Phase 2 Sequential Orb Laser constants
+// Phase 2 Sequential Orb Laser constants (fired directly from the 3 spirit orbs behind Kitsune!)
 const ORB_TELEGRAPH_DUR = 0.35;
 const ORB_FIRE_DUR = 0.30;
 const ORB_INTER_GAP_DUR = 1.0; // 1.0s breathing gap between consecutive orb laser shots
 const ORB_BEAM_WIDTH = 16; // Narrow high-precision 14-18px laser beam
 const ORB_LASER_CYCLES = 2; // 2 full cycles: Orb 1 -> Orb 2 -> Orb 3 -> Orb 1 -> Orb 2 -> Orb 3
 
-// Vertical arced offsets for the 3 Phase 2 floating spirit orbs in front of Kitsune
-const LASER_ORB_OFFSETS: readonly { dx: number; dy: number }[] = [
-  { dx: -158, dy: -124 }, // Orb 1 (Top)
-  { dx: -190, dy: -14 },  // Orb 2 (Mid)
-  { dx: -158, dy: 96 },   // Orb 3 (Bottom)
-];
-
-// Shootable glowing spirit-flame tail-tip anchors on Kitsune's 9 tails (Phase 2)
+// Shootable glowing spirit-flame orbs behind Kitsune on its 9 tails (Phase 2) — these also fire the sequential lasers!
 const TAIL_TIP_OFFSETS: readonly { dx: number; dy: number; phase: number }[] = [
   { dx: -18, dy: -164, phase: 0.0 },
   { dx: 76, dy: -118, phase: 2.1 },
@@ -140,6 +135,7 @@ export class KitsuneBehavior {
 
   private transformBurstPlayed = false;
   private streamParticleAccum = 0;
+  private lanternSparkAccum = 0;
   private tailFlameAccum = 0;
 
   private tailTips: KitsuneTailTip[] = [];
@@ -216,7 +212,7 @@ export class KitsuneBehavior {
   }
 
   private createLaserOrbs(): KitsuneLaserOrb[] {
-    return LASER_ORB_OFFSETS.map((off, idx) => ({
+    return TAIL_TIP_OFFSETS.map((off, idx) => ({
       id: idx,
       x: 785 + off.dx,
       y: VIRTUAL_HEIGHT * 0.57 + off.dy,
@@ -256,6 +252,7 @@ export class KitsuneBehavior {
     this.shockwaveProgress = 0.0;
     this.transformBurstPlayed = false;
     this.streamParticleAccum = 0;
+    this.lanternSparkAccum = 0;
     this.tailFlameAccum = 0;
     this.tailTips = this.createTailTips();
     this.bitePhase = 'idle';
@@ -336,15 +333,15 @@ export class KitsuneBehavior {
     this.shockwaveProgress = 0;
     this.clearActiveAttacks();
 
-    // Show the 3 spirit orbs so they materialize cleanly during the 1.2s Phase 2 transition
-    this.orbsVisible = true;
+    // Keep laser orbs hidden until Phase 2 completes and the 3 spirit orbs behind Kitsune ignite!
+    this.orbsVisible = false;
     for (const orb of this.laserOrbs) {
       orb.materializeProgress = 0;
       orb.state = 'idle';
     }
 
     boss.y = boss.baseY;
-    cb.addShake(7);
+    cb.addShake(6);
     cb.onHowlStart();
     return true;
   }
@@ -440,110 +437,165 @@ export class KitsuneBehavior {
   }
 
   /**
-   * Brief invulnerable 1.2s Phase 2 Transition:
-   * Kitsune flares with flat-shaded spirit flames, shakes the screen, plays phase 2 burst SFX,
-   * shifts into its 9-tailed spirit form, and materializes all 3 floating laser orbs into position!
+   * Classic 2.4s Lunar Awakening Phase 2 Transition:
+   * 0.0-0.8s: Wolf rears back howling, lantern flares & energy streams into wolf + moon.
+   * 0.8-1.5s: Wolf drains lantern until it dissolves, moon swells to 1.5x gold, sky turns plum.
+   * 1.5-2.4s: Transformation burst into 9-Tailed Spirit Kitsune + expanding shockwave + 10,000 HP refill!
    */
   private updateTransition(dt: number, boss: BossState, cb: KitsuneBehaviorCallbacks): void {
     this.transitionTime += dt;
     const t = this.transitionTime;
-    const progress = clamp01(t / TRANSITION_DURATION);
-
-    // Fire the Phase 2 Burst SFX + shockwave right as the spirit flames ignite!
-    if (!this.transformBurstPlayed && t >= 0.18) {
-      this.transformBurstPlayed = true;
-      cb.onTransformBurst();
-      cb.addShake(9);
-      cb.setFlashAlpha(0.35);
-      cb.spawnExplosion(boss.x - 40, boss.y - 30, '#ff66d9', 22);
-    }
 
     if (t < LANTERN_LINK_END) {
+      // 0.0s - 0.8s: Wolf rears back howling, lantern flares & energy streams into wolf + moon!
       const p = clamp01(t / LANTERN_LINK_END);
-      this.howlTilt = easeInOutCubic(p);
-      this.lanternGlow = easeInOutCubic(p);
-      this.lanternAlpha = 1;
-      this.lanternScale = 1 + p * 0.2;
-      this.lanternAbsorbIntensity = p;
-      this.lanternBeamIntensity = p;
-      this.moonScale = lerp(1.0, 1.2, p);
-      this.moonGoldFactor = p * 0.4;
-      this.plumSkyFactor = p * 0.4;
-      this.petalStormIntensity = p * 0.4;
-      this.useSpiritForm = false;
+      const eased = easeInOutCubic(p);
+
+      this.howlTilt = Math.sin(p * Math.PI * 0.85);
+      this.lanternGlow = lerp(0.0, 1.0, eased);
+      this.lanternAlpha = 1.0;
+      this.lanternScale = 1.0 + Math.sin(p * Math.PI) * 0.14;
+      this.lanternAbsorbIntensity = eased;
+      this.lanternBeamIntensity = Math.sin(clamp01((p - 0.1) / 0.9) * Math.PI * 0.85);
       this.bossScale = KITSUNE_PHASE1_SCALE;
+      this.moonScale = 1.0 + eased * 0.08;
+      this.moonGoldFactor = eased * 0.18;
+      this.plumSkyFactor = eased * 0.15;
+      this.petalStormIntensity = eased * 0.25;
+      this.useSpiritForm = false;
+      this.shockwaveProgress = 0;
+
+      if (Math.random() < 0.35) {
+        cb.addShake(3.5);
+      }
+
+      // Golden-pink spirit energy sucked directly FROM the lantern INTO the wolf's chest/head!
+      this.lanternSparkAccum += dt;
+      if (this.lanternSparkAccum >= 0.03) {
+        this.lanternSparkAccum = 0;
+        const targetX = boss.x - 36 * this.bossScale + (Math.random() - 0.5) * 44;
+        const targetY = boss.y - 44 * this.bossScale + (Math.random() - 0.5) * 44;
+        const travel = 0.28 + Math.random() * 0.12;
+        cb.spawnParticle({
+          x: this.lanternWorldX + (Math.random() - 0.5) * 20,
+          y: this.lanternWorldY + (Math.random() - 0.5) * 20,
+          vx: (targetX - this.lanternWorldX) / travel,
+          vy: (targetY - this.lanternWorldY) / travel - 20,
+          size: 5 + Math.random() * 4.5,
+          life: travel,
+          color: Math.random() < 0.5 ? '#ffe375' : '#ff7ae2',
+          shape: 'star',
+          outline: true,
+        });
+      }
+
+      // Swirling pink-gold spiritual energy particles streaming upward along curved arc into the moon
+      this.streamParticleAccum += dt;
+      if (this.streamParticleAccum >= 0.036) {
+        this.streamParticleAccum = 0;
+        const travel = 0.38 + Math.random() * 0.14;
+        const dx = KITSUNE_MOON_X - this.lanternWorldX;
+        const dy = KITSUNE_MOON_Y - this.lanternWorldY;
+        cb.spawnParticle({
+          x: this.lanternWorldX + (Math.random() - 0.5) * 16,
+          y: this.lanternWorldY + (Math.random() - 0.5) * 16,
+          vx: dx / travel + (Math.random() - 0.5) * 60,
+          vy: dy / travel - 70 + (Math.random() - 0.5) * 50,
+          size: 5 + Math.random() * 5,
+          life: travel,
+          color: Math.random() < 0.55 ? '#ff8ae2' : '#ffe885',
+          shape: Math.random() < 0.5 ? 'star' : 'circle',
+          outline: true,
+        });
+      }
     } else if (t < LUNAR_SHIFT_END) {
+      // 0.8s - 1.5s: Wolf drains the lantern completely until it dissolves & disappears, while the moon shifts to 1.5x gold!
       const p = clamp01((t - LANTERN_LINK_END) / (LUNAR_SHIFT_END - LANTERN_LINK_END));
       const eased = easeInOutCubic(p);
-      this.howlTilt = 1 - eased * 0.4;
-      this.lanternGlow = 1;
-      this.lanternAlpha = Math.max(0, 1 - eased * 1.4);
-      this.lanternScale = Math.max(0.05, 1.2 - eased * 1.15);
-      this.lanternAbsorbIntensity = 1 - eased;
-      this.lanternBeamIntensity = 1 - eased * 0.6;
-      this.moonScale = lerp(1.2, 1.48, eased);
-      this.moonGoldFactor = lerp(0.4, 1.0, eased);
-      this.plumSkyFactor = lerp(0.4, 1.0, eased);
-      this.petalStormIntensity = lerp(0.4, 0.9, eased);
-      this.useSpiritForm = p >= 0.45;
-      this.bossScale = lerp(KITSUNE_PHASE1_SCALE, KITSUNE_PHASE2_SCALE, easeOutBack(p));
-      this.shockwaveProgress = p;
+
+      this.howlTilt = lerp(0.45, 0.18, eased);
+      this.lanternGlow = 1.0;
+      this.lanternAlpha = Math.max(0, 1 - eased * 1.15);
+      this.lanternScale = Math.max(0, 1 - eased);
+      this.lanternAbsorbIntensity = Math.max(0, 1 - p * 0.65);
+      this.lanternBeamIntensity = Math.max(0, 1 - p * 1.15);
+      this.moonScale = lerp(1.08, 1.5, eased);
+      this.moonGoldFactor = lerp(0.18, 1.0, eased);
+      this.plumSkyFactor = lerp(0.15, 1.0, eased);
+      this.petalStormIntensity = lerp(0.25, 1.0, eased);
+      this.bossScale = KITSUNE_PHASE1_SCALE;
+      this.useSpiritForm = false;
+      this.shockwaveProgress = 0;
+
+      // Rapid absorption wisps pulling the vanishing lantern's final energy into the wolf
+      if (this.lanternAlpha > 0.05) {
+        this.lanternSparkAccum += dt;
+        if (this.lanternSparkAccum >= 0.025) {
+          this.lanternSparkAccum = 0;
+          const targetX = boss.x - 28 * this.bossScale;
+          const targetY = boss.y - 36 * this.bossScale;
+          const travel = 0.22 + Math.random() * 0.1;
+          cb.spawnParticle({
+            x: this.lanternWorldX + (Math.random() - 0.5) * 18 * this.lanternScale,
+            y: this.lanternWorldY + (Math.random() - 0.5) * 18 * this.lanternScale,
+            vx: (targetX - this.lanternWorldX) / travel,
+            vy: (targetY - this.lanternWorldY) / travel,
+            size: 5.5 + Math.random() * 4,
+            life: travel,
+            color: Math.random() < 0.5 ? '#fff2a6' : '#ff8ae2',
+            shape: 'circle',
+            outline: true,
+          });
+        }
+      }
+
+      if (Math.random() < 0.3) {
+        cb.addShake(4.5);
+      }
     } else if (t < TRANSITION_DURATION) {
+      // 1.5s - 2.4s: Lantern is completely gone (absorbed!) — Transformation Burst into 9-tailed spirit Kitsune!
       const p = clamp01((t - LUNAR_SHIFT_END) / (TRANSITION_DURATION - LUNAR_SHIFT_END));
-      this.howlTilt = (1 - p) * 0.6;
+
+      if (!this.transformBurstPlayed) {
+        this.transformBurstPlayed = true;
+        this.useSpiritForm = true;
+        cb.setFlashAlpha(0.68);
+        cb.addShake(12);
+        cb.onTransformBurst();
+        cb.spawnExplosion(boss.x - 10, boss.y - 30, '#ff85e6', 28);
+        cb.spawnExplosion(this.lanternWorldX, this.lanternWorldY, '#ffe678', 16);
+      }
+
+      this.howlTilt = Math.max(0, 0.18 * (1 - p * 2.5));
       this.lanternGlow = 0;
       this.lanternAlpha = 0;
       this.lanternScale = 0;
       this.lanternAbsorbIntensity = 0;
       this.lanternBeamIntensity = 0;
-      this.moonScale = 1.48;
+      this.moonScale = 1.5;
       this.moonGoldFactor = 1.0;
       this.plumSkyFactor = 1.0;
       this.petalStormIntensity = 1.0;
       this.useSpiritForm = true;
-      this.bossScale = KITSUNE_PHASE2_SCALE;
-      this.shockwaveProgress = clamp01(p * 1.1);
-    }
+      this.bossScale = lerp(KITSUNE_PHASE1_SCALE, KITSUNE_PHASE2_SCALE, easeOutBack(p));
+      this.shockwaveProgress = clamp01(p * 1.15);
 
-    // Smoothly materialize the 3 floating laser orbs staggered during the 1.2s transition!
-    this.orbsVisible = true;
-    for (let i = 0; i < this.laserOrbs.length; i++) {
-      const orb = this.laserOrbs[i];
-      const startP = 0.25 + i * 0.16;
-      orb.materializeProgress = easeOutBack(clamp01((progress - startP) / 0.35));
-      orb.state = 'idle';
-      orb.pulseScale = 1;
-      orb.recoilX = 0;
-    }
-
-    // Flat-shaded spirit flame bursts erupting during the 1.2s invulnerable transition
-    this.streamParticleAccum += dt;
-    if (this.streamParticleAccum >= 0.045) {
-      this.streamParticleAccum = 0;
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 90 + Math.random() * 140;
-      cb.spawnParticle({
-        x: boss.x - 20 + (Math.random() - 0.5) * 90,
-        y: boss.y - 20 + (Math.random() - 0.5) * 140,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 40,
-        size: 6 + Math.random() * 5,
-        life: 0.35,
-        color: Math.random() < 0.5 ? '#ff5cd6' : '#fff275',
-        shape: 'star',
-        outline: true,
-      });
-    }
-
-    if (t >= TRANSITION_DURATION) {
+      // In Boss Hunt, refill Kitsune's HP smoothly up to 10,000 HP for Phase 2!
+      if (!boss.immortal) {
+        boss.maxHp = KITSUNE_PHASE2_HP;
+        boss.hp = Math.round(lerp(0, KITSUNE_PHASE2_HP, easeInOutCubic(p)));
+      }
+    } else {
+      // 2.4s: Return to active Phase 2 combat (lantern stays gone, 3 spirit orbs behind Kitsune ignite!)
       this.state = 'PHASE_2';
+      this.transitionTime = TRANSITION_DURATION;
       this.howlTilt = 0;
       this.lanternGlow = 0;
       this.lanternAlpha = 0;
       this.lanternScale = 0;
       this.lanternAbsorbIntensity = 0;
       this.lanternBeamIntensity = 0;
-      this.moonScale = 1.48;
+      this.moonScale = 1.5;
       this.moonGoldFactor = 1.0;
       this.plumSkyFactor = 1.0;
       this.petalStormIntensity = 1.0;
@@ -551,10 +603,17 @@ export class KitsuneBehavior {
       this.bossScale = KITSUNE_PHASE2_SCALE;
       this.shockwaveProgress = 0;
       boss.enraged = true;
+      if (!boss.immortal) {
+        boss.maxHp = KITSUNE_PHASE2_HP;
+        boss.hp = KITSUNE_PHASE2_HP;
+      }
 
+      this.orbsVisible = true;
       for (const orb of this.laserOrbs) {
         orb.materializeProgress = 1;
         orb.state = 'idle';
+        orb.recoilX = 0;
+        orb.pulseScale = 1;
       }
       for (const tip of this.tailTips) {
         tip.active = true;
@@ -562,10 +621,12 @@ export class KitsuneBehavior {
         tip.hitFlashTimer = 0;
         tip.respawnTimer = 0;
       }
+      this.syncLanternAndTails(boss);
 
       // Start Phase 2 with a crisp Sequential Orb Laser showcase right away!
-      this.orbAttackCooldown = 1.1;
+      this.orbAttackCooldown = 1.2;
       this.moonCastCooldown = 3.2;
+      cb.addShake(10);
       cb.onPhase2Complete();
     }
   }
@@ -685,10 +746,18 @@ export class KitsuneBehavior {
     }
   }
 
+  private findActiveTailOrbIndex(preferredIdx: number): number {
+    for (let offset = 0; offset < 3; offset++) {
+      const idx = (preferredIdx + offset) % 3;
+      if (this.tailTips[idx]?.active) return idx;
+    }
+    return -1;
+  }
+
   /**
    * Attack B: Sequential Orb Laser (STRICTLY PHASE 2 ONLY!).
-   * Maintains 3 floating spirit orbs vertically/arced in front of Kitsune and fires strictly:
-   * Orb 1 -> Orb 2 -> Orb 3 -> Orb 1 -> Orb 2 -> Orb 3
+   * Fires sequentially from the 3 spirit-flame orbs behind Kitsune on its tails:
+   * Orb 1 -> 1.0s gap -> Orb 2 -> 1.0s gap -> Orb 3 -> 1.0s gap -> ...
    * Each orb: 0.35s telegraph (enlarges + dashed targeting line) -> 0.30s narrow 16px beam!
    */
   private updateSequentialOrbLaser(
@@ -697,7 +766,7 @@ export class KitsuneBehavior {
     player: PlayerState,
     cb: KitsuneBehaviorCallbacks
   ): void {
-    // Decay per-orb recoil & smoothly float idle orbs
+    // Decay per-orb recoil & smoothly relax idle orbs
     for (const orb of this.laserOrbs) {
       orb.recoilX *= Math.max(0, 1 - dt * 14);
       if (orb.state === 'idle') {
@@ -711,9 +780,14 @@ export class KitsuneBehavior {
 
       this.orbAttackCooldown -= dt;
       if (this.orbAttackCooldown <= 0) {
+        const firstIdx = this.findActiveTailOrbIndex(0);
+        if (firstIdx < 0) {
+          this.orbAttackCooldown = 0.6;
+          return;
+        }
         this.orbAttackActive = true;
-        this.orbSequenceStep = 0;
-        this.startOrbTelegraph(0, player, cb);
+        this.orbSequenceStep = firstIdx;
+        this.startOrbTelegraph(firstIdx, player, cb);
       }
       return;
     }
@@ -721,9 +795,27 @@ export class KitsuneBehavior {
     const totalShots = 3 * ORB_LASER_CYCLES; // 6 sequential shots = 2 full 1->2->3 cycles
     const activeIdx = this.orbSequenceStep % 3;
     const activeOrb = this.laserOrbs[activeIdx];
+    const activeTip = this.tailTips[activeIdx];
     this.orbStepTimer += dt;
 
     if (this.orbStepPhase === 'telegraph') {
+      // If the player destroys this behind-boss orb mid-telegraph, cancel its shot cleanly!
+      if (!activeTip?.active) {
+        activeOrb.state = 'idle';
+        activeOrb.stateProgress = 0;
+        this.orbSequenceStep += 1;
+        if (this.orbSequenceStep >= totalShots) {
+          this.orbAttackActive = false;
+          this.orbSequenceStep = 0;
+          this.orbStepTimer = 0;
+          this.orbAttackCooldown = 4.2;
+        } else {
+          this.orbStepPhase = 'gap';
+          this.orbStepTimer = 0;
+        }
+        return;
+      }
+
       const p = clamp01(this.orbStepTimer / ORB_TELEGRAPH_DUR);
       activeOrb.state = 'telegraph';
       activeOrb.stateProgress = p;
@@ -735,13 +827,22 @@ export class KitsuneBehavior {
         this.orbStepTimer = 0;
         activeOrb.state = 'firing';
         activeOrb.stateProgress = 0;
-        activeOrb.recoilX = 14;
+        activeOrb.recoilX = 12;
         activeOrb.pulseScale = 1.25;
         this.eyeFlashIntensity = 1.0;
         cb.onOrbLaser();
         cb.addShake(4);
       }
     } else if (this.orbStepPhase === 'firing') {
+      if (!activeTip?.active) {
+        activeOrb.state = 'idle';
+        activeOrb.stateProgress = 0;
+        this.orbSequenceStep += 1;
+        this.orbStepPhase = 'gap';
+        this.orbStepTimer = 0;
+        return;
+      }
+
       const p = clamp01(this.orbStepTimer / ORB_FIRE_DUR);
       activeOrb.state = 'firing';
       activeOrb.stateProgress = p;
@@ -753,7 +854,7 @@ export class KitsuneBehavior {
       const px = player.x - activeOrb.x;
       const py = player.y - activeOrb.y;
       const along = px * dirX + py * dirY;
-      if (along > 0 && along < 1150) {
+      if (along > 0 && along < 1250) {
         const perp = Math.abs(px * -dirY + py * dirX);
         if (perp <= activeOrb.beamWidth * 0.5 + player.radius * 0.72) {
           cb.onDamagePlayer();
@@ -778,13 +879,32 @@ export class KitsuneBehavior {
         }
       }
     } else {
-      // 'gap': 1.0s pause with all orbs hovering idle before firing the next orb in sequence
+      // 'gap': 1.0s pause with all orbs hovering idle before firing the next active orb in sequence
       if (this.orbStepTimer >= ORB_INTER_GAP_DUR) {
-        this.startOrbTelegraph(this.orbSequenceStep % 3, player, cb);
+        const nextIdx = this.findActiveTailOrbIndex(this.orbSequenceStep % 3);
+        if (nextIdx < 0) {
+          // All 3 behind-boss orbs were shot down by the player — end the volley early as a reward!
+          this.orbAttackActive = false;
+          this.orbSequenceStep = 0;
+          this.orbStepTimer = 0;
+          this.orbAttackCooldown = 3.5;
+        } else {
+          // Advance step cleanly to match the chosen active orb
+          const delta = (nextIdx - (this.orbSequenceStep % 3) + 3) % 3;
+          this.orbSequenceStep += delta;
+          if (this.orbSequenceStep >= totalShots) {
+            this.orbAttackActive = false;
+            this.orbSequenceStep = 0;
+            this.orbStepTimer = 0;
+            this.orbAttackCooldown = 4.2;
+          } else {
+            this.startOrbTelegraph(nextIdx, player, cb);
+          }
+        }
       }
     }
 
-    // Keep orb positions synced cleanly with boss pedestal anchor + recoil
+    // Keep orb positions synced cleanly with behind-boss tail-tip anchors
     void boss;
   }
 
@@ -797,7 +917,7 @@ export class KitsuneBehavior {
     // Lock angle at telegraph start toward player's current position (clamped to leftward cone)
     const rawAngle = Math.atan2(player.y - orb.y, player.x - orb.x);
     let relFromLeft = wrapAngleDiff(rawAngle - Math.PI);
-    relFromLeft = Math.max(-0.62, Math.min(0.62, relFromLeft));
+    relFromLeft = Math.max(-0.82, Math.min(0.82, relFromLeft));
     orb.beamAngle = Math.PI + relFromLeft;
     orb.beamWidth = ORB_BEAM_WIDTH;
 
@@ -871,22 +991,22 @@ export class KitsuneBehavior {
     this.lanternWorldX = boss.x + jawOffsetX;
     this.lanternWorldY = boss.y + jawOffsetY + 26 * this.bossScale;
 
-    for (const tip of this.tailTips) {
+    for (let i = 0; i < this.tailTips.length; i++) {
+      const tip = this.tailTips[i];
       tip.x = boss.x + tip.offsetX * this.bossScale;
       tip.y = boss.y + tip.offsetY * this.bossScale;
       tip.radius = 22 * this.bossScale;
+
+      // Anchor each Phase 2 laser emitter directly onto the corresponding orb behind Kitsune!
+      const orb = this.laserOrbs[i];
+      if (orb) {
+        orb.x = tip.x + orb.recoilX;
+        orb.y = tip.y;
+      }
     }
 
     this.biteJawX = boss.x + (-152 + this.biteLungeX) * this.bossScale;
     this.biteJawY = boss.y - 78 * this.bossScale;
-
-    // Position the 3 Phase 2 floating spirit orbs vertically/arced in front of Kitsune
-    for (let i = 0; i < this.laserOrbs.length; i++) {
-      const orb = this.laserOrbs[i];
-      const bobY = Math.sin(this.time * 3.4 + i * 1.9) * 7;
-      orb.x = boss.x + orb.baseOffsetX * this.bossScale + orb.recoilX;
-      orb.y = boss.y + orb.baseOffsetY * this.bossScale + bobY;
-    }
 
     const anchor = TAIL_TIP_OFFSETS[0];
     this.tailRayOriginX = boss.x + anchor.dx * this.bossScale;

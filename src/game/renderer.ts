@@ -5066,11 +5066,6 @@ export class CartoonRenderer {
     // 1. Compute articulated wind-driven + attack-choreographed tails (5 in Phase 1, 9 in Phase 2)
     const computedTails = this.computeKitsuneTails(boss, kitsune, time, isSpirit);
 
-    // 1.5. PHASE_2_TRANSITION flat-shaded flaring spirit flames behind Kitsune (zero blurry gradients!)
-    if (isPhase2Trans) {
-      this.drawKitsunePhase2Flames(ctx, bodyOffsetX, bodyOffsetY, time);
-    }
-
     // 2. Paw-anchored posture transform (tails are anchored right inside so roots stay locked to spine/haunch!)
     const drawW = 365;
     const drawH = 384;
@@ -5924,51 +5919,6 @@ export class CartoonRenderer {
   }
 
   /**
-   * PHASE_2_TRANSITION flat-shaded flaring spirit flames around Kitsune (bold #000000 outlines, zero blur).
-   */
-  private drawKitsunePhase2Flames(
-    ctx: CanvasRenderingContext2D,
-    offsetX: number,
-    offsetY: number,
-    time: number
-  ): void {
-    ctx.save();
-    ctx.translate(offsetX - 8, offsetY + 120);
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 2.6;
-
-    for (let i = 0; i < 7; i++) {
-      const fx = (i - 3) * 44;
-      const flicker = Math.sin(time * 24 + i * 1.9) * 26;
-      const flameH = 190 + (3 - Math.abs(i - 3)) * 38 + flicker;
-      const lean = Math.cos(time * 14 + i) * 14;
-
-      // Outer flat magenta flame tongue
-      ctx.fillStyle = i % 2 === 0 ? '#ff4fd8' : '#47f3ff';
-      ctx.beginPath();
-      ctx.moveTo(fx - 26, 20);
-      ctx.quadraticCurveTo(fx - 34 + lean * 0.5, -flameH * 0.45, fx + lean, -flameH);
-      ctx.quadraticCurveTo(fx + 34 + lean * 0.5, -flameH * 0.45, fx + 26, 20);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Inner flat gold/white flame tongue
-      ctx.fillStyle = i % 2 === 0 ? '#ffe875' : '#ffffff';
-      ctx.beginPath();
-      ctx.moveTo(fx - 12, 16);
-      ctx.quadraticCurveTo(fx - 16 + lean * 0.4, -flameH * 0.3, fx + lean * 0.6, -flameH * 0.66);
-      ctx.quadraticCurveTo(fx + 16 + lean * 0.4, -flameH * 0.3, fx + 12, 16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    ctx.restore();
-  }
-
-  /**
    * MOON_CAST animation (0.5s wind-up): raised paws together + crisp white/gold inward-snapping ink ring
    * + materializing smooth small moon (zero spikes, zero radial gradients).
    */
@@ -6130,9 +6080,8 @@ export class CartoonRenderer {
   }
 
   /**
-   * Attack B (Phase 2 ONLY): 3 floating spirit orbs vertically/arced in front of Kitsune +
-   * thin dashed targeting telegraph line (0.35s) + narrow high-precision 16px vector laser beam (0.30s).
-   * Strictly flat-shaded with bold #000000 outlines (no blurry glows).
+   * Attack B (Phase 2 ONLY): Renders the thin dashed targeting telegraph line (0.35s) and
+   * narrow high-precision 16px vector laser beam (0.30s) fired directly from the 3 spirit orbs behind Kitsune!
    */
   private drawKitsuneLaserOrbs(
     ctx: CanvasRenderingContext2D,
@@ -6141,20 +6090,19 @@ export class CartoonRenderer {
   ): void {
     if (!kitsune.orbsVisible) return;
 
-    const beamLength = 1150;
+    const beamLength = 1250;
 
-    // Pass 1: Draw active narrow laser beams & thin dashed targeting lines BEHIND the orbs
     for (const orb of kitsune.laserOrbs) {
-      if (orb.materializeProgress <= 0.05) continue;
+      const tip = kitsune.tailTips[orb.id];
+      if (!tip || !tip.active) continue;
 
       if (orb.state === 'telegraph') {
-        // Thin dashed targeting line across the screen (0.35s telegraph)
+        // Thin dashed targeting line from the behind-boss orb across the screen (0.35s telegraph)
         ctx.save();
         ctx.translate(orb.x, orb.y);
         ctx.rotate(orb.beamAngle);
         ctx.lineCap = 'butt';
 
-        // Crisp black outer dash stroke for contrast on any background
         ctx.setLineDash([12, 8]);
         ctx.lineDashOffset = -time * 120;
         ctx.strokeStyle = '#000000';
@@ -6164,7 +6112,6 @@ export class CartoonRenderer {
         ctx.lineTo(beamLength, 0);
         ctx.stroke();
 
-        // Bright cyan/magenta dashed inner targeting line
         ctx.strokeStyle = orb.id % 2 === 0 ? '#47f3ff' : '#ff4fd8';
         ctx.lineWidth = 2.4;
         ctx.beginPath();
@@ -6176,9 +6123,9 @@ export class CartoonRenderer {
       } else if (orb.state === 'firing') {
         // High-precision narrow laser beam (16px total width: bold black edge, magenta/cyan mid, white core!)
         const fadeOut = orb.stateProgress > 0.8 ? (1 - orb.stateProgress) / 0.2 : 1;
-        const totalW = Math.max(4, orb.beamWidth * fadeOut); // 16px max width
-        const midW = Math.max(2.5, totalW * 0.62); // ~10px magenta/cyan mid-layer
-        const coreW = Math.max(1.5, totalW * 0.28); // ~4.5px crisp white core
+        const totalW = Math.max(4, orb.beamWidth * fadeOut);
+        const midW = Math.max(2.5, totalW * 0.62);
+        const coreW = Math.max(1.5, totalW * 0.28);
 
         ctx.save();
         ctx.translate(orb.x, orb.y);
@@ -6196,88 +6143,22 @@ export class CartoonRenderer {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, -coreW * 0.5, beamLength, coreW);
 
-        ctx.restore();
-      }
-    }
-
-    // Pass 2: Draw the 3 flat-shaded floating spirit orbs on top
-    for (const orb of kitsune.laserOrbs) {
-      if (orb.materializeProgress <= 0.05) continue;
-
-      const scale = orb.materializeProgress * orb.pulseScale;
-      const r = 16 * scale;
-      const isActive = orb.state !== 'idle';
-      const primaryColor = orb.id % 2 === 0 ? '#ff4fd8' : '#47f3ff';
-      const accentColor = orb.id % 2 === 0 ? '#47f3ff' : '#ff4fd8';
-
-      ctx.save();
-      ctx.translate(orb.x, orb.y);
-
-      // Crisp rotating outer ink ring when charging or firing
-      if (isActive) {
-        ctx.save();
-        ctx.rotate(time * (orb.state === 'firing' ? 14 : 7));
-        ctx.strokeStyle = '#000000';
-        ctx.lineWidth = 4.5;
-        ctx.setLineDash([9, 7]);
-        ctx.beginPath();
-        ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = orb.state === 'firing' ? '#ffffff' : accentColor;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-
-      // Main flat-shaded spirit orb body with bold #000000 ink outline
-      ctx.fillStyle = orb.state === 'firing' ? '#ffffff' : primaryColor;
-      ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Flat inner energy band
-      ctx.fillStyle = orb.state === 'firing' ? primaryColor : '#ffffff';
-      ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Flat specular dot
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(-r * 0.28, -r * 0.28, Math.max(2, r * 0.18), 0, Math.PI * 2);
-      ctx.fill();
-
-      // Crisp 4-point flat muzzle flash diamond when firing
-      if (orb.state === 'firing') {
-        const flashR = 18 * (1 - orb.stateProgress * 0.35);
-        ctx.save();
-        ctx.rotate(orb.beamAngle);
-        ctx.translate(r * 0.85, 0);
+        // 4. Crisp 4-point flat muzzle flash diamond right at the behind-boss orb emitter
+        const flashR = 20 * (1 - orb.stateProgress * 0.35);
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.moveTo(flashR, 0);
-        ctx.lineTo(0, flashR * 0.55);
-        ctx.lineTo(-flashR * 0.6, 0);
-        ctx.lineTo(0, -flashR * 0.55);
+        ctx.moveTo(flashR * 1.2, 0);
+        ctx.lineTo(0, flashR * 0.6);
+        ctx.lineTo(-flashR * 0.65, 0);
+        ctx.lineTo(0, -flashR * 0.6);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+
         ctx.restore();
       }
-
-      ctx.restore();
     }
   }
 
@@ -6539,7 +6420,8 @@ export class CartoonRenderer {
   }
 
   /**
-   * Renders Kitsune's 3 shootable glowing spirit-flame tail-tips active in Phase 2!
+   * Renders Kitsune's 3 shootable glowing spirit-flame orbs behind Kitsune (Phase 2),
+   * including active laser telegraph charge rings and firing flare!
    */
   private drawKitsuneTailTips(
     ctx: CanvasRenderingContext2D,
@@ -6549,18 +6431,43 @@ export class CartoonRenderer {
   ): void {
     for (const tip of kitsune.tailTips) {
       if (!tip.active) continue;
+      const laserOrb = kitsune.laserOrbs[tip.id];
+      const laserActive = Boolean(laserOrb && laserOrb.state !== 'idle');
+      const isFiring = Boolean(laserOrb && laserOrb.state === 'firing');
       const pulse = 0.5 + 0.5 * Math.sin(tip.pulsePhase);
       const isHit = tip.hitFlashTimer > 0;
-      const r = tip.radius * (0.92 + pulse * 0.14);
+      const orbScale = laserOrb ? laserOrb.pulseScale : 1;
+      const r = tip.radius * (0.92 + pulse * 0.14) * orbScale;
 
       ctx.save();
-      ctx.translate(tip.x, tip.y);
+      ctx.translate(tip.x + (laserOrb ? laserOrb.recoilX : 0), tip.y);
+
+      // Rotating dashed charge ring when this behind-boss orb is telegraphing or firing its laser
+      if (laserActive && laserOrb) {
+        const ringAccent = tip.id % 2 === 0 ? '#47f3ff' : '#ff4fd8';
+        ctx.save();
+        ctx.rotate(time * (isFiring ? 14 : 7));
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 4.5;
+        ctx.setLineDash([9, 7]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 7, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = isFiring ? '#ffffff' : ringAccent;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
 
       // Radiant pink-gold spirit halo
       if (!isHit) {
         const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.9);
-        glow.addColorStop(0, 'rgba(255, 240, 255, 0.85)');
-        glow.addColorStop(0.45, 'rgba(255, 118, 226, 0.55)');
+        glow.addColorStop(0, isFiring ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 240, 255, 0.85)');
+        glow.addColorStop(0.45, laserActive ? 'rgba(71, 243, 255, 0.62)' : 'rgba(255, 118, 226, 0.55)');
         glow.addColorStop(1, 'rgba(200, 60, 220, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
@@ -6569,7 +6476,7 @@ export class CartoonRenderer {
       }
 
       // 1930s bold-ink spirit flame orb
-      ctx.fillStyle = isHit ? '#ffffff' : '#ff7ce5';
+      ctx.fillStyle = isHit || isFiring ? '#ffffff' : '#ff7ce5';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3.2;
       ctx.beginPath();
@@ -7043,15 +6950,28 @@ export class CartoonRenderer {
   private drawBanner(ctx: CanvasRenderingContext2D, text: string, timer: number, ink: string): void {
     const pop = Math.min(1, timer * 3.5);
     const scale = 0.85 + Math.sin(pop * Math.PI * 0.5) * 0.25;
-    ctx.save();
-    ctx.translate(VIRTUAL_WIDTH / 2, VIRTUAL_HEIGHT * 0.34);
-    ctx.scale(scale, scale);
-    ctx.globalAlpha = Math.min(1, timer * 2.2);
+    const isPhaseBanner =
+      text.includes('PHASE 2') || text.includes('AWAKENING') || text.includes('SPIRIT');
 
-    ctx.font = 'bold 64px Bangers, Fredoka, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 10;
+    ctx.save();
+    if (isPhaseBanner) {
+      // Shifted cleanly to the upper-right so the moon, lantern beam, and boss transformation stay unobstructed
+      ctx.translate(VIRTUAL_WIDTH - 28, VIRTUAL_HEIGHT * 0.21);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = Math.min(1, timer * 2.2);
+      ctx.font = 'bold 42px Bangers, Fredoka, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 8;
+    } else {
+      ctx.translate(VIRTUAL_WIDTH / 2, VIRTUAL_HEIGHT * 0.34);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = Math.min(1, timer * 2.2);
+      ctx.font = 'bold 64px Bangers, Fredoka, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 10;
+    }
     ctx.strokeStyle = ink;
     ctx.strokeText(text, 0, 0);
     ctx.fillStyle = '#ffe55c';

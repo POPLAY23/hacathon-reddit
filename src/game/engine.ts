@@ -236,12 +236,13 @@ export class GameEngine {
         return false;
       }
 
-      // Boss Hunt: trigger Phase 2 strictly at HP <= 50% (unlocks Sequential Orb Laser & faster Tracking Moon!)
-      if (b.hp <= b.maxHp * 0.5) {
+      // Boss Hunt: starts Phase 1 with 5,000 HP; when killed (HP -> 0), triggers Lunar Awakening & refills to 10,000 HP!
+      if (b.hp <= 0) {
+        b.hp = 0;
         this.clearHostileHazards(true);
         this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
         this.bannerText = 'PHASE 2: LUNAR AWAKENING!';
-        this.bannerTimer = 1.6;
+        this.bannerTimer = 2.25;
         this.emitHudSnapshot();
         return true;
       }

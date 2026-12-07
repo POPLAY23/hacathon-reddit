@@ -53,7 +53,7 @@ export const BOSS_CONFIGS: readonly BossConfig[] = [
     title: 'Spirit of the Moonlit Shrine',
     tagline: '"Step into the moonlight, mortal—my foxfire never misses!"',
     themeName: 'Moonlit Pine Shrine',
-    hp: 10000,
+    hp: 5000,
     baseScrollSpeed: 185,
     pillarInterval: 3.2,
     bladeInterval: 3.6,
