@@ -408,9 +408,10 @@ export class CartoonRenderer {
       this.drawKitsuneLanternMoonBeam(ctx, state.kitsune, state.time);
     }
 
-    // 1.75. Poseidon Phase 2 Water Torrent Cascades (behind boss & player for clean visual depth)
+    // 1.75. Poseidon Phase 2 Water Torrent Cascades & Diagonal Fish Swarm Lane Warning Bands
     if (state.poseidon) {
       this.drawPoseidonTorrents(ctx, state.poseidon, state.time);
+      this.drawPoseidonFishLanes(ctx, state.poseidon, state.time);
     }
 
     // 2. Boss (anchored right side, behind pillars/foreground hazards for depth)
@@ -455,6 +456,7 @@ export class CartoonRenderer {
     }
     if (state.poseidon) {
       this.drawPoseidonWhirlpools(ctx, state.poseidon, palette.ink, state.time);
+      this.drawPoseidonFishSwarm(ctx, state.poseidon, palette.ink, state.time);
     }
 
     // 5.75. Collectible Power-Up Orbs dropped from destroyed obelisk blocks
@@ -1424,6 +1426,10 @@ export class CartoonRenderer {
   ): void {
     if (cfg.slug === 'kitsune') {
       this.drawKitsuneToriiPillar(ctx, pillar, cfg, time);
+      return;
+    }
+    if (cfg.slug === 'poseidon') {
+      this.drawPoseidonMarblePillar(ctx, pillar, cfg, time);
       return;
     }
 
@@ -7528,30 +7534,35 @@ export class CartoonRenderer {
         const tipX = -166;
         const tipY = 42;
         const isWhirlpool = poseidon?.animState === 'WHIRLPOOL_CAST';
+        const isFishCmd = poseidon?.animState === 'FISH_COMMAND';
         const tGrad = ctx.createRadialGradient(
           tipX,
           tipY,
           4,
           tipX,
           tipY,
-          56 * (0.65 + 0.45 * tridentGlow)
+          (isFishCmd ? 68 : 56) * (0.65 + 0.45 * tridentGlow)
         );
         tGrad.addColorStop(
           0,
           isWhirlpool
             ? `rgba(218, 255, 110, ${0.72 * tridentGlow})`
-            : `rgba(170, 252, 255, ${0.75 * tridentGlow})`
+            : isFishCmd
+              ? `rgba(255, 240, 130, ${0.88 * tridentGlow})`
+              : `rgba(170, 252, 255, ${0.75 * tridentGlow})`
         );
         tGrad.addColorStop(
           0.5,
           isWhirlpool
             ? `rgba(82, 245, 128, ${0.42 * tridentGlow})`
-            : `rgba(45, 220, 245, ${0.42 * tridentGlow})`
+            : isFishCmd
+              ? `rgba(74, 242, 255, ${0.56 * tridentGlow})`
+              : `rgba(45, 220, 245, ${0.42 * tridentGlow})`
         );
         tGrad.addColorStop(1, 'rgba(30, 180, 220, 0)');
         ctx.fillStyle = tGrad;
         ctx.beginPath();
-        ctx.arc(tipX, tipY, 58, 0, Math.PI * 2);
+        ctx.arc(tipX, tipY, isFishCmd ? 70 : 58, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -8187,6 +8198,369 @@ export class CartoonRenderer {
     }
   }
 
+  /**
+   * POSEIDON CORE MECHANIC: SUNKEN GREEK MARBLE COLUMN WALLS
+   * Fluted pale teal-white marble blocks with bold black ink outlines, subtle cracks,
+   * Greek meander borders & trident carvings — replaced by the glowing Power-Up Icon
+   * whenever a destructible block holds a power-up (15% roll).
+   */
+  private drawPoseidonMarblePillar(
+    ctx: CanvasRenderingContext2D,
+    pillar: PillarObstacle,
+    cfg: BossConfig,
+    time: number
+  ): void {
+    const ink = cfg.palette.ink;
+    const x = pillar.x;
+    const w = pillar.width;
+    const frontW = Math.round(w * 0.78);
+    const sideW = w - frontW;
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    for (let i = 0; i < pillar.segments.length; i++) {
+      const seg = pillar.segments[i];
+      if (seg.destroyed) {
+        if (seg.isGroundBase) {
+          // Crumbled pale marble rubble pile on the seabed
+          ctx.save();
+          ctx.fillStyle = '#8bb5bf';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2.6;
+          const baseY = seg.y + seg.height;
+          ctx.beginPath();
+          ctx.moveTo(x - 4, baseY);
+          ctx.lineTo(x + 8, baseY - 14);
+          ctx.lineTo(x + 26, baseY - 8);
+          ctx.lineTo(x + 42, baseY - 18);
+          ctx.lineTo(x + 58, baseY - 10);
+          ctx.lineTo(x + w + 4, baseY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        continue;
+      }
+
+      const isDestructible = seg.destructible;
+      const hpRatio = isDestructible ? Math.max(0, seg.hp / Math.max(1, seg.maxHp)) : 1;
+      const damageStage = !isDestructible ? 0 : hpRatio < 0.38 ? 2 : hpRatio < 0.72 ? 1 : 0;
+      const hitWhite = seg.hitFlash > 0;
+      const jitterX = damageStage === 2 ? Math.sin(time * 55 + seg.rubbleSeed) * 1.4 : 0;
+      const bx = x + jitterX;
+      const by = seg.y;
+      const bh = seg.height;
+      const glyphGlow = isDestructible && !hitWhite ? 0.6 + 0.4 * Math.sin(time * 7.5 + i) : 0;
+
+      // Pale teal-white Greek marble palette
+      const frontCol = hitWhite ? '#ffffff' : isDestructible ? '#cfe9ed' : '#7ba0ad';
+      const sideCol = hitWhite ? '#eaf8fa' : isDestructible ? '#7ca4b0' : '#4a6b78';
+      const trimCol = hitWhite ? '#ffffff' : '#e8f9fb';
+
+      // Main 3D fluted marble block body
+      ctx.fillStyle = frontCol;
+      ctx.fillRect(bx, by, frontW, bh);
+      ctx.fillStyle = sideCol;
+      ctx.fillRect(bx + frontW, by, sideW, bh);
+
+      // Left sunlit marble bevel highlight
+      ctx.fillStyle = trimCol;
+      ctx.fillRect(bx + 3, by + 3, 5, bh - 6);
+
+      // Vertical Greek column fluting grooves (left & right edges of front face)
+      if (!hitWhite) {
+        ctx.strokeStyle = 'rgba(32, 72, 86, 0.42)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(bx + 12, by + 8);
+        ctx.lineTo(bx + 12, by + bh - 8);
+        ctx.moveTo(bx + frontW - 10, by + 8);
+        ctx.lineTo(bx + frontW - 10, by + bh - 8);
+        ctx.stroke();
+
+        // Subtle Greek meander (key-pattern) cornice band along top edge
+        ctx.strokeStyle = 'rgba(20, 56, 72, 0.55)';
+        ctx.lineWidth = 1.7;
+        const my = by + 6;
+        ctx.beginPath();
+        for (let mx = bx + 6; mx < bx + frontW - 12; mx += 12) {
+          ctx.moveTo(mx, my + 3);
+          ctx.lineTo(mx, my);
+          ctx.lineTo(mx + 8, my);
+          ctx.lineTo(mx + 8, my + 4);
+          ctx.lineTo(mx + 4, my + 4);
+        }
+        ctx.stroke();
+
+        // Subtle weathered underwater hairline marble crack
+        ctx.strokeStyle = 'rgba(18, 42, 54, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(bx + frontW * 0.72, by + bh - 2);
+        ctx.lineTo(bx + frontW * 0.64, by + bh - 12);
+        ctx.lineTo(bx + frontW * 0.76, by + bh - 18);
+        ctx.stroke();
+      }
+
+      // Bold black comic outlines + 3D seam
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3.2;
+      ctx.strokeRect(bx, by, w, bh);
+      ctx.beginPath();
+      ctx.moveTo(bx + frontW, by);
+      ctx.lineTo(bx + frontW, by + bh);
+      ctx.stroke();
+
+      // Ionic scroll molding on top/bottom cap blocks
+      if (seg.blockKind === 'ceiling_base' || seg.blockKind === 'cat_base') {
+        const capY = seg.blockKind === 'cat_base' ? by + bh - 11 : by;
+        ctx.fillStyle = hitWhite ? '#ffffff' : '#9cc4cf';
+        ctx.fillRect(bx - 3, capY, w + 6, 11);
+        ctx.strokeRect(bx - 3, capY, w + 6, 11);
+      }
+
+      // Center Emblem: IF holding a 15% power-up, REPLACE Greek carving with glowing Power-Up Icon!
+      const cx = bx + frontW * 0.5;
+      const cy = by + bh * 0.5 + 2;
+      const scale = Math.min(1, Math.min(frontW / 54, bh / 64));
+
+      if (isDestructible && seg.powerUp) {
+        this.drawPowerUpBlockEmblem(
+          ctx,
+          cx,
+          cy,
+          seg.powerUp,
+          ink,
+          time,
+          glyphGlow,
+          Math.max(0.7, scale * 1.04)
+        );
+      } else if (!hitWhite) {
+        // Carved Greek Trident / Wave / Meander medallion
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(scale, scale);
+
+        ctx.fillStyle = `rgba(60, 224, 240, ${0.12 + glyphGlow * 0.14})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#1d586e';
+        ctx.fillStyle = '#36bfd6';
+        ctx.lineWidth = 2.4;
+
+        if (i % 3 === 0) {
+          // Carved Greek Trident emblem
+          ctx.beginPath();
+          ctx.moveTo(0, 13);
+          ctx.lineTo(0, -13);
+          ctx.moveTo(-10, -2);
+          ctx.lineTo(-10, -10);
+          ctx.moveTo(10, -2);
+          ctx.lineTo(10, -10);
+          ctx.moveTo(-10, -2);
+          ctx.quadraticCurveTo(0, 4, 10, -2);
+          ctx.stroke();
+          // Tiny prong arrowheads
+          ctx.beginPath();
+          ctx.moveTo(0, -15);
+          ctx.lineTo(-3, -10);
+          ctx.lineTo(3, -10);
+          ctx.closePath();
+          ctx.fill();
+        } else if (i % 3 === 1) {
+          // Carved Aegean spiral wave motif
+          ctx.beginPath();
+          ctx.moveTo(-13, 4);
+          ctx.quadraticCurveTo(-6, -10, 2, -2);
+          ctx.quadraticCurveTo(8, 4, 12, -4);
+          ctx.quadraticCurveTo(10, -10, 5, -8);
+          ctx.stroke();
+        } else {
+          // Carved Greek key-meander square
+          ctx.beginPath();
+          ctx.moveTo(-11, 10);
+          ctx.lineTo(-11, -10);
+          ctx.lineTo(11, -10);
+          ctx.lineTo(11, 10);
+          ctx.lineTo(-4, 10);
+          ctx.lineTo(-4, -3);
+          ctx.lineTo(4, -3);
+          ctx.lineTo(4, 3);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 3-Stage fracture & crack overlay when damaged
+      if (damageStage > 0 && !hitWhite) {
+        this.drawObeliskDamageOverlay(ctx, bx, by, w, bh, damageStage, ink, isDestructible);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * POSEIDON ATTACK 3 LANE WARNING: Translucent diagonal water-current band (~110px wide,
+   * rgba(122, 229, 255, 0.18)) with fast animated current streaks & arrows before/during the fish swarm!
+   */
+  private drawPoseidonFishLanes(
+    ctx: CanvasRenderingContext2D,
+    poseidon: PoseidonRenderState,
+    time: number
+  ): void {
+    for (let i = 0; i < poseidon.fishLanes.length; i++) {
+      const lane = poseidon.fishLanes[i];
+      if (!lane.active) continue;
+
+      const dx = lane.endX - lane.startX;
+      const dy = lane.endY - lane.startY;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const angle = Math.atan2(dy, dx);
+      const isWarning = lane.warningTimer > 0;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 22);
+      const bandAlpha = isWarning ? 0.18 + pulse * 0.08 : 0.13;
+
+      ctx.save();
+      ctx.translate(lane.startX, lane.startY);
+      ctx.rotate(angle);
+
+      // Translucent diagonal water-current band (width = 110px)
+      const grad = ctx.createLinearGradient(0, -lane.width * 0.5, 0, lane.width * 0.5);
+      grad.addColorStop(0, 'rgba(122, 229, 255, 0)');
+      grad.addColorStop(0.18, `rgba(122, 229, 255, ${bandAlpha})`);
+      grad.addColorStop(0.5, `rgba(155, 244, 255, ${bandAlpha * 1.25})`);
+      grad.addColorStop(0.82, `rgba(122, 229, 255, ${bandAlpha})`);
+      grad.addColorStop(1, 'rgba(122, 229, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, -lane.width * 0.5, len, lane.width);
+
+      // Dashed cyan-gold warning rails during the 0.6s telegraph
+      if (isWarning) {
+        ctx.strokeStyle = `rgba(168, 248, 255, ${0.55 + pulse * 0.35})`;
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([16, 12]);
+        ctx.lineDashOffset = -time * 210;
+        ctx.beginPath();
+        ctx.moveTo(0, -lane.width * 0.45);
+        ctx.lineTo(len, -lane.width * 0.45);
+        ctx.moveTo(0, lane.width * 0.45);
+        ctx.lineTo(len, lane.width * 0.45);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Fast-streaming directional current chevrons (`>>>`) along the lane path
+      ctx.strokeStyle = isWarning ? 'rgba(255, 242, 150, 0.72)' : 'rgba(195, 250, 255, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      for (let c = 0; c < 7; c++) {
+        const cx = ((time * 420 + c * (len / 7)) % len);
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, -14);
+        ctx.lineTo(cx + 4, 0);
+        ctx.lineTo(cx - 12, 14);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * POSEIDON ATTACK 3 SWARM: 12-16 stylized bold-outlined teal-and-silver barracudas/piranhas
+   * with glowing eyes, sleek fins, fluttering tails, and crisp hit-flash!
+   */
+  private drawPoseidonFishSwarm(
+    ctx: CanvasRenderingContext2D,
+    poseidon: PoseidonRenderState,
+    ink: string,
+    time: number
+  ): void {
+    for (let i = 0; i < poseidon.fishSwarm.length; i++) {
+      const f = poseidon.fishSwarm[i];
+      if (!f.active) continue;
+
+      const flash = f.hitFlashTimer > 0;
+      const tailWag = Math.sin(time * 28 + f.wigglePhase) * 5;
+
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.rotate(f.angle);
+      ctx.scale(f.size, f.size);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = 'round';
+
+      // Forked darting tail fin (trailing at -X since angle points along velocity +X)
+      ctx.fillStyle = flash ? '#ffffff' : '#1f8ea6';
+      ctx.beginPath();
+      ctx.moveTo(-13, 0);
+      ctx.lineTo(-26, -9 + tailWag);
+      ctx.lineTo(-21, tailWag * 0.5);
+      ctx.lineTo(-26, 9 + tailWag);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Sharp dorsal & pectoral fins
+      ctx.fillStyle = flash ? '#ffffff' : '#26aac4';
+      ctx.beginPath();
+      ctx.moveTo(-4, -7);
+      ctx.lineTo(-12, -14);
+      ctx.lineTo(4, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Sleek teal-and-silver barracuda/piranha torso
+      ctx.fillStyle = flash ? '#ffffff' : '#2db4cc';
+      ctx.beginPath();
+      ctx.moveTo(19, 0); // Sharp pointed snout
+      ctx.quadraticCurveTo(8, -11, -15, -3);
+      ctx.lineTo(-15, 3);
+      ctx.quadraticCurveTo(8, 11, 19, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Gleaming silver belly & fierce jagged teeth accent
+      if (!flash) {
+        ctx.fillStyle = '#d6f4f8';
+        ctx.beginPath();
+        ctx.moveTo(15, 1);
+        ctx.quadraticCurveTo(4, 8, -12, 2);
+        ctx.quadraticCurveTo(4, 3, 15, 1);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dark gill slash
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(5, -4);
+        ctx.quadraticCurveTo(3, 0, 5, 4);
+        ctx.stroke();
+      }
+
+      // Fierce glowing cyan-yellow eye
+      ctx.fillStyle = flash ? '#ffffff' : '#ffe85c';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(10, -2.5, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   private drawSaloonCactusBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
     const p = boss.config.palette;
     const green = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
@@ -8560,7 +8934,8 @@ export class CartoonRenderer {
       text.includes('PHASE 2') ||
       text.includes('AWAKENING') ||
       text.includes('SPIRIT') ||
-      text.includes('ABYSS');
+      text.includes('ABYSS') ||
+      text.includes('WRATH');
 
     ctx.save();
     if (isPhaseBanner) {

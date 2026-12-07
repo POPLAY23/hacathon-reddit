@@ -88,6 +88,7 @@ export class RetroAudio {
   private lastRocketHitTime = 0;
   private lastObeliskSpawnTime = 0;
   private lastUnderwaterHitTime = 0;
+  private lastFishPopTime = 0;
 
   // Continuous howling desert wind state (Pharaoh)
   private windNodes: WindNodes | null = null;
@@ -3020,6 +3021,133 @@ export class RetroAudio {
     g.connect(bus);
     this.scheduleDisconnect(thunder, lp, g);
     thunder.start(now, this.randomBrownNoiseOffset(), dur + 0.03);
+  }
+
+  /** Short, resonant underwater sweep + muffled metallic ring when Poseidon commands the Diagonal Fish Swarm. */
+  public playTridentCommand(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Resonant underwater trident swing sweep (filtered pink noise)
+    const sweep = this.createNoiseSource(ctx, true);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(280, now);
+    bp.frequency.exponentialRampToValueAtTime(1180, now + 0.16);
+    bp.frequency.exponentialRampToValueAtTime(340, now + 0.44);
+    bp.Q.value = 3.4;
+
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.005, now);
+    sGain.gain.linearRampToValueAtTime(0.32, now + 0.08);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+
+    sweep.connect(bp);
+    bp.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(sweep, bp, sGain);
+    sweep.start(now, this.randomNoiseOffset(true), 0.48);
+
+    // Muffled underwater metallic trident ring (inharmonic low-passed steel resonance, non-musical)
+    const freqs = [412, 687];
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freqs[i], now + 0.04);
+      osc.frequency.exponentialRampToValueAtTime(freqs[i] * 0.92, now + 0.42);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(920, now);
+      lp.frequency.exponentialRampToValueAtTime(280, now + 0.44);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, now);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.16 : 0.1, now + 0.07);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(bus);
+      this.scheduleDisconnect(osc, lp, g);
+      osc.start(now + 0.04);
+      osc.stop(now + 0.48);
+    }
+  }
+
+  /** Filtered white-noise water-rush whoosh layered with rapid subtle bubble pops for the Diagonal Fish Swarm. */
+  public playFishSwarm(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    const dur = 1.05;
+
+    // Surging water-rush whoosh (bandpass white noise)
+    const rush = this.createNoiseSource(ctx, false);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(420, now);
+    bp.frequency.exponentialRampToValueAtTime(1250, now + 0.28);
+    bp.frequency.exponentialRampToValueAtTime(360, now + dur);
+    bp.Q.value = 1.8;
+
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(0.005, now);
+    rGain.gain.linearRampToValueAtTime(0.24, now + 0.16);
+    rGain.gain.linearRampToValueAtTime(0.18, now + 0.65);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    rush.connect(bp);
+    bp.connect(rGain);
+    rGain.connect(bus);
+    this.scheduleDisconnect(rush, bp, rGain);
+    rush.start(now, this.randomNoiseOffset(false), dur + 0.04);
+
+    // Rapid subtle darting bubble pops as the school streams past
+    for (let i = 0; i < 7; i++) {
+      const start = now + 0.06 + i * 0.11 + Math.random() * 0.03;
+      const pop = ctx.createOscillator();
+      pop.type = 'sine';
+      const baseF = 240 + (i % 4) * 75;
+      pop.frequency.setValueAtTime(baseF, start);
+      pop.frequency.exponentialRampToValueAtTime(baseF * 2.35, start + 0.055);
+      const pGain = ctx.createGain();
+      pGain.gain.setValueAtTime(0.002, start);
+      pGain.gain.linearRampToValueAtTime(0.085, start + 0.014);
+      pGain.gain.exponentialRampToValueAtTime(0.001, start + 0.062);
+      pop.connect(pGain);
+      pGain.connect(bus);
+      this.scheduleDisconnect(pop, pGain);
+      pop.start(start);
+      pop.stop(start + 0.07);
+    }
+  }
+
+  /** Crisp underwater bubble pop when the player shoots down a surging fish. */
+  public playFishPop(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    if (now - this.lastFishPopTime < 0.04) return;
+    this.lastFishPopTime = now;
+
+    const pop = ctx.createOscillator();
+    pop.type = 'sine';
+    const base = 260 + Math.random() * 90;
+    pop.frequency.setValueAtTime(base, now);
+    pop.frequency.exponentialRampToValueAtTime(base * 2.6, now + 0.055);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.13, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    pop.connect(g);
+    g.connect(bus);
+    this.scheduleDisconnect(pop, g);
+    pop.start(now);
+    pop.stop(now + 0.07);
   }
 
   /** Underwater disintegration bubble-explosion on Poseidon's defeat. */

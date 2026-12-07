@@ -474,12 +474,57 @@ export type PoseidonPhaseState = 'PHASE_1' | 'AWAKENING' | 'PHASE_2';
 export type PoseidonAnimState =
   | 'ENTERING'
   | 'IDLE'
+  | 'COLUMN_SURGE'
   | 'WHIRLPOOL_CAST'
+  | 'FISH_COMMAND'
   | 'TIDAL_WAVE_CAST'
   | 'GEYSER_CALL'
   | 'TORRENT_CALL'
   | 'PHASE_2_AWAKEN'
   | 'DEFEATED';
+
+export type PoseidonSwarmDirection = 'tr_to_bl' | 'br_to_tl';
+
+export interface PoseidonFishLane {
+  id: number;
+  active: boolean;
+  direction: PoseidonSwarmDirection;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  width: number; // ~110px diagonal water-current band
+  warningTimer: number; // 0.6s warning before fish arrive
+  maxWarning: number;
+  spawnTimer: number; // 1.1s staggered spawn window
+  spawnDuration: number;
+  fishTotal: number;
+  fishSpawned: number;
+  phase2: boolean;
+  age: number;
+}
+
+export interface PoseidonFishEntity {
+  id: number;
+  active: boolean;
+  x: number;
+  y: number;
+  baseX: number;
+  baseY: number;
+  vx: number;
+  vy: number;
+  perpX: number;
+  perpY: number;
+  angle: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  hitFlashTimer: number;
+  wigglePhase: number;
+  wiggleAmp: number; // ±10px perpendicular living-school wiggle
+  size: number;
+  age: number;
+}
 
 export interface PoseidonWhirlpool {
   id: number;
@@ -565,6 +610,8 @@ export interface PoseidonRenderState {
   whirlpools: readonly PoseidonWhirlpool[];
   geysers: readonly PoseidonGeyser[];
   torrents: readonly PoseidonTorrentCascade[];
+  fishLanes: readonly PoseidonFishLane[];
+  fishSwarm: readonly PoseidonFishEntity[];
   plankton: readonly PoseidonPlanktonSpec[];
   ventBubbles: readonly PoseidonVentBubble[];
 }

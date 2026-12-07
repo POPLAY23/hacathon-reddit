@@ -275,7 +275,7 @@ export class GameEngine {
         if (b.totalDamageTaken >= POSEIDON_ENDLESS_PHASE2_DAMAGE) {
           this.clearHostileHazards(true);
           this.poseidonBehavior.triggerPhase2Awakening(b, this.poseidonCallbacks);
-          this.bannerText = 'PHASE 2: THE ABYSS WAKENS!';
+          this.bannerText = 'PHASE 2: WRATH OF THE AEGEAN!';
           this.bannerTimer = 2.1;
           this.emitHudSnapshot();
           return true;
@@ -283,11 +283,11 @@ export class GameEngine {
         return false;
       }
 
-      // Boss Hunt: At 50% HP, trigger Phase 2 (The Abyss Wakens)!
+      // Boss Hunt: At 50% HP, trigger Phase 2 ("Wrath of the Aegean")!
       if (b.hp > 0 && b.hp <= b.maxHp * POSEIDON_PHASE2_HP_RATIO) {
         this.clearHostileHazards(true);
         this.poseidonBehavior.triggerPhase2Awakening(b, this.poseidonCallbacks);
-        this.bannerText = 'PHASE 2: THE ABYSS WAKENS!';
+        this.bannerText = 'PHASE 2: WRATH OF THE AEGEAN!';
         this.bannerTimer = 2.1;
         this.emitHudSnapshot();
         return true;
@@ -447,6 +447,9 @@ export class GameEngine {
       setFlashAlpha: (alpha) => {
         this.flashAlpha = Math.max(this.flashAlpha, alpha);
       },
+      onSummonMarbleColumn: (speedMult) => {
+        this.spawnPoseidonMarbleColumn(speedMult);
+      },
       onWhirlpoolCast: () => {
         retroAudio.playWhirlpoolChurn();
       },
@@ -455,6 +458,15 @@ export class GameEngine {
       },
       onWhirlpoolBreak: () => {
         retroAudio.playWhirlpoolBreak();
+      },
+      onTridentCommand: () => {
+        retroAudio.playTridentCommand();
+      },
+      onFishSwarmStart: () => {
+        retroAudio.playFishSwarm();
+      },
+      onFishPop: () => {
+        retroAudio.playFishPop();
       },
       onTidalWaveFire: () => {
         retroAudio.playTridentWave();
@@ -473,7 +485,7 @@ export class GameEngine {
         retroAudio.setUnderwaterAmbienceIntensity(2);
       },
       onAwakenComplete: () => {
-        this.bannerText = 'THE ABYSS WAKENS — FIGHT!';
+        this.bannerText = 'WRATH OF THE AEGEAN — FIGHT!';
         this.bannerTimer = 1.25;
         retroAudio.setUnderwaterAmbienceIntensity(2);
         this.emitHudSnapshot();
@@ -1190,9 +1202,12 @@ export class GameEngine {
     }
 
     if (underwater) {
-      // Continuous buoyancy float: exact ±3px amplitude over 2.0 seconds
+      // Gentle ±3px vertical buoyancy bob when idle, while keeping steering crisp for weaving through marble columns!
+      const isIdle = Math.abs(p.vx) < 22 && Math.abs(p.vy) < 22 && !this.input.pointerActive;
       const nextBuoyancy = Math.sin(this.time * Math.PI) * 3;
-      p.y += nextBuoyancy - this.underwaterBuoyancyPrev;
+      if (isIdle) {
+        p.y += nextBuoyancy - this.underwaterBuoyancyPrev;
+      }
       this.underwaterBuoyancyPrev = nextBuoyancy;
     }
 
@@ -1418,6 +1433,12 @@ export class GameEngine {
         p.y,
         beamHalfH,
         55,
+        this.poseidonCallbacks
+      );
+      this.poseidonBehavior.applySuperBeamToFish(
+        p.x,
+        p.y,
+        beamHalfH,
         this.poseidonCallbacks
       );
     }
@@ -1906,6 +1927,67 @@ export class GameEngine {
     retroAudio.playObeliskSpawn();
   }
 
+  /**
+   * POSEIDON ATTACK 1: MARBLE COLUMN SURGE — Stacked destructible Greek marble blocks scrolling left!
+   * Every destructible marble block rolls the mandatory 15% chance (Math.random() < 0.15) to hold 1 power-up.
+   */
+  private spawnPoseidonMarbleColumn(speedMult: number): void {
+    const slot = this.pillars.find((p) => !p.active);
+    if (!slot) return;
+
+    const cfg = this.boss.config;
+    const pillarWidth = 72;
+    const segments: PillarSegment[] = [];
+    const blockCount = 7; // 7 stacked fluted marble blocks spanning top -> seafloor
+    const segH = PLAY_FLOOR_Y / blockCount;
+    const middleMotifs: ObeliskBlockKind[] = ['eye', 'ankh', 'falcon'];
+
+    for (let i = 0; i < blockCount; i++) {
+      let blockKind: ObeliskBlockKind;
+      let isGroundBase = false;
+      if (i === 0) {
+        blockKind = 'ceiling_base';
+      } else if (i === blockCount - 1) {
+        blockKind = 'cat_base';
+        isGroundBase = true;
+      } else if (i === 1) {
+        blockKind = 'pyramidion_down';
+      } else if (i === blockCount - 2) {
+        blockKind = 'pyramidion_up';
+      } else {
+        blockKind = middleMotifs[(i - 2) % middleMotifs.length];
+      }
+
+      // Mandatory 15% chance per destructible marble block to hold exactly 1 random power-up!
+      const powerUp: PowerUpType | null =
+        Math.random() < 0.15
+          ? POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)]
+          : null;
+
+      segments.push({
+        y: i * segH,
+        height: segH,
+        destructible: true,
+        hp: 48, // Crisp 2-shot shatter so players can blast open their own lane & chase power-up blocks!
+        maxHp: 48,
+        destroyed: false,
+        hitFlash: 0,
+        blockKind,
+        isGroundBase,
+        rubbleSeed: Math.random() * 100,
+        powerUp,
+      });
+    }
+
+    slot.active = true;
+    slot.x = 670;
+    slot.width = pillarWidth;
+    slot.speed = cfg.baseScrollSpeed * speedMult;
+    slot.segments = segments;
+    slot.passed = false;
+    retroAudio.playObeliskSpawn();
+  }
+
   private buildColumnSegments(
     out: PillarSegment[],
     startY: number,
@@ -2348,6 +2430,19 @@ export class GameEngine {
           proj.active = false;
           continue;
         }
+        if (
+          this.isPoseidonBoss() &&
+          this.poseidonBehavior.tryDamageFishAt(
+            proj.x,
+            proj.y,
+            proj.radius,
+            proj.damage,
+            this.poseidonCallbacks
+          )
+        ) {
+          proj.active = false;
+          continue;
+        }
 
         // 2. Check collision against Boss Weak-Point first (1.5x CRIT!)
         const distWp = Math.hypot(proj.x - wpX, proj.y - wpY);
@@ -2560,6 +2655,11 @@ export class GameEngine {
     }
     if (this.isPoseidonBoss()) {
       this.poseidonBehavior.clearActiveAttacks();
+      this.poseidonBehavior.clearUnderwaterParticleBuffers();
+      for (const pl of this.pillars) {
+        pl.active = false;
+        pl.segments = [];
+      }
     }
   }
 
@@ -2578,6 +2678,11 @@ export class GameEngine {
     retroAudio.stopUnderwaterAmbience();
     if (this.isPoseidonBoss()) {
       this.poseidonBehavior.clearActiveAttacks();
+      this.poseidonBehavior.clearUnderwaterParticleBuffers();
+      for (const pl of this.pillars) {
+        pl.active = false;
+        pl.segments = [];
+      }
     }
     this.emitHudSnapshot();
 
