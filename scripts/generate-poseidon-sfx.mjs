@@ -45,14 +45,69 @@ if (!apiKey) {
 
 const SFX_SPECS = [
   {
+    filename: 'poseidon_ambience.mp3',
+    duration_seconds: 8.0,
+    text: 'Deep underwater sunken Atlantis ocean floor ambience, muffled abyssal water currents, low distant oceanic pressure rumble and gentle slow rising air bubbles, seamless loopable natural underwater atmosphere, no music, no voices',
+  },
+  {
+    filename: 'poseidon_trident_charge.mp3',
+    duration_seconds: 0.7,
+    text: 'Rising underwater whirlpool vortex charge up, spinning water swirling rapidly around a heavy metal trident submerged in deep ocean, crisp arcade boss windup SFX, no music, no melody',
+  },
+  {
     filename: 'poseidon_trident_swirl.mp3',
     duration_seconds: 1.6,
-    text: 'Heavy metal trident swirling rapidly through deep ocean water, intense churning whirlpool vortex water whoosh and submerged spinning turbulence, arcade boss attack sound effect, no music, no instruments',
+    text: 'Heavy metal trident swirling rapidly through deep ocean water, intense churning whirlpool vortex water whoosh and submerged spinning turbulence splitting in three directions, arcade boss attack sound effect, no music, no instruments',
+  },
+  {
+    filename: 'poseidon_trident_catch.mp3',
+    duration_seconds: 0.6,
+    text: 'Crisp muffled underwater metallic catch clang with short pressurized water splash as a bronze trident snaps into a hand underwater, game SFX, no music',
+  },
+  {
+    filename: 'poseidon_trident_command.mp3',
+    duration_seconds: 0.8,
+    text: 'Forceful underwater bronze trident sweeping slash through deep water with muffled metallic ring and turbulent water swirl, arcade boss command SFX, no music',
   },
   {
     filename: 'poseidon_fish_wave.mp3',
     duration_seconds: 1.6,
-    text: 'Large surging school of fish rushing fast through deep underwater current, powerful wave swoosh with rapid fin fluttering and trailing bubble stream, arcade boss attack SFX, no music, no melody',
+    text: 'Large surging school of fish rushing fast through deep underwater current, powerful ocean wave swoosh with rapid fin fluttering and trailing bubble stream, arcade boss attack SFX, no music, no melody',
+  },
+  {
+    filename: 'poseidon_earthshaker_slam.mp3',
+    duration_seconds: 1.4,
+    text: 'Massive heavy underwater seismic impact slamming into ocean floor, muffled depth-charge bass boom followed by crumbling submerged marble rocks, boss slam SFX, no music',
+  },
+  {
+    filename: 'poseidon_riptide_jet.mp3',
+    duration_seconds: 2.2,
+    text: 'Powerful roaring horizontal underwater riptide water jet current blasting across deep sea, intense pressurized torrent water stream with tumbling debris whoosh, game boss SFX, no music',
+  },
+  {
+    filename: 'poseidon_debris_break.mp3',
+    duration_seconds: 0.7,
+    text: 'Punchy muffled underwater shatter of terracotta pottery and bronze shield with sharp cavitation bubble snap, crisp arcade destruction SFX, no music',
+  },
+  {
+    filename: 'poseidon_awaken.mp3',
+    duration_seconds: 1.5,
+    text: 'Deep ocean tectonic pressure swell and surging underwater abyssal vortex buildup, intense dark sea storm awakening SFX, no music, no instruments',
+  },
+  {
+    filename: 'poseidon_phase2_roar.mp3',
+    duration_seconds: 2.0,
+    text: 'Colossal monstrous ancient sea god roaring underwater with huge booming abyssal shockwave and raging ocean current eruption, epic boss phase 2 transformation SFX, no music',
+  },
+  {
+    filename: 'poseidon_defeat.mp3',
+    duration_seconds: 2.0,
+    text: 'Dramatic deep underwater boss defeat implosion followed by giant booming cavitation burst and rushing upward torrent of bubbles, arcade boss victory SFX, no music',
+  },
+  {
+    filename: 'poseidon_thunder.mp3',
+    duration_seconds: 1.4,
+    text: 'Distant muffled underwater ocean surface thunder rumble reverberating down into deep sea water, subtle atmospheric storm SFX, no music',
   },
 ];
 

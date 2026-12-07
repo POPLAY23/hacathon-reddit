@@ -26,11 +26,19 @@ type SampleKey =
   | 'kitsuneOrbCharge'
   | 'kitsunePhase2Burst'
   | 'kitsuneAmbience'
-  | 'poseidonPhase2Roar'
+  | 'poseidonAmbience'
+  | 'poseidonTridentCharge'
   | 'poseidonTridentSwirl'
+  | 'poseidonTridentCatch'
+  | 'poseidonTridentCommand'
   | 'poseidonFishWave'
-  | 'poseidonBubbleLaunch'
-  | 'poseidonBubbleBurst';
+  | 'poseidonEarthshakerSlam'
+  | 'poseidonRiptideJet'
+  | 'poseidonDebrisBreak'
+  | 'poseidonAwaken'
+  | 'poseidonPhase2Roar'
+  | 'poseidonDefeat'
+  | 'poseidonThunder';
 
 const VOLUME_STORAGE_KEY = 'dbb_volume';
 const MUTED_STORAGE_KEY = 'dbb_muted';
@@ -380,11 +388,19 @@ export class RetroAudio {
       { key: 'kitsuneOrbCharge', url: '/sfx/kitsune/kitsune_orb_charge.mp3' },
       { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
       { key: 'kitsuneAmbience', url: '/sfx/kitsune/kitsune_ambience.mp3' },
-      { key: 'poseidonPhase2Roar', url: '/sfx/poseidon/poseidon_phase2_roar.mp3' },
+      { key: 'poseidonAmbience', url: '/sfx/poseidon/poseidon_ambience.mp3' },
+      { key: 'poseidonTridentCharge', url: '/sfx/poseidon/poseidon_trident_charge.mp3' },
       { key: 'poseidonTridentSwirl', url: '/sfx/poseidon/poseidon_trident_swirl.mp3' },
+      { key: 'poseidonTridentCatch', url: '/sfx/poseidon/poseidon_trident_catch.mp3' },
+      { key: 'poseidonTridentCommand', url: '/sfx/poseidon/poseidon_trident_command.mp3' },
       { key: 'poseidonFishWave', url: '/sfx/poseidon/poseidon_fish_wave.mp3' },
-      { key: 'poseidonBubbleLaunch', url: '/sfx/poseidon/poseidon_bubble_launch.mp3' },
-      { key: 'poseidonBubbleBurst', url: '/sfx/poseidon/poseidon_bubble_burst.mp3' },
+      { key: 'poseidonEarthshakerSlam', url: '/sfx/poseidon/poseidon_earthshaker_slam.mp3' },
+      { key: 'poseidonRiptideJet', url: '/sfx/poseidon/poseidon_riptide_jet.mp3' },
+      { key: 'poseidonDebrisBreak', url: '/sfx/poseidon/poseidon_debris_break.mp3' },
+      { key: 'poseidonAwaken', url: '/sfx/poseidon/poseidon_awaken.mp3' },
+      { key: 'poseidonPhase2Roar', url: '/sfx/poseidon/poseidon_phase2_roar.mp3' },
+      { key: 'poseidonDefeat', url: '/sfx/poseidon/poseidon_defeat.mp3' },
+      { key: 'poseidonThunder', url: '/sfx/poseidon/poseidon_thunder.mp3' },
     ];
 
     for (const entry of entries) {
@@ -401,6 +417,16 @@ export class RetroAudio {
             this.ctx.state === 'running'
           ) {
             this.buildKitsuneAmbienceGraph();
+          }
+          if (
+            entry.key === 'poseidonAmbience' &&
+            this.underwaterDesired &&
+            this.ctx &&
+            this.ctx.state === 'running'
+          ) {
+            this.stopUnderwaterAmbience();
+            this.underwaterDesired = true;
+            this.buildUnderwaterAmbienceGraph();
           }
         })
         .catch(() => {
@@ -2591,7 +2617,7 @@ export class RetroAudio {
     const now = ctx.currentTime;
 
     const source = ctx.createBufferSource();
-    source.buffer = this.brownNoiseBuffer;
+    source.buffer = this.sampleBuffers.poseidonAmbience ?? this.brownNoiseBuffer;
     source.loop = true;
 
     // Deep abyssal pressure low-pass layer
@@ -2944,8 +2970,9 @@ export class RetroAudio {
     sub.stop(now + 0.6);
   }
 
-  /** Sweeping wall-current roar for Phase 2 Water Torrent Cascades. */
+  /** Sweeping wall-current roar for Poseidon Riptide Jet. */
   public playTorrentCascade(): void {
+    if (this.playDecodedSample('poseidonRiptideJet', 0.92)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -2972,6 +2999,7 @@ export class RetroAudio {
 
   /** Phase 2: The Abyss Wakens — deep seismic ocean pressure boom + surging vortex roar. */
   public playPoseidonAwaken(): void {
+    if (this.playDecodedSample('poseidonAwaken', 0.92)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3011,6 +3039,7 @@ export class RetroAudio {
 
   /** Distant muffled underwater thunder rumble accompanying Phase 2 surface lightning. */
   public playUnderwaterThunder(): void {
+    if (this.playDecodedSample('poseidonThunder', 0.72)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3035,6 +3064,7 @@ export class RetroAudio {
 
   /** Short, resonant underwater sweep + muffled metallic ring when Poseidon commands the Diagonal Fish Swarm. */
   public playTridentCommand(): void {
+    if (this.playDecodedSample('poseidonTridentCommand', 0.88)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3164,6 +3194,7 @@ export class RetroAudio {
 
   /** Intense rising underwater vortex swirl while Poseidon charges his 3-way Trident Throw. */
   public playTridentChargeSwirl(): void {
+    if (this.playDecodedSample('poseidonTridentCharge', 0.9)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3307,6 +3338,7 @@ export class RetroAudio {
 
   /** Crisp underwater metallic clang when the returning trident snaps back into Poseidon's hand. */
   public playTridentCatch(): void {
+    if (this.playDecodedSample('poseidonTridentCatch', 0.88)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3335,6 +3367,7 @@ export class RetroAudio {
 
   /** Heavy underwater seismic seabed impact for Earthshaker Slam. */
   public playEarthshakerSlam(): void {
+    if (this.playDecodedSample('poseidonEarthshakerSlam', 0.95)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3373,7 +3406,6 @@ export class RetroAudio {
    * (uses ElevenLabs MP3 if present, otherwise non-cartoon procedural synthesis).
    */
   public playHydroBubbleCast(): void {
-    if (this.playDecodedSample('poseidonBubbleLaunch', 0.88)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3419,7 +3451,7 @@ export class RetroAudio {
    * (uses ElevenLabs MP3 if present, otherwise procedural cavitation burst).
    */
   public playHydroBubbleBurst(): void {
-    if (this.playDecodedSample('poseidonBubbleBurst', 0.9)) return;
+    if (this.playDecodedSample('poseidonDebrisBreak', 0.9)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -3530,6 +3562,7 @@ export class RetroAudio {
 
   /** Underwater disintegration bubble-explosion on Poseidon's defeat. */
   public playPoseidonDefeat(): void {
+    if (this.playDecodedSample('poseidonDefeat', 0.96)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
