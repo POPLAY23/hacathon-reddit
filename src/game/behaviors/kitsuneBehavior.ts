@@ -37,6 +37,7 @@ const MOON_TURN_RATE_P2 = 4.2;
 // Phase 2 Sequential Orb Laser constants
 const ORB_TELEGRAPH_DUR = 0.35;
 const ORB_FIRE_DUR = 0.30;
+const ORB_INTER_GAP_DUR = 1.0; // 1.0s breathing gap between consecutive orb laser shots
 const ORB_BEAM_WIDTH = 16; // Narrow high-precision 14-18px laser beam
 const ORB_LASER_CYCLES = 2; // 2 full cycles: Orb 1 -> Orb 2 -> Orb 3 -> Orb 1 -> Orb 2 -> Orb 3
 
@@ -171,7 +172,7 @@ export class KitsuneBehavior {
   private orbAttackActive = false;
   private orbAttackCooldown = 1.6;
   private orbSequenceStep = 0; // 0 .. (3 * ORB_LASER_CYCLES - 1)
-  private orbStepPhase: 'telegraph' | 'firing' = 'telegraph';
+  private orbStepPhase: 'telegraph' | 'firing' | 'gap' = 'telegraph';
   private orbStepTimer = 0;
   private eyeFlashIntensity = 0;
 
@@ -666,7 +667,7 @@ export class KitsuneBehavior {
         const dist = Math.hypot(player.x - moon.x, player.y - moon.y);
         if (dist <= moon.radius * 0.85 + player.radius) {
           cb.onDamagePlayer();
-          cb.spawnHitSparks(moon.x, moon.y, '#fff6c8', 10);
+          cb.spawnHitSparks(moon.x, moon.y, moon.phase2 ? '#ffe875' : '#8f98aa', 10);
           // Dissipate immediately after hitting so a single moon never hits twice
           moon.lifetime = 0;
           moon.dissipateTimer = 0.16;
@@ -678,7 +679,7 @@ export class KitsuneBehavior {
         moon.y += moon.vy * dt * 0.35;
         if (moon.dissipateTimer <= 0) {
           moon.active = false;
-          cb.spawnHitSparks(moon.x, moon.y, '#fff6c8', 6);
+          cb.spawnHitSparks(moon.x, moon.y, moon.phase2 ? '#ffe875' : '#8f98aa', 6);
         }
       }
     }
@@ -740,7 +741,7 @@ export class KitsuneBehavior {
         cb.onOrbLaser();
         cb.addShake(4);
       }
-    } else {
+    } else if (this.orbStepPhase === 'firing') {
       const p = clamp01(this.orbStepTimer / ORB_FIRE_DUR);
       activeOrb.state = 'firing';
       activeOrb.stateProgress = p;
@@ -771,9 +772,15 @@ export class KitsuneBehavior {
           this.orbStepTimer = 0;
           this.orbAttackCooldown = 4.2;
         } else {
-          // Immediately hand off to next orb in sequence: Orb 1 -> Orb 2 -> Orb 3 -> Orb 1 ...
-          this.startOrbTelegraph(this.orbSequenceStep % 3, player, cb);
+          // 1.0s gap between each orb laser shot before the next orb telegraphs
+          this.orbStepPhase = 'gap';
+          this.orbStepTimer = 0;
         }
+      }
+    } else {
+      // 'gap': 1.0s pause with all orbs hovering idle before firing the next orb in sequence
+      if (this.orbStepTimer >= ORB_INTER_GAP_DUR) {
+        this.startOrbTelegraph(this.orbSequenceStep % 3, player, cb);
       }
     }
 
@@ -958,9 +965,9 @@ export class KitsuneBehavior {
 
   private resolveAnimState(boss: BossState): KitsuneAnimState {
     if (this.state === 'TRANSITIONING') return 'PHASE_2_TRANSITION';
-    if (boss.hitFlashTimer > 0) return 'HIT_FLASH';
     if (this.moonCastActive) return 'MOON_CAST';
     if (this.orbAttackActive && this.state === 'PHASE_2') return 'ORB_LASER_STANCE';
+    if (boss.hitFlashTimer > 0) return 'HIT_FLASH';
     return 'IDLE';
   }
 
@@ -1033,7 +1040,7 @@ export class KitsuneBehavior {
       trackingMoons: this.trackingMoons,
       orbsVisible: this.orbsVisible,
       laserOrbs: this.laserOrbs,
-      activeOrbIndex: this.orbAttackActive ? this.orbSequenceStep % 3 : -1,
+      activeOrbIndex: this.orbAttackActive && this.orbStepPhase !== 'gap' ? this.orbSequenceStep % 3 : -1,
       eyeFlashIntensity: this.eyeFlashIntensity,
     };
   }

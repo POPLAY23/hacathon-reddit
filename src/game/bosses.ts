@@ -60,7 +60,7 @@ export const BOSS_CONFIGS: readonly BossConfig[] = [
     volleyInterval: 2.5,
     destructibleBlockChance: 0.68,
     gapHeight: 146,
-    attackPool: ['segmented_pillar', 'spinning_blade', 'aimed_volley', 'wave_barrage'],
+    attackPool: ['segmented_pillar', 'aimed_volley', 'wave_barrage'],
     projectileShape: 'wisp',
     bladeStyle: 'fox_fire',
     weakPointOffset: { x: -124, y: -104, radius: 28 },

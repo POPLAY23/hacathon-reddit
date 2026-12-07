@@ -4237,6 +4237,19 @@ export class CartoonRenderer {
     }
   }
 
+  /** Blends a #rrggbb hex color partially toward white for a subtle, readable damage hit-flash. */
+  private mixWithWhite(hex: string, amount: number): string {
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return hex;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    const nr = Math.round(r + (255 - r) * amount);
+    const ng = Math.round(g + (255 - g) * amount);
+    const nb = Math.round(b + (255 - b) * amount);
+    return `rgb(${nr}, ${ng}, ${nb})`;
+  }
+
   /**
    * BOSS #1: PHARAOH PILLAR — Flying 1930s cartoon Ancient Pharaoh / Golden Colossus
    * Dynamically switches between 5 custom-drawn attack pose sprites + rubber-hose VFX!
@@ -4254,7 +4267,7 @@ export class CartoonRenderer {
     const tailPhase = (pharaoh ? pharaoh.genieTailPhase : time) * tailSpeedBoost;
 
     // 0. Back-layer golden power aura during Solar Channeling (`beam`) or Awakening Roar (`roar`)
-    if (!flash && (spritePose === 'beam' || spritePose === 'roar')) {
+    if (spritePose === 'beam' || spritePose === 'roar') {
       const pulse = 0.55 + 0.45 * Math.sin(time * 20);
       ctx.save();
       const auraR = spritePose === 'roar' ? 170 + pulse * 26 : 150 + pulse * 18;
@@ -4279,14 +4292,17 @@ export class CartoonRenderer {
       const spec = PHARAOH_POSE_SPECS[activePose];
       const flashCanvas = this.pharaohPoseFlashCanvases[activePose];
 
+      ctx.drawImage(spriteImg, spec.dx, spec.dy, spec.drawW, spec.drawH);
       if (flash && flashCanvas) {
+        const flashAlpha = 0.26 * Math.min(1, boss.hitFlashTimer / 0.065);
+        ctx.save();
+        ctx.globalAlpha = flashAlpha;
         ctx.drawImage(flashCanvas, spec.dx, spec.dy, spec.drawW, spec.drawH);
-      } else {
-        ctx.drawImage(spriteImg, spec.dx, spec.dy, spec.drawW, spec.drawH);
+        ctx.restore();
       }
 
       // 3. POSE-SPECIFIC 1930s CARTOON ACTION VFX OVERLAYS!
-      if (!flash) {
+      {
         // 3a. Golden Khopesh Crescent Slash Smear when unleashing Scarab Volley!
         if (boss.slashArcTimer > 0) {
           const prog = 1 - boss.slashArcTimer / 0.34;
@@ -4407,8 +4423,8 @@ export class CartoonRenderer {
     }
 
     // Lightweight procedural fallback while sprite PNGs finish loading on frame 0
-    const gold = flash ? '#ffffff' : p.bossPrimary;
-    const obsidian = flash ? '#eef2ff' : '#1b263d';
+    const gold = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
+    const obsidian = flash ? this.mixWithWhite('#1b263d', 0.28) : '#1b263d';
     ctx.fillStyle = obsidian;
     ctx.beginPath();
     ctx.ellipse(-24, 16, 48, 66, 0, 0, Math.PI * 2);
@@ -4442,7 +4458,7 @@ export class CartoonRenderer {
     ctx.lineCap = 'round';
 
     // Outer dark navy/indigo curling mist body with bold black ink outline
-    ctx.fillStyle = flash ? '#ffffff' : '#161f38';
+    ctx.fillStyle = flash ? this.mixWithWhite('#161f38', 0.26) : '#161f38';
     ctx.strokeStyle = ink;
     ctx.lineWidth = 4.5;
     ctx.beginPath();
@@ -4469,7 +4485,7 @@ export class CartoonRenderer {
     ctx.stroke();
 
     // Inner mid-indigo mist layer for 1930s volumetric depth
-    ctx.fillStyle = flash ? '#ffffff' : '#263761';
+    ctx.fillStyle = flash ? this.mixWithWhite('#263761', 0.26) : '#263761';
     ctx.beginPath();
     ctx.moveTo(-30, 8);
     ctx.bezierCurveTo(
@@ -4492,7 +4508,7 @@ export class CartoonRenderer {
     ctx.fill();
 
     // Animated golden rim swirl ribbons wrapping around the curling mist tail
-    ctx.strokeStyle = flash ? '#ffffff' : '#f5b83d';
+    ctx.strokeStyle = flash ? this.mixWithWhite('#f5b83d', 0.26) : '#f5b83d';
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(-34, 24);
@@ -4506,7 +4522,7 @@ export class CartoonRenderer {
     );
     ctx.stroke();
 
-    ctx.strokeStyle = flash ? '#ffffff' : '#ffe58f';
+    ctx.strokeStyle = flash ? this.mixWithWhite('#ffe58f', 0.26) : '#ffe58f';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(-16 + sway1 * 0.5, 50);
@@ -5051,7 +5067,7 @@ export class CartoonRenderer {
     const computedTails = this.computeKitsuneTails(boss, kitsune, time, isSpirit);
 
     // 1.5. PHASE_2_TRANSITION flat-shaded flaring spirit flames behind Kitsune (zero blurry gradients!)
-    if (!flash && isPhase2Trans) {
+    if (isPhase2Trans) {
       this.drawKitsunePhase2Flames(ctx, bodyOffsetX, bodyOffsetY, time);
     }
 
@@ -5080,14 +5096,18 @@ export class CartoonRenderer {
       : (this.kitsunePhase1FlashCanvas ?? this.kitsuneBodyFlashCanvas);
 
     if (activeSprite) {
+      ctx.drawImage(activeSprite, dx, dy, drawW, drawH);
       if (flash && activeFlash) {
-        // HIT_FLASH: Crisp solid white silhouette flash (80ms) on taking damage
+        // Subtle translucent white tint on damage so Kitsune's artwork stays clearly readable
+        const flashAlpha = 0.25 * Math.min(1, boss.hitFlashTimer / 0.065);
+        ctx.save();
+        ctx.globalAlpha = flashAlpha;
         ctx.drawImage(activeFlash, dx, dy, drawW, drawH);
-      } else {
-        ctx.drawImage(activeSprite, dx, dy, drawW, drawH);
+        ctx.restore();
       }
     } else {
-      ctx.fillStyle = flash ? '#ffffff' : isSpirit ? boss.config.palette.bossPrimary : '#6e7685';
+      const baseFallback = isSpirit ? boss.config.palette.bossPrimary : '#6e7685';
+      ctx.fillStyle = flash ? this.mixWithWhite(baseFallback, 0.26) : baseFallback;
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -5100,7 +5120,7 @@ export class CartoonRenderer {
     this.drawKitsuneTailLayer(ctx, computedTails, 'front', isSpirit, flash, time);
 
     // 3. Flat-shaded crisp eye flash (bright cyan/magenta during ORB_LASER_STANCE or attacks — NO blurry radial gradients!)
-    if (!flash) {
+    {
       const wp = boss.config.weakPointOffset;
       const isCyanFrame = Math.floor(time * 24) % 2 === 0;
       if (isOrbStance || eyeFlash > 0.08) {
@@ -5147,13 +5167,13 @@ export class CartoonRenderer {
       }
     }
 
-    // 3.25. MOON_CAST animation: raised paws together + crisp inward-snapping white/gold ink ring + materializing smooth moon!
-    if (!flash && isMoonCast) {
+    // 3.25. MOON_CAST animation: raised paws together + crisp inward-snapping ink ring + materializing smooth moon!
+    if (isMoonCast) {
       this.drawKitsuneMoonCastPawsAndRing(ctx, moonCastProgress, moonCastRingRadius, isSpirit);
     }
 
     // 3.5. Animated Jaw Telegraph Vortex / Foxfire Attack Burst / Howl Sound-Wave Rings!
-    if (!flash && (chargeAmt > 0.05 || lungeAmt > 0.25)) {
+    if (chargeAmt > 0.05 || lungeAmt > 0.25) {
       const jx = -146;
       const jy = -86;
       const intensity = Math.max(chargeAmt, lungeAmt * 0.85);
@@ -5181,7 +5201,7 @@ export class CartoonRenderer {
       ctx.restore();
     }
 
-    if (!flash && (howlTilt > 0.15 || roarAmt > 0.15)) {
+    if (howlTilt > 0.15 || roarAmt > 0.15) {
       const hAmt = Math.max(howlTilt, roarAmt);
       ctx.save();
       ctx.translate(-140, -108);
@@ -5634,7 +5654,7 @@ export class CartoonRenderer {
 
       let highlightColor: string | null = null;
       if (w.moon_cast > 0.3) {
-        highlightColor = '#fff2b0';
+        highlightColor = isSpirit ? '#ffe875' : '#9aa4b8';
       } else if (conduitEnergy > 0.25) {
         highlightColor = Math.floor(time * 24) % 2 === 0 ? '#47f3ff' : '#ff4fd8';
       }
@@ -5732,7 +5752,7 @@ export class CartoonRenderer {
     };
 
     // 2. Crisp flat-shaded cartoon motion-smear crescent behind fast whipping tails!
-    if (!flash && tail.whipSmear > 0.2) {
+    if (tail.whipSmear > 0.2) {
       const p2 = joints[2];
       const p4 = joints[4];
       ctx.save();
@@ -5750,26 +5770,23 @@ export class CartoonRenderer {
       ctx.restore();
     }
 
-    // 3. Base flat fill (solid white during HIT_FLASH)
-    const baseFill = flash
-      ? '#ffffff'
-      : isSpirit
-        ? spec.tintVariant === 0
-          ? '#fcf7ff'
-          : '#f4ecfa'
-        : spec.tintVariant === 0
-          ? '#969fad'
-          : '#868f9e';
+    // 3. Base flat fill (keep full colors visible; apply a soft translucent white wash on hit)
+    const baseFill = isSpirit
+      ? spec.tintVariant === 0
+        ? '#fcf7ff'
+        : '#f4ecfa'
+      : spec.tintVariant === 0
+        ? '#969fad'
+        : '#868f9e';
 
     traceTailPath();
     ctx.fillStyle = baseFill;
     ctx.fill();
 
-    if (!flash) {
-      // Clip interior cel-shadow band, colored tip cap, and Okami swirl accents cleanly inside silhouette!
-      ctx.save();
-      traceTailPath();
-      ctx.clip();
+    // Clip interior cel-shadow band, colored tip cap, and Okami swirl accents cleanly inside silhouette!
+    ctx.save();
+    traceTailPath();
+    ctx.clip();
 
       // 3a. Flat cel-shadow band along underside (right side of spine)
       ctx.fillStyle = isSpirit ? '#dfd0eb' : '#6c7484';
@@ -5891,6 +5908,12 @@ export class CartoonRenderer {
       }
 
       ctx.restore();
+
+    // 3f. Soft translucent white hit-flash tint over tail silhouette (keeps details clearly visible)
+    if (flash) {
+      traceTailPath();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.fill();
     }
 
     // 4. Bold crisp #000000 outer ink outline (always drawn last so contour is razor-sharp!)
@@ -5988,7 +6011,7 @@ export class CartoonRenderer {
       ctx.restore();
     }
 
-    // 2. Crisp white/gold ink ring snapping inward as the moon materializes
+    // 2. Crisp lunar ink ring snapping inward as the moon materializes (dark gray P1 -> yellow P2)
     if (ringRadius > 4) {
       // Bold black ink backing ring
       ctx.strokeStyle = '#000000';
@@ -5997,8 +6020,14 @@ export class CartoonRenderer {
       ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Crisp pale-gold / white inner ink ring
-      ctx.strokeStyle = progress > 0.65 ? '#ffffff' : '#ffe875';
+      // Phase 1: cool slate-gray ring; Phase 2: warm yellow-gold ring
+      ctx.strokeStyle = isSpirit
+        ? progress > 0.65
+          ? '#fff5b8'
+          : '#ffe05c'
+        : progress > 0.65
+          ? '#c4ccd9'
+          : '#8f98aa';
       ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
@@ -6007,7 +6036,7 @@ export class CartoonRenderer {
 
     // 3. Smooth small moon materializing cleanly at the center of the snapping ring
     const moonR = Math.max(4, progress * 22);
-    ctx.fillStyle = '#fff6c8';
+    ctx.fillStyle = isSpirit ? '#ffe875' : '#69707e';
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
@@ -6020,7 +6049,8 @@ export class CartoonRenderer {
 
   /**
    * Attack A: Clean, smooth flat-shaded Tracking Small Moon (ZERO spikes, bold #000000 ink outline,
-   * pale yellow/cream fill, subtle crater arcs). Tracks player for 5.0s then shrinks cleanly.
+   * dark gray lunar tones in Phase 1 -> warm yellow moonish tones in Phase 2, subtle crater arcs).
+   * Tracks player for 5.0s then shrinks cleanly.
    */
   private drawKitsuneTrackingMoons(
     ctx: CanvasRenderingContext2D,
@@ -6045,7 +6075,7 @@ export class CartoonRenderer {
       ctx.arc(0, 0, r + ringPulse, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = moon.phase2 ? '#ff4fd8' : '#ffe875';
+      ctx.strokeStyle = moon.phase2 ? '#ffe05c' : '#8f98aa';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, r + ringPulse, 0, Math.PI * 2);
@@ -6053,8 +6083,8 @@ export class CartoonRenderer {
 
       ctx.rotate(moon.rotation);
 
-      // Flat-shaded pale yellow/cream smooth moon body
-      ctx.fillStyle = '#fff6c8';
+      // Phase 1: dark gray moonish fill -> Phase 2: warm yellow moonish fill
+      ctx.fillStyle = moon.phase2 ? '#ffe875' : '#69707e';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
@@ -6064,7 +6094,7 @@ export class CartoonRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
       ctx.clip();
-      ctx.fillStyle = moon.phase2 ? '#f5cf6e' : '#ebd486';
+      ctx.fillStyle = moon.phase2 ? '#e8bd3a' : '#464c58';
       ctx.beginPath();
       ctx.arc(r * 0.34, r * 0.3, r * 0.96, 0, Math.PI * 2);
       ctx.fill();
@@ -6078,7 +6108,7 @@ export class CartoonRenderer {
       ctx.stroke();
 
       // Subtle flat crater arcs
-      ctx.fillStyle = moon.phase2 ? '#e3b54f' : '#d8be6a';
+      ctx.fillStyle = moon.phase2 ? '#d4a328' : '#525866';
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 1.8;
       const craters: [number, number, number][] = [
@@ -6460,8 +6490,8 @@ export class CartoonRenderer {
     }
 
     // Iron top cap (pagoda roof)
-    const ironDark = flash ? '#ffffff' : '#2d313d';
-    const ironMid = flash ? '#ffffff' : '#484e5e';
+    const ironDark = flash ? this.mixWithWhite('#2d313d', 0.26) : '#2d313d';
+    const ironMid = flash ? this.mixWithWhite('#484e5e', 0.26) : '#484e5e';
     ctx.fillStyle = ironDark;
     ctx.beginPath();
     ctx.moveTo(-20, 26);
@@ -6473,16 +6503,14 @@ export class CartoonRenderer {
     ctx.stroke();
 
     // Lantern glass chamber (unlit dark slate glass in Phase 1 -> glowing gold-pink fire in Phase 2!)
-    if (flash) {
-      ctx.fillStyle = '#ffffff';
-    } else if (glow > 0.05) {
+    if (glow > 0.05) {
       const lg = ctx.createLinearGradient(0, 30, 0, 58);
       lg.addColorStop(0, '#fffce0');
       lg.addColorStop(0.5, '#ffd86b');
       lg.addColorStop(1, '#ff7ce5');
       ctx.fillStyle = lg;
     } else {
-      ctx.fillStyle = '#3a4152'; // Unlit iron lantern chamber
+      ctx.fillStyle = flash ? this.mixWithWhite('#3a4152', 0.26) : '#3a4152'; // Unlit iron lantern chamber
     }
     ctx.beginPath();
     ctx.roundRect(-13, 30, 26, 28, 5);
@@ -6576,9 +6604,9 @@ export class CartoonRenderer {
 
   private drawClockworkOwlBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
     const p = boss.config.palette;
-    const brass = flash ? '#ffffff' : p.bossPrimary;
-    const dark = flash ? '#ffffff' : p.bossSecondary;
-    const trim = flash ? '#ffffff' : p.bossTrim;
+    const brass = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
+    const dark = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
+    const trim = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
     const wp = boss.config.weakPointOffset;
 
     // Flapping mechanical wing (flaps vigorously on attacks!)
@@ -6666,9 +6694,9 @@ export class CartoonRenderer {
 
   private drawSaloonCactusBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
     const p = boss.config.palette;
-    const green = flash ? '#ffffff' : p.bossPrimary;
-    const red = flash ? '#ffffff' : p.bossSecondary;
-    const gold = flash ? '#ffffff' : p.bossTrim;
+    const green = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
+    const red = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
+    const gold = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
     const wp = boss.config.weakPointOffset;
 
     // Cactus arm holding revolver (thrusts forward with recoil on attack!)
@@ -6743,9 +6771,9 @@ export class CartoonRenderer {
 
   private drawKrakenJazzBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
     const p = boss.config.palette;
-    const purple = flash ? '#ffffff' : p.bossPrimary;
-    const gold = flash ? '#ffffff' : p.bossSecondary;
-    const cream = flash ? '#ffffff' : p.bossTrim;
+    const purple = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
+    const gold = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
+    const cream = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
     const wp = boss.config.weakPointOffset;
 
     // Undulating tentacles
@@ -6819,9 +6847,9 @@ export class CartoonRenderer {
 
   private drawVolcanoChefBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
     const p = boss.config.palette;
-    const rock = flash ? '#ffffff' : p.bossPrimary;
-    const white = flash ? '#ffffff' : p.bossSecondary;
-    const lava = flash ? '#ffffff' : p.bossTrim;
+    const rock = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
+    const white = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
+    const lava = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
     const wp = boss.config.weakPointOffset;
 
     // Volcano cone body
@@ -6878,9 +6906,9 @@ export class CartoonRenderer {
 
   private drawMoonJesterBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
     const p = boss.config.palette;
-    const moon = flash ? '#ffffff' : p.bossPrimary;
-    const blue = flash ? '#ffffff' : p.bossSecondary;
-    const pink = flash ? '#ffffff' : p.bossTrim;
+    const moon = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
+    const blue = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
+    const pink = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
     const wp = boss.config.weakPointOffset;
 
     // Giant Vintage Crescent Moon Silhouette!

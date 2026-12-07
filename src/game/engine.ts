@@ -1469,11 +1469,13 @@ export class GameEngine {
       this.spawnSegmentedPillar(speedMult);
     }
 
-    // 2. Spinning blades spawner (stage hazard — decoupled from boss body poses!)
-    b.bladeCooldown -= dt * cadence;
-    if (b.bladeCooldown <= 0) {
-      b.bladeCooldown = Math.max(1.7, cfg.bladeInterval * (0.85 + Math.random() * 0.35));
-      this.spawnSpinningBlade(speedMult);
+    // 2. Spinning blades spawner (stage hazard — only for bosses with spinning_blade in attackPool)
+    if (cfg.attackPool.includes('spinning_blade')) {
+      b.bladeCooldown -= dt * cadence;
+      if (b.bladeCooldown <= 0) {
+        b.bladeCooldown = Math.max(1.7, cfg.bladeInterval * (0.85 + Math.random() * 0.35));
+        this.spawnSpinningBlade(speedMult);
+      }
     }
 
     // 3. Boss telegraphed signature attacks (volleys, waves, mortars, sweeping beams)
@@ -2187,7 +2189,7 @@ export class GameEngine {
     if (b.defeated || this.isBossPhaseTransitionActive()) return;
 
     b.totalDamageTaken += amount;
-    b.hitFlashTimer = this.isKitsuneBoss() ? 0.08 : 0.065;
+    b.hitFlashTimer = 0.065;
     if (weakPoint) {
       b.weakPointFlashTimer = 0.12;
     }
