@@ -10,6 +10,7 @@ import {
   PillarObstacle,
   PillarSegment,
   PlayerState,
+  PoseidonRenderState,
   PowerUpOrb,
   PowerUpType,
   Projectile,
@@ -40,6 +41,7 @@ export interface RenderContextState {
   floatingTexts: FloatingText[];
   pharaoh: PharaohRenderState | null;
   kitsune: KitsuneRenderState | null;
+  poseidon: PoseidonRenderState | null;
 }
 
 const GROUND_HEIGHT = 44;
@@ -369,6 +371,8 @@ export class CartoonRenderer {
     // 1. Sky & Parallax World
     if (boss.config.slug === 'kitsune' && this.kitsuneBgImage) {
       this.drawKitsuneCustomBackground(ctx, state.time, state.scrollDistance, state.kitsune);
+    } else if (boss.config.slug === 'poseidon') {
+      this.drawPoseidonAtlantisBackground(ctx, state.time, state.poseidon);
     } else {
       this.drawSkyAndCelestial(ctx, boss.config, state.time, state.pharaoh);
       this.drawClouds(ctx, boss.config, state.scrollDistance, state.pharaoh);
@@ -383,21 +387,29 @@ export class CartoonRenderer {
       this.drawKitsuneLanternMoonBeam(ctx, state.kitsune, state.time);
     }
 
+    // 1.75. Poseidon Phase 2 Water Torrent Cascades (behind boss & player for clean visual depth)
+    if (state.poseidon) {
+      this.drawPoseidonTorrents(ctx, state.poseidon, state.time);
+    }
+
     // 2. Boss (anchored right side, behind pillars/foreground hazards for depth)
-    this.drawBoss(ctx, boss, state.time, state.pharaoh, state.kitsune);
+    this.drawBoss(ctx, boss, state.time, state.pharaoh, state.kitsune, state.poseidon);
 
     // 2.5. Idle floating Pharaoh Rocket Hands behind/beside boss
     if (state.pharaoh) {
       this.drawPharaohRocketHands(ctx, state.pharaoh, palette.ink, state.time, true);
     }
 
-    // 3. Beams (telegraph warnings & active beams + Kitsune Tail Energy Ray)
+    // 3. Beams (telegraph warnings & active beams + Kitsune Tail Energy Ray + Poseidon Geysers)
     for (let i = 0; i < state.beams.length; i++) {
       const b = state.beams[i];
       if (b.active) this.drawBeam(ctx, b, palette.ink, state.time);
     }
     if (state.kitsune && state.kitsune.tailRayPhase !== 'idle') {
       this.drawKitsuneTailEnergyRay(ctx, state.kitsune, palette.ink, state.time);
+    }
+    if (state.poseidon) {
+      this.drawPoseidonGeysers(ctx, state.poseidon, palette.ink, state.time);
     }
 
     // 4. Modular Stacked Obelisk Pillars
@@ -412,13 +424,16 @@ export class CartoonRenderer {
       if (blade.active) this.drawBlade(ctx, blade, palette.ink, state.kitsune, state.time);
     }
 
-    // 5.5. Active Pharaoh Aiming & Flying Rocket Hands + Kitsune Tracking Moons & Phase 2 Sequential Orb Lasers
+    // 5.5. Active Pharaoh Aiming & Flying Rocket Hands + Kitsune Tracking Moons & Orbs + Poseidon Whirlpools
     if (state.pharaoh) {
       this.drawPharaohRocketHands(ctx, state.pharaoh, palette.ink, state.time, false);
     }
     if (state.kitsune) {
       this.drawKitsuneLaserOrbs(ctx, state.kitsune, state.time);
       this.drawKitsuneTrackingMoons(ctx, state.kitsune, state.time);
+    }
+    if (state.poseidon) {
+      this.drawPoseidonWhirlpools(ctx, state.poseidon, palette.ink, state.time);
     }
 
     // 5.75. Collectible Power-Up Orbs dropped from destroyed obelisk blocks
@@ -442,7 +457,11 @@ export class CartoonRenderer {
     }
 
     // 9. Scrolling Foreground Ground
-    this.drawForegroundGround(ctx, boss.config, state.scrollDistance);
+    if (boss.config.slug === 'poseidon') {
+      this.drawPoseidonSeafloorForeground(ctx, state.time, state.poseidon);
+    } else {
+      this.drawForegroundGround(ctx, boss.config, state.scrollDistance);
+    }
 
     // 10. Particles
     for (let i = 0; i < state.particles.length; i++) {
@@ -785,7 +804,7 @@ export class CartoonRenderer {
     }
 
     // Night stars for darker themes
-    if (cfg.slug === 'moon_jester' || cfg.slug === 'clockwork_owl' || cfg.slug === 'kraken_jazz') {
+    if (cfg.slug === 'moon_jester' || cfg.slug === 'kraken_jazz') {
       ctx.restore();
       ctx.save();
       ctx.fillStyle = '#fff9d6';
@@ -1014,17 +1033,6 @@ export class CartoonRenderer {
         ctx.lineTo(x + 245, baseY - 95);
         ctx.lineTo(x + 295, baseY - 95);
         ctx.lineTo(x + 320, baseY - 20);
-      } else if (cfg.slug === 'clockwork_owl') {
-        // Gothic Victorian clock towers & spires
-        ctx.lineTo(x + 40, baseY - 30);
-        ctx.lineTo(x + 40, baseY - 145);
-        ctx.lineTo(x + 75, baseY - 190);
-        ctx.lineTo(x + 110, baseY - 145);
-        ctx.lineTo(x + 110, baseY - 40);
-        ctx.lineTo(x + 200, baseY - 40);
-        ctx.lineTo(x + 200, baseY - 120);
-        ctx.lineTo(x + 260, baseY - 120);
-        ctx.lineTo(x + 260, baseY - 30);
       } else if (cfg.slug === 'volcano_chef') {
         // Jagged volcanic calderas
         ctx.lineTo(x + 30, baseY - 35);
@@ -3946,6 +3954,85 @@ export class CartoonRenderer {
       ctx.beginPath();
       ctx.arc(-proj.radius * 0.2, 0, proj.radius * 0.45, 0, Math.PI * 2);
       ctx.fill();
+    } else if (proj.shape === 'water_arc') {
+      // Glowing blue-teal Trident Tidal Wave crescent water-blade arc!
+      ctx.rotate(Math.atan2(proj.vy, proj.vx) - proj.rotation);
+      const glow = ctx.createRadialGradient(0, 0, proj.radius * 0.2, 0, 0, proj.radius * 2.1);
+      glow.addColorStop(0, 'rgba(180, 252, 255, 0.9)');
+      glow.addColorStop(0.5, 'rgba(42, 224, 245, 0.45)');
+      glow.addColorStop(1, 'rgba(18, 120, 180, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, proj.radius * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Forward-curving water blade crescent (leading edge faces direction of travel = +X)
+      const r = proj.radius;
+      ctx.fillStyle = '#38e6f5';
+      ctx.beginPath();
+      ctx.moveTo(r * 1.35, 0);
+      ctx.quadraticCurveTo(r * 0.35, -r * 1.45, -r * 1.05, -r * 1.15);
+      ctx.quadraticCurveTo(-r * 0.15, 0, -r * 1.05, r * 1.15);
+      ctx.quadraticCurveTo(r * 0.35, r * 1.45, r * 1.35, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Luminous white-cyan inner foam edge
+      ctx.fillStyle = '#e8fdff';
+      ctx.beginPath();
+      ctx.moveTo(r * 0.95, 0);
+      ctx.quadraticCurveTo(r * 0.25, -r * 0.72, -r * 0.35, -r * 0.55);
+      ctx.quadraticCurveTo(r * 0.08, 0, -r * 0.35, r * 0.55);
+      ctx.quadraticCurveTo(r * 0.25, r * 0.72, r * 0.95, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else if (proj.shape === 'gold_bubble') {
+      // Spinning gold-ring bubble hazard!
+      const r = proj.radius;
+      const glow = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 1.9);
+      glow.addColorStop(0, 'rgba(255, 245, 165, 0.85)');
+      glow.addColorStop(0.55, 'rgba(255, 198, 56, 0.45)');
+      glow.addColorStop(1, 'rgba(255, 160, 20, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Translucent iridescent bubble core
+      ctx.fillStyle = 'rgba(130, 242, 255, 0.75)';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bold spinning gold outer ring with 4 ornate notches
+      ctx.strokeStyle = '#ffd84d';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.05, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = proj.outlineColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff5a8';
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * r * 1.05, Math.sin(a) * r * 1.05, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Glossy specular bubble glint
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.3, -r * 0.3, r * 0.26, r * 0.14, -0.6, 0, Math.PI * 2);
+      ctx.fill();
     } else if (proj.shape === 'flame') {
       ctx.beginPath();
       ctx.arc(0, 0, proj.radius, 0, Math.PI * 2);
@@ -4136,7 +4223,8 @@ export class CartoonRenderer {
     boss: BossState,
     time: number,
     pharaoh: PharaohRenderState | null,
-    kitsune: KitsuneRenderState | null
+    kitsune: KitsuneRenderState | null,
+    poseidon: PoseidonRenderState | null
   ): void {
     const cfg = boss.config;
     const p = cfg.palette;
@@ -4171,7 +4259,7 @@ export class CartoonRenderer {
     ctx.scale(bossScale * boss.poseScaleX, bossScale * boss.poseScaleY);
 
     // Subtle enrage aura
-    if (boss.enraged && !boss.defeated && cfg.slug !== 'kitsune') {
+    if (boss.enraged && !boss.defeated && cfg.slug !== 'kitsune' && cfg.slug !== 'poseidon') {
       const pulse = 0.5 + 0.5 * Math.sin(time * 12);
       ctx.save();
       ctx.fillStyle = `rgba(255, 78, 38, ${0.14 + pulse * 0.14})`;
@@ -4194,8 +4282,8 @@ export class CartoonRenderer {
       case 'kitsune':
         this.drawKitsuneBoss(ctx, boss, time, flash, kitsune);
         break;
-      case 'clockwork_owl':
-        this.drawClockworkOwlBoss(ctx, boss, time, flash);
+      case 'poseidon':
+        this.drawPoseidonBoss(ctx, boss, time, flash, poseidon);
         break;
       case 'saloon_cactus':
         this.drawSaloonCactusBoss(ctx, boss, time, flash);
@@ -4214,7 +4302,8 @@ export class CartoonRenderer {
     // Pulsing weak-point indicator ring so player clearly spots the crit zone (auto-scales with bossScale!)
     const inTransition =
       (pharaoh && pharaoh.phaseState === 'PHASE2_ABSORB') ||
-      (kitsune && kitsune.state === 'TRANSITIONING');
+      (kitsune && kitsune.state === 'TRANSITIONING') ||
+      (poseidon && poseidon.state === 'AWAKENING');
     if (!boss.defeated && !inTransition) {
       const wp = cfg.weakPointOffset;
       const wpPulse = 0.5 + 0.5 * Math.sin(time * 9);
@@ -6509,94 +6598,1342 @@ export class CartoonRenderer {
     }
   }
 
-  private drawClockworkOwlBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
-    const p = boss.config.palette;
-    const brass = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
-    const dark = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
-    const trim = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
-    const wp = boss.config.weakPointOffset;
+  /**
+   * BOSS #3 SCENE: SUNKEN ATLANTIS ABYSS — Backmost abyssal gradient, bright surface opening,
+   * Atlantean palace domes/spires with glowing runes, swaying god rays, fish schools, rusted
+   * top-left anchor, broken Greek pillars, overgrown statue, volcanic vents, plankton & Phase 2 lightning!
+   */
+  private drawPoseidonAtlantisBackground(
+    ctx: CanvasRenderingContext2D,
+    time: number,
+    poseidon: PoseidonRenderState | null
+  ): void {
+    const ink = '#080e14';
+    const darkness = poseidon ? poseidon.abyssDarkness : 0;
+    const runeGlow = poseidon ? poseidon.runeGlow : 0.38;
+    const lightning = poseidon ? poseidon.lightningFlash : 0;
+    const lightningX = poseidon ? poseidon.lightningX : 480;
+    const speedMult = poseidon ? poseidon.currentSpeedMult : 1.0;
 
-    // Flapping mechanical wing (flaps vigorously on attacks!)
-    const owlActive = boss.pose !== 'idle';
-    const flap = Math.sin(time * (owlActive ? 18 : 6)) * (owlActive ? 0.55 : 0.28);
     ctx.save();
-    ctx.translate(45, -10);
-    ctx.rotate(flap);
-    ctx.fillStyle = dark;
+
+    // 1. Backmost vertical ocean gradient (#1c5d7d near surface -> #071626 deep abyssal navy)
+    const topCol = darkness > 0.01 ? lerpHexColor('#1c5d7d', '#0d3147', darkness) : '#1c5d7d';
+    const midCol = darkness > 0.01 ? lerpHexColor('#0e3652', '#081e33', darkness) : '#0e3652';
+    const botCol = darkness > 0.01 ? lerpHexColor('#071626', '#040b14', darkness) : '#071626';
+    const bgGrad = ctx.createLinearGradient(0, -16, 0, VIRTUAL_HEIGHT + 16);
+    bgGrad.addColorStop(0, topCol);
+    bgGrad.addColorStop(0.45, midCol);
+    bgGrad.addColorStop(1, botCol);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(-16, -16, VIRTUAL_WIDTH + 32, VIRTUAL_HEIGHT + 32);
+
+    // Luminous water-surface opening glow near top center
+    const surfaceGlow = ctx.createRadialGradient(480, -12, 24, 480, 12, 330);
+    surfaceGlow.addColorStop(0, `rgba(148, 244, 255, ${0.62 - darkness * 0.25 + lightning * 0.35})`);
+    surfaceGlow.addColorStop(0.42, `rgba(62, 185, 222, ${0.28 - darkness * 0.1 + lightning * 0.18})`);
+    surfaceGlow.addColorStop(1, 'rgba(12, 54, 82, 0)');
+    ctx.fillStyle = surfaceGlow;
+    ctx.fillRect(-16, -16, VIRTUAL_WIDTH + 32, 300);
+
+    // Stylized rippling surface-water undersides along top edge
+    ctx.fillStyle = `rgba(9, 34, 54, ${0.52 + darkness * 0.2})`;
+    for (let i = 0; i < 11; i++) {
+      const rx = ((i * 112 + time * 18 * speedMult) % (VIRTUAL_WIDTH + 140)) - 70;
+      const rw = 52 + (i % 3) * 24;
+      const ry = 8 + (i % 3) * 10 + Math.sin(time * 2 + i) * 3;
+      ctx.beginPath();
+      ctx.ellipse(rx, ry, rw, 5.5 + (i % 2) * 2.5, -0.06, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Distant Phase 2 muffled surface lightning bolt & diffuse water flash
+    if (lightning > 0.02) {
+      ctx.save();
+      ctx.fillStyle = `rgba(170, 245, 255, ${lightning * 0.16})`;
+      ctx.fillRect(-16, -16, VIRTUAL_WIDTH + 32, 260);
+      ctx.strokeStyle = `rgba(215, 252, 255, ${lightning * 0.78})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(lightningX, -10);
+      ctx.lineTo(lightningX - 18, 42);
+      ctx.lineTo(lightningX + 12, 76);
+      ctx.lineTo(lightningX - 24, 134);
+      ctx.lineTo(lightningX + 8, 178);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Shadowy dark Atlantean palace spires, domes & grand colonnades (backmost silhouette layer)
+    ctx.save();
+    ctx.fillStyle = darkness > 0.01 ? lerpHexColor('#0d243b', '#071524', darkness) : '#0d243b';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+
+    // Far left towering spire & onion dome palace
     ctx.beginPath();
-    ctx.ellipse(42, 0, 56, 26, -0.25, 0, Math.PI * 2);
+    ctx.moveTo(118, 460);
+    ctx.lineTo(132, 225);
+    ctx.lineTo(162, 162);
+    ctx.lineTo(192, 225);
+    ctx.lineTo(198, 250);
+    // Main grand Atlantean dome
+    ctx.quadraticCurveTo(212, 150, 286, 86);
+    ctx.lineTo(294, 42); // Spire tip
+    ctx.lineTo(302, 86);
+    ctx.quadraticCurveTo(372, 150, 384, 246);
+    // Secondary dome
+    ctx.lineTo(395, 210);
+    ctx.lineTo(405, 164);
+    ctx.lineTo(416, 210);
+    ctx.lineTo(432, 248);
+    // Mid-right tall spire & temple roof
+    ctx.lineTo(492, 256);
+    ctx.lineTo(508, 172);
+    ctx.lineTo(528, 122);
+    ctx.lineTo(548, 172);
+    ctx.lineTo(564, 248);
+    // Right jagged underwater canyon ridges & sunken citadel tower
+    ctx.lineTo(605, 132);
+    ctx.lineTo(680, 146);
+    ctx.lineTo(715, 210);
+    ctx.lineTo(735, 136);
+    ctx.lineTo(762, 140);
+    ctx.lineTo(792, 84);
+    ctx.lineTo(862, 46);
+    ctx.lineTo(976, 108);
+    ctx.lineTo(976, 480);
+    ctx.lineTo(118, 480);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Atlantean palace arched lower arcade + grand staircase
+    ctx.fillStyle = '#091a2c';
+    ctx.fillRect(218, 272, 355, 175);
+    ctx.strokeRect(218, 272, 355, 175);
+
+    // Arched dark colonnade openings
+    ctx.fillStyle = '#05101c';
+    for (let i = 0; i < 6; i++) {
+      const ax = 432 + i * 24;
+      ctx.beginPath();
+      ctx.moveTo(ax, 396);
+      ctx.lineTo(ax, 322);
+      ctx.arc(ax + 8, 322, 8, Math.PI, 0);
+      ctx.lineTo(ax + 16, 396);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Grand sanctuary doorway & glowing Atlantean runes along columns!
+    ctx.fillStyle = '#040d18';
+    ctx.fillRect(326, 286, 56, 98);
+    ctx.strokeRect(326, 286, 56, 98);
+
+    // Faint glowing cyan Atlantean runes (brighter bioluminescent cyan/teal in Phase 2!)
+    ctx.save();
+    ctx.strokeStyle = `rgba(74, 245, 255, ${0.32 + runeGlow * 0.65})`;
+    ctx.fillStyle = `rgba(110, 250, 255, ${0.28 + runeGlow * 0.6})`;
+    ctx.lineWidth = 2;
+    const runeCols = [308, 396];
+    for (const rcx of runeCols) {
+      for (let r = 0; r < 5; r++) {
+        const ry = 294 + r * 18;
+        ctx.beginPath();
+        if (r % 2 === 0) {
+          ctx.moveTo(rcx - 4, ry);
+          ctx.lineTo(rcx + 4, ry);
+          ctx.moveTo(rcx, ry - 4);
+          ctx.lineTo(rcx, ry + 5);
+        } else {
+          ctx.moveTo(rcx - 4, ry - 3);
+          ctx.lineTo(rcx + 4, ry + 3);
+          ctx.moveTo(rcx + 4, ry - 3);
+          ctx.lineTo(rcx - 4, ry + 3);
+        }
+        ctx.stroke();
+      }
+    }
+    // Glowing crest rune above doorway
+    ctx.beginPath();
+    ctx.arc(354, 266, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(354, 256);
+    ctx.lineTo(354, 276);
+    ctx.moveTo(345, 266);
+    ctx.lineTo(363, 266);
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+
+    // 3. Distant school of tiny fish silhouettes drifting across the mid-upper depths
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 24, 42, 0.58)';
+    for (let f = 0; f < 13; f++) {
+      const fx =
+        ((460 + f * 15 + ((f % 4) - 1.5) * 10 - time * (11 + (f % 3) * 4) * speedMult + 1100) %
+          1040) -
+        40;
+      const fy = 154 + (f % 5) * 11 + Math.sin(time * 2.2 + f) * 4;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 6.5, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(fx + 5, fy);
+      ctx.lineTo(fx + 9.5, fy - 3);
+      ctx.lineTo(fx + 9.5, fy + 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4. Swaying Diagonal God Rays (4 translucent light shafts rgba(122, 229, 255, 0.08))
+    ctx.save();
+    const rayAlpha = 0.08 + lightning * 0.07 - darkness * 0.02;
+    const rays: readonly { xTop: number; wTop: number; slant: number; wBot: number; sway: number }[] = [
+      { xTop: 310, wTop: 58, slant: -125, wBot: 135, sway: 0.55 },
+      { xTop: 430, wTop: 72, slant: -55, wBot: 155, sway: 0.72 },
+      { xTop: 535, wTop: 64, slant: 38, wBot: 145, sway: 0.63 },
+      { xTop: 645, wTop: 50, slant: 118, wBot: 120, sway: 0.48 },
+    ];
+    for (let i = 0; i < rays.length; i++) {
+      const r = rays[i];
+      const swayOff = Math.sin(time * r.sway + i * 1.6) * 24;
+      const rayGrad = ctx.createLinearGradient(r.xTop, 0, r.xTop + r.slant, 470);
+      rayGrad.addColorStop(0, `rgba(122, 229, 255, ${rayAlpha * 1.45})`);
+      rayGrad.addColorStop(0.55, `rgba(122, 229, 255, ${rayAlpha})`);
+      rayGrad.addColorStop(1, 'rgba(122, 229, 255, 0)');
+      ctx.fillStyle = rayGrad;
+      ctx.beginPath();
+      ctx.moveTo(r.xTop - r.wTop * 0.5 + swayOff * 0.25, -16);
+      ctx.lineTo(r.xTop + r.wTop * 0.5 + swayOff * 0.25, -16);
+      ctx.lineTo(r.xTop + r.slant + r.wBot * 0.5 + swayOff, 475);
+      ctx.lineTo(r.xTop + r.slant - r.wBot * 0.5 + swayOff, 475);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 5. Midground Ruins: Broken Greek pillars, ruined temple arch (right), overgrown statue (left), & canyon rocks
+    ctx.save();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = 'round';
+
+    // Right classical ruined temple lintel arch behind Poseidon
+    ctx.fillStyle = '#2d5366';
+    const templeCols = [664, 724, 782];
+    for (const cx of templeCols) {
+      ctx.fillRect(cx, 252, 24, 185);
+      ctx.strokeRect(cx, 252, 24, 185);
+      // Fluting lines
+      ctx.beginPath();
+      ctx.moveTo(cx + 8, 258);
+      ctx.lineTo(cx + 8, 430);
+      ctx.moveTo(cx + 16, 258);
+      ctx.lineTo(cx + 16, 430);
+      ctx.stroke();
+    }
+    // Cracked slanted temple pediment / lintel beam
+    ctx.fillStyle = '#3b677d';
+    ctx.beginPath();
+    ctx.moveTo(646, 260);
+    ctx.lineTo(758, 198);
+    ctx.lineTo(816, 218);
+    ctx.lineTo(812, 254);
+    ctx.lineTo(652, 276);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Tall standing Greek Ionic pillar on the left
+    ctx.fillStyle = '#3c6375';
+    ctx.fillRect(142, 210, 34, 248);
+    ctx.strokeRect(142, 210, 34, 248);
+    // Fluted grooves
+    ctx.beginPath();
+    ctx.moveTo(152, 216);
+    ctx.lineTo(152, 452);
+    ctx.moveTo(164, 216);
+    ctx.lineTo(164, 452);
+    ctx.stroke();
+    // Ionic scroll capital
+    ctx.fillStyle = '#4c798c';
+    ctx.beginPath();
+    ctx.roundRect(130, 194, 58, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(136, 205, 8, 0, Math.PI * 2);
+    ctx.arc(182, 205, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Overgrown mossy sea-serpent / Atlantean bearded statue beside left pillar
+    ctx.fillStyle = '#2d4e57';
+    ctx.beginPath();
+    ctx.moveTo(200, 446);
+    ctx.lineTo(208, 330);
+    ctx.quadraticCurveTo(212, 286, 234, 272);
+    ctx.arc(236, 262, 18, Math.PI * 0.75, Math.PI * 2.25);
+    ctx.quadraticCurveTo(260, 294, 258, 345);
+    ctx.lineTo(266, 446);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Mossy stone cap & beard detail
+    ctx.fillStyle = '#3e6e58';
+    ctx.beginPath();
+    ctx.ellipse(234, 246, 17, 7, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Fallen slanted broken Greek pillar chunk
+    ctx.save();
+    ctx.translate(278, 392);
+    ctx.rotate(0.55);
+    ctx.fillStyle = '#3b6273';
+    ctx.fillRect(-19, -56, 38, 112);
+    ctx.strokeRect(-19, -56, 38, 112);
+    ctx.beginPath();
+    ctx.moveTo(-7, -50);
+    ctx.lineTo(-7, 50);
+    ctx.moveTo(7, -50);
+    ctx.lineTo(7, 50);
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. Rusted Hanging Anchor (TOP-LEFT ONLY, gently swaying on cartoon chain links!)
+    const anchorSway = Math.sin(time * 1.15 * speedMult) * 0.065;
+    ctx.save();
+    ctx.translate(82, -8);
+    ctx.rotate(anchorSway);
+    // Thick chain links descending from top-left
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = '#4e3f3a';
+    ctx.lineWidth = 3;
+    for (let c = 0; c < 4; c++) {
+      ctx.beginPath();
+      ctx.ellipse(0, 14 + c * 22, 7.5, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#153a50';
+      ctx.beginPath();
+      ctx.ellipse(0, 14 + c * 22, 3, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4e3f3a';
+    }
+    // Anchor shank, crossbar, & curved flukes
+    ctx.fillStyle = '#5c463d';
+    ctx.fillRect(-6, 94, 12, 84);
+    ctx.strokeRect(-6, 94, 12, 84);
+    ctx.fillRect(-34, 112, 68, 10);
+    ctx.strokeRect(-34, 112, 68, 10);
+    // Curved anchor arms & sharp flukes
+    ctx.beginPath();
+    ctx.moveTo(-48, 152);
+    ctx.quadraticCurveTo(-24, 198, 0, 186);
+    ctx.quadraticCurveTo(24, 198, 48, 152);
+    ctx.lineTo(36, 158);
+    ctx.quadraticCurveTo(18, 182, 0, 174);
+    ctx.quadraticCurveTo(-18, 182, -36, 158);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Anchor ring
+    ctx.beginPath();
+    ctx.arc(0, 96, 11, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 7. Bottom-Left & Bottom-Right Volcanic Vents emitting dark bubble streams!
+    const drawVent = (vx: number, vy: number, scale: number) => {
+      ctx.save();
+      ctx.translate(vx, vy);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = '#142433';
+      ctx.beginPath();
+      ctx.moveTo(-64, 74);
+      ctx.lineTo(-26, -6);
+      ctx.lineTo(24, -6);
+      ctx.lineTo(68, 74);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing thermal vent rim
+      ctx.fillStyle = `rgba(42, 185, 195, ${0.38 + runeGlow * 0.42})`;
+      ctx.beginPath();
+      ctx.ellipse(-1, -6, 22, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle rising dark volcanic plume
+      const plumeGrad = ctx.createLinearGradient(0, -10, 0, -92);
+      plumeGrad.addColorStop(0, 'rgba(10, 26, 38, 0.58)');
+      plumeGrad.addColorStop(1, 'rgba(10, 26, 38, 0)');
+      ctx.fillStyle = plumeGrad;
+      ctx.beginPath();
+      ctx.moveTo(-18, -8);
+      ctx.quadraticCurveTo(-26 + Math.sin(time * 2.2) * 8, -48, -12, -92);
+      ctx.lineTo(14, -92);
+      ctx.quadraticCurveTo(24 + Math.cos(time * 2.0) * 8, -48, 18, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+    drawVent(114, 474, 0.92);
+    drawVent(882, 448, 1.05);
+    ctx.restore();
+
+    // 8. Dark Volcanic Vent Bubble Streams + Bioluminescent Plankton / Sea Dust
+    if (poseidon) {
+      ctx.save();
+      for (let i = 0; i < poseidon.ventBubbles.length; i++) {
+        const b = poseidon.ventBubbles[i];
+        if (!b.active) continue;
+        const a = Math.max(0, b.life / b.maxLife);
+        ctx.globalAlpha = a * 0.78;
+        ctx.fillStyle = b.dark ? '#17384d' : '#58d4eb';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(195, 248, 255, 0.75)';
+        ctx.beginPath();
+        ctx.arc(b.x - b.radius * 0.3, b.y - b.radius * 0.3, Math.max(1, b.radius * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Drifting bioluminescent plankton / sea dust specks
+      for (let i = 0; i < poseidon.plankton.length; i++) {
+        const sp = poseidon.plankton[i];
+        const pulse = 0.45 + 0.55 * Math.sin(time * 3.1 + sp.phase);
+        ctx.globalAlpha = (0.3 + runeGlow * 0.45) * pulse;
+        ctx.fillStyle = sp.cyanTint ? '#7ae5ff' : '#d6ff99';
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 9. Phase 2 Abyss Darkness Atmospheric Vignette Overlay
+    if (darkness > 0.01) {
+      ctx.save();
+      ctx.fillStyle = `rgba(3, 10, 22, ${0.34 * darkness})`;
+      ctx.fillRect(-16, -16, VIRTUAL_WIDTH + 32, VIRTUAL_HEIGHT + 32);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * BOSS #3 FOREGROUND SEAFLOOR: Sandy seabed with sunken caustic courtyard, vibrant corals,
+   * swaying kelp, and tiny scattered cartoon easter-egg ruins (pineapple, stone head, dome rock)!
+   */
+  private drawPoseidonSeafloorForeground(
+    ctx: CanvasRenderingContext2D,
+    time: number,
+    poseidon: PoseidonRenderState | null
+  ): void {
+    const ink = '#080e14';
+    const speedMult = poseidon ? poseidon.currentSpeedMult : 1.0;
+
+    ctx.save();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 1. Undulating sandy seafloor ridge
+    const sandGrad = ctx.createLinearGradient(0, 468, 0, VIRTUAL_HEIGHT + 12);
+    sandGrad.addColorStop(0, '#3e6e7a');
+    sandGrad.addColorStop(0.45, '#254a59');
+    sandGrad.addColorStop(1, '#122936');
+    ctx.fillStyle = sandGrad;
+    ctx.beginPath();
+    ctx.moveTo(-16, VIRTUAL_HEIGHT + 16);
+    ctx.lineTo(-16, 488);
+    ctx.quadraticCurveTo(130, 468, 285, 486);
+    ctx.quadraticCurveTo(465, 498, 645, 484);
+    ctx.quadraticCurveTo(815, 468, VIRTUAL_WIDTH + 16, 486);
+    ctx.lineTo(VIRTUAL_WIDTH + 16, VIRTUAL_HEIGHT + 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 2. Sunken cracked stone plaza & shimmering animated cyan water caustics in center floor
+    ctx.save();
+    ctx.fillStyle = '#336270';
+    ctx.beginPath();
+    ctx.moveTo(295, 536);
+    ctx.lineTo(324, 492);
+    ctx.lineTo(618, 492);
+    ctx.lineTo(646, 536);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Animated caustic water light ribbons across the sunken plaza
+    ctx.strokeStyle = 'rgba(138, 240, 255, 0.36)';
+    ctx.lineWidth = 2.2;
+    for (let c = 0; c < 4; c++) {
+      const cy = 502 + c * 9;
+      ctx.beginPath();
+      for (let x = 330; x <= 610; x += 28) {
+        const wy = cy + Math.sin(x * 0.045 + time * 2.4 * speedMult + c * 1.4) * 3.2;
+        if (x === 330) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. Easter Egg Ruin #1 (FAR LEFT): Cartoon Pineapple House!
+    ctx.save();
+    ctx.translate(238, 482);
+    // Leafy green crown
+    ctx.fillStyle = '#4f8f46';
+    const crownLeaves = [-14, -6, 0, 7, 15];
+    for (let l = 0; l < crownLeaves.length; l++) {
+      const lx = crownLeaves[l];
+      ctx.beginPath();
+      ctx.moveTo(lx * 0.4, -22);
+      ctx.quadraticCurveTo(lx * 1.15, -36 - (l === 2 ? 6 : 0), lx * 1.4, -40 + Math.abs(l - 2) * 3);
+      ctx.quadraticCurveTo(lx * 0.7, -30, lx * 0.1 + 4, -22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Golden-orange pineapple body
+    ctx.fillStyle = '#d49a38';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 19, 25, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Subtle crosshatch diamond texture
+    ctx.strokeStyle = 'rgba(65, 36, 12, 0.45)';
+    ctx.lineWidth = 1.4;
+    for (let d = -12; d <= 12; d += 8) {
+      ctx.beginPath();
+      ctx.moveTo(d - 10, -14);
+      ctx.lineTo(d + 10, 14);
+      ctx.moveTo(d + 10, -14);
+      ctx.lineTo(d - 10, 14);
+      ctx.stroke();
+    }
+    // Arched steel door & porthole window
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.fillStyle = '#5a7f8c';
+    ctx.beginPath();
+    ctx.roundRect(-6, 6, 12, 17, [6, 6, 1, 1]);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#8ee4f5';
+    ctx.beginPath();
+    ctx.arc(-8, -5, 4, 0, Math.PI * 2);
+    ctx.arc(8, -1, 3.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    // Owl torso
-    ctx.fillStyle = brass;
+    // 4. Easter Egg Ruin #2 (BOTTOM-CENTER-RIGHT): Sculpted Stone Moai Tiki Head House!
+    ctx.save();
+    ctx.translate(636, 480);
+    ctx.fillStyle = '#476878';
     ctx.beginPath();
-    ctx.ellipse(0, 8, 86, 128, 0, 0, Math.PI * 2);
+    ctx.moveTo(-22, 34);
+    ctx.lineTo(-18, -32);
+    ctx.lineTo(18, -32);
+    ctx.lineTo(22, 34);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
-
-    // Swinging clock pendulum on belly
-    const swing = Math.sin(time * 4.5) * 26;
-    ctx.strokeStyle = trim;
-    ctx.lineWidth = 5;
+    // Side stone ears
+    ctx.fillRect(-26, -12, 7, 22);
+    ctx.strokeRect(-26, -12, 7, 22);
+    ctx.fillRect(19, -12, 7, 22);
+    ctx.strokeRect(19, -12, 7, 22);
+    // Heavy brow ridge & elongated nose
+    ctx.fillStyle = '#385563';
+    ctx.fillRect(-16, -20, 32, 7);
+    ctx.strokeRect(-16, -20, 32, 7);
     ctx.beginPath();
-    ctx.moveTo(-10, 20);
-    ctx.lineTo(-10 + swing, 108);
-    ctx.stroke();
-    ctx.strokeStyle = p.ink;
-    ctx.lineWidth = 4;
-    ctx.fillStyle = trim;
-    ctx.beginPath();
-    ctx.arc(-10 + swing, 110, 18, 0, Math.PI * 2);
+    ctx.moveTo(-5, -13);
+    ctx.lineTo(-7, 10);
+    ctx.lineTo(7, 10);
+    ctx.lineTo(5, -13);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
-
-    // Ear tufts
-    ctx.fillStyle = dark;
+    // Two round porthole eyes & arched wood door
+    ctx.fillStyle = '#7ad4e6';
     ctx.beginPath();
-    ctx.moveTo(-58, -88);
-    ctx.lineTo(-82, -142);
-    ctx.lineTo(-22, -110);
+    ctx.arc(-9, -7, 4.2, 0, Math.PI * 2);
+    ctx.arc(9, -7, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#6e4c36';
+    ctx.beginPath();
+    ctx.roundRect(-6, 16, 12, 17, [6, 6, 1, 1]);
+    ctx.fill();
+    ctx.stroke();
+    // Mossy cap on top
+    ctx.fillStyle = '#427057';
+    ctx.beginPath();
+    ctx.ellipse(0, -32, 17, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 5. Easter Egg Ruin #3 (FAR RIGHT): Brown Dome Rock with Rusty Antenna!
+    ctx.save();
+    ctx.translate(822, 502);
+    // Rusty T-shaped weathervane antenna on top
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(0, -38);
+    ctx.moveTo(-12, -34);
+    ctx.lineTo(12, -34);
+    ctx.stroke();
+    // Rounded earthen-brown rock dome
+    ctx.fillStyle = '#6e4b38';
+    ctx.beginPath();
+    ctx.arc(0, 6, 30, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Rock speckles
+    ctx.fillStyle = '#4c3224';
+    ctx.beginPath();
+    ctx.arc(-12, -8, 3, 0, Math.PI * 2);
+    ctx.arc(10, -12, 2.5, 0, Math.PI * 2);
+    ctx.arc(14, -2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 6. Swaying Foreground Kelp & Vibrant Bold-Outlined Corals
+    const drawKelpCluster = (kx: number, ky: number, blades: number, height: number) => {
+      for (let b = 0; b < blades; b++) {
+        const bx = kx + (b - (blades - 1) / 2) * 11;
+        const bh = height * (0.75 + (b % 3) * 0.16);
+        const sway = Math.sin(time * 2.2 * speedMult + b * 1.1 + kx * 0.03) * (10 + speedMult * 4);
+        ctx.fillStyle = b % 2 === 0 ? '#3a784c' : '#2b5e3e';
+        ctx.beginPath();
+        ctx.moveTo(bx - 5, ky);
+        ctx.quadraticCurveTo(bx - 8 + sway * 0.5, ky - bh * 0.5, bx + sway, ky - bh);
+        ctx.quadraticCurveTo(bx + 8 + sway * 0.5, ky - bh * 0.5, bx + 5, ky);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    };
+    drawKelpCluster(36, 538, 4, 92);
+    drawKelpCluster(408, 540, 4, 82);
+    drawKelpCluster(736, 534, 3, 72);
+
+    // Branching coral silhouettes on bottom-left & bottom-right corners
+    const drawBranchCoral = (cx: number, cy: number, color: string, flip = 1) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(flip, 1);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(-10, 12);
+      ctx.lineTo(-14, -18);
+      ctx.lineTo(-26, -34);
+      ctx.lineTo(-18, -38);
+      ctx.lineTo(-8, -22);
+      ctx.lineTo(-4, -46);
+      ctx.lineTo(5, -46);
+      ctx.lineTo(4, -20);
+      ctx.lineTo(18, -36);
+      ctx.lineTo(25, -30);
+      ctx.lineTo(10, -10);
+      ctx.lineTo(12, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawBranchCoral(24, 524, '#b85a82', 1);
+    drawBranchCoral(116, 532, '#c99352', -1);
+    drawBranchCoral(176, 534, '#8d5ca8', 1);
+    drawBranchCoral(898, 526, '#c78c4e', -1);
+    drawBranchCoral(942, 534, '#b5567c', 1);
+
+    ctx.restore();
+  }
+
+  /**
+   * BOSS #3: POSEIDON, GOD OF THE SEA — 1930s Bold-Ink Cel-Shaded Articulated Rig
+   * Coiled purple serpent tail with sage-green belly plates, muscular lavender torso, golden crown,
+   * swaying white beard & hair, glowing cyan eyes, and animated silver-steel Trident!
+   */
+  private drawPoseidonBoss(
+    ctx: CanvasRenderingContext2D,
+    boss: BossState,
+    time: number,
+    flash: boolean,
+    poseidon: PoseidonRenderState | null
+  ): void {
+    const p = boss.config.palette;
+    const ink = p.ink;
+    const isP2 = poseidon?.state === 'PHASE_2' || poseidon?.state === 'AWAKENING';
+    const coilPhase = poseidon ? poseidon.tailCoilPhase : time * 2.1;
+    const tridentAngle = poseidon ? poseidon.tridentAngle : 0;
+    const tridentThrust = poseidon ? poseidon.tridentThrust : 0;
+    const tridentGlow = poseidon ? poseidon.tridentGlow : 0.25;
+    const eyeGlow = poseidon ? poseidon.eyeGlow : 0.48;
+    const disintegrate = poseidon ? poseidon.defeatDisintegrate : 0;
+    const shockwave = poseidon ? poseidon.shockwaveProgress : 0;
+
+    // Soft translucent hit-flash (27% white mix — never opaque white!)
+    const skin = flash ? this.mixWithWhite('#947ac4', 0.27) : '#947ac4';
+    const skinShadow = flash ? this.mixWithWhite('#6b5299', 0.27) : '#6b5299';
+    const tailPurple = flash ? this.mixWithWhite('#623078', 0.27) : '#623078';
+    const tailDark = flash ? this.mixWithWhite('#411d52', 0.27) : '#411d52';
+    const bellyGreen = flash ? this.mixWithWhite('#8ba884', 0.27) : '#8ba884';
+    const gold = flash ? this.mixWithWhite('#e8bd4a', 0.27) : '#e8bd4a';
+    const hairWhite = flash ? '#ffffff' : '#e6eef2';
+
+    ctx.save();
+
+    // Expanding cyan-teal shockwave ring during Phase 2: The Abyss Wakens!
+    if (shockwave > 0.01 && shockwave < 1) {
+      ctx.save();
+      const swR = 45 + shockwave * 340;
+      ctx.globalAlpha = (1 - shockwave) * 0.85;
+      ctx.strokeStyle = '#5cf4ff';
+      ctx.lineWidth = 10 * (1 - shockwave) + 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, swR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#d6ff99';
+      ctx.lineWidth = 4 * (1 - shockwave) + 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, swR * 0.82, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Subtle Phase 2 abyssal bioluminescent aura behind Poseidon
+    if (isP2 && !boss.defeated) {
+      const auraPulse = 0.5 + 0.5 * Math.sin(time * 8);
+      const auraGrad = ctx.createRadialGradient(0, -10, 26, 0, 12, 165 + auraPulse * 18);
+      auraGrad.addColorStop(0, `rgba(74, 245, 255, ${0.26 + auraPulse * 0.14})`);
+      auraGrad.addColorStop(0.55, `rgba(38, 160, 210, ${0.12 + auraPulse * 0.08})`);
+      auraGrad.addColorStop(1, 'rgba(10, 40, 80, 0)');
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(0, 12, 175, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Underwater disintegration fade on death
+    if (disintegrate > 0.01) {
+      ctx.globalAlpha = Math.max(0.06, 1 - disintegrate);
+      ctx.translate(0, -disintegrate * 28);
+    }
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.8;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 1. MASSIVE COILED PURPLE SERPENT TAIL (lower body with pale sage-green belly plates!)
+    const coilSway = Math.sin(coilPhase) * 9;
+    const tipWave = Math.cos(coilPhase * 1.25) * 11;
+
+    ctx.save();
+    // Back trailing tail curl sweeping right & looping underneath
+    ctx.fillStyle = tailDark;
+    ctx.beginPath();
+    ctx.moveTo(16, 48);
+    ctx.bezierCurveTo(96, 62, 118, 126 + coilSway * 0.5, 52, 146 + coilSway);
+    ctx.bezierCurveTo(92, 134, 116 + tipWave * 0.5, 98, 96 + tipWave, 62);
+    ctx.bezierCurveTo(78, 76, 68, 98, 42, 108);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Glowing Clock-Face Eye WEAK POINT
-    ctx.fillStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
+    // Main sweeping foreground serpent coil (purple scale back + pale sage-green segmented belly!)
+    ctx.fillStyle = tailPurple;
     ctx.beginPath();
-    ctx.arc(wp.x, wp.y, 26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Spinning clock hands
-    ctx.beginPath();
-    ctx.moveTo(wp.x, wp.y);
-    ctx.lineTo(wp.x + Math.cos(time * 5) * 18, wp.y + Math.sin(time * 5) * 18);
-    ctx.moveTo(wp.x, wp.y);
-    ctx.lineTo(wp.x + Math.cos(time * 1.2) * 12, wp.y + Math.sin(time * 1.2) * 12);
-    ctx.stroke();
-
-    // Brass beak (snaps wide open during volleys, beam & roar!)
-    const beakOpen =
-      boss.pose === 'roar' || boss.pose === 'beam_fire' || boss.pose === 'volley_strike'
-        ? 14
-        : boss.mouthOpenAmount * 12;
-    ctx.fillStyle = trim;
-    ctx.beginPath();
-    ctx.moveTo(-66, -24);
-    ctx.lineTo(-98, -12 - beakOpen * 0.45);
-    ctx.lineTo(-64, -6);
+    ctx.moveTo(-28, 36);
+    ctx.bezierCurveTo(-58, 76, -54, 132 + coilSway * 0.4, 8, 146 + coilSway * 0.6);
+    ctx.bezierCurveTo(78, 160 + coilSway, 116, 120 + coilSway * 0.5, 92 + tipWave * 0.4, 82);
+    ctx.bezierCurveTo(64, 86, 46, 112 + coilSway * 0.3, 14, 106);
+    ctx.bezierCurveTo(-8, 100, -2, 68, 22, 42);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
+    // Pale sage-green belly scale strip along the inner front coil
+    ctx.fillStyle = bellyGreen;
     ctx.beginPath();
-    ctx.moveTo(-66, -6);
-    ctx.lineTo(-94, 4 + beakOpen * 0.65);
-    ctx.lineTo(-62, 8 + beakOpen * 0.35);
+    ctx.moveTo(-22, 42);
+    ctx.bezierCurveTo(-48, 76, -42, 122 + coilSway * 0.35, 8, 134 + coilSway * 0.5);
+    ctx.bezierCurveTo(-10, 114, -12, 82, 4, 46);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // Crisp horizontal belly plate ribs
+    ctx.lineWidth = 2.4;
+    for (let s = 0; s < 7; s++) {
+      const sy = 56 + s * 12;
+      const sxLeft = -32 - Math.sin((s / 6) * Math.PI) * 14;
+      const sxRight = -6 - Math.sin((s / 6) * Math.PI) * 12;
+      ctx.beginPath();
+      ctx.moveTo(sxLeft, sy);
+      ctx.quadraticCurveTo((sxLeft + sxRight) * 0.5, sy + 4, sxRight, sy - 2);
+      ctx.stroke();
+    }
+
+    // Diamond serpent scale hints on purple coil
+    ctx.strokeStyle = 'rgba(28, 10, 42, 0.55)';
+    ctx.lineWidth = 2;
+    const scaleSpots: readonly [number, number][] = [
+      [16, 124],
+      [34, 132],
+      [54, 128],
+      [70, 116],
+      [80, 102],
+    ];
+    for (const [sx, sy] of scaleSpots) {
+      ctx.beginPath();
+      ctx.arc(sx, sy + coilSway * 0.45, 5, 0.1, Math.PI - 0.1);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. FLOWING BACK WHITE HAIR STREAMING IN UNDERWATER CURRENT
+    const hairWave = Math.sin(time * 3.1) * 7;
+    ctx.fillStyle = hairWhite;
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(-14, -76);
+    ctx.bezierCurveTo(36, -94, 72, -88 + hairWave, 92, -62 + hairWave * 1.2);
+    ctx.bezierCurveTo(64, -56 + hairWave * 0.6, 52, -38, 72, -26 - hairWave * 0.5);
+    ctx.bezierCurveTo(44, -22, 26, -30, 16, -42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. MUSCULAR LAVENDER TORSO & GOLD-TRIMMED ATLANTIS ARMOR WAIST
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.moveTo(-40, -44);
+    ctx.quadraticCurveTo(-48, -12, -30, 32);
+    ctx.lineTo(24, 34);
+    ctx.quadraticCurveTo(42, -6, 36, -44);
+    ctx.quadraticCurveTo(0, -56, -40, -44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Cel-shaded torso pecs & ab definition
+    ctx.strokeStyle = skinShadow;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(-26, -18);
+    ctx.quadraticCurveTo(-12, -10, -2, -18);
+    ctx.quadraticCurveTo(10, -10, 22, -18);
+    ctx.moveTo(-2, -14);
+    ctx.lineTo(-2, 18);
+    ctx.stroke();
+
+    // Armored dark loincloth belt with gold V-trim
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.5;
+    ctx.fillStyle = '#242236';
+    ctx.beginPath();
+    ctx.moveTo(-34, 24);
+    ctx.lineTo(28, 24);
+    ctx.lineTo(34, 48);
+    ctx.lineTo(0, 58);
+    ctx.lineTo(-34, 46);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-32, 27);
+    ctx.lineTo(0, 38);
+    ctx.lineTo(27, 27);
+    ctx.stroke();
+
+    // 4. BACK ARM + TRIDENT SHAFT & 3-PRONGED HEAD + FRONT ARM
+    ctx.save();
+    ctx.translate(-8, -16);
+    ctx.rotate(tridentAngle);
+    ctx.translate(-tridentThrust, 0);
+
+    // Back gripping arm (left hand holding trident forward)
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.6;
+    ctx.fillStyle = skinShadow;
+    ctx.beginPath();
+    ctx.moveTo(-28, -22);
+    ctx.quadraticCurveTo(-58, -14, -74, 4);
+    ctx.lineTo(-64, 18);
+    ctx.quadraticCurveTo(-44, 4, -22, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Trident energy aura around the 3 prongs when charging/casting
+    if (tridentGlow > 0.08) {
+      const glowColor =
+        poseidon?.animState === 'WHIRLPOOL_CAST'
+          ? `rgba(120, 255, 115, ${0.42 * tridentGlow})`
+          : `rgba(74, 245, 255, ${0.52 * tridentGlow})`;
+      const tGrad = ctx.createRadialGradient(-128, 12, 4, -128, 12, 48 * (0.65 + 0.45 * tridentGlow));
+      tGrad.addColorStop(0, glowColor);
+      tGrad.addColorStop(1, 'rgba(74, 245, 255, 0)');
+      ctx.fillStyle = tGrad;
+      ctx.beginPath();
+      ctx.arc(-128, 12, 50, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Grand Silver-Steel Trident Shaft
+    ctx.save();
+    ctx.rotate(-0.14);
+    ctx.fillStyle = '#a8c6d6';
+    ctx.beginPath();
+    ctx.roundRect(-114, -4, 212, 8.5, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Decorative gold shaft collar & butt cap
+    ctx.fillStyle = gold;
+    ctx.fillRect(-112, -6.5, 11, 13.5);
+    ctx.strokeRect(-112, -6.5, 11, 13.5);
+    ctx.fillRect(92, -5.5, 10, 11);
+    ctx.strokeRect(92, -5.5, 10, 11);
+
+    // Three-pronged Atlantean Trident Head!
+    ctx.fillStyle = '#dff5ff';
+    ctx.beginPath();
+    ctx.moveTo(-110, -4);
+    // Upper curved barbed prong
+    ctx.quadraticCurveTo(-124, -28, -148, -22);
+    ctx.quadraticCurveTo(-132, -12, -126, -6);
+    // Center spearhead prong
+    ctx.lineTo(-162, 0);
+    ctx.lineTo(-126, 6);
+    // Lower curved barbed prong
+    ctx.quadraticCurveTo(-132, 12, -148, 22);
+    ctx.quadraticCurveTo(-124, 28, -110, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Front muscular arm (right arm crossing to grip mid-shaft with gold pauldron & bracer)
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.moveTo(28, -26);
+    ctx.quadraticCurveTo(54, -10, 32, 6);
+    ctx.lineTo(14, -6);
+    ctx.quadraticCurveTo(22, -14, 16, -24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Golden pauldron & forearm bracer
+    ctx.fillStyle = gold;
+    ctx.beginPath();
+    ctx.ellipse(29, -25, 15, 10, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Forearm + gripped fist on trident shaft
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.arc(24, 2, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.arc(-68, 12, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = gold;
+    ctx.fillRect(-62, 5, 10, 13);
+    ctx.strokeRect(-62, 5, 10, 13);
+
+    ctx.restore();
+
+    // 5. FIERCE BEARDED SEA-GOD HEAD, GOLDEN CROWN & FLOWING BEARD
+    ctx.save();
+    ctx.translate(-8, -62);
+
+    // Head silhouette
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 21, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Flowing wavy silver-white beard sweeping leftward & downward
+    const beardWave = Math.sin(time * 3.5) * 4;
+    ctx.fillStyle = hairWhite;
+    ctx.beginPath();
+    ctx.moveTo(-18, 4);
+    ctx.quadraticCurveTo(-34, 18 + beardWave, -26, 36 + beardWave);
+    ctx.quadraticCurveTo(-14, 28, -8, 44 - beardWave * 0.5);
+    ctx.quadraticCurveTo(4, 30, 12, 38 + beardWave * 0.6);
+    ctx.quadraticCurveTo(22, 20, 14, 2);
+    ctx.quadraticCurveTo(0, 10, -18, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Heavy scowling white eyebrows
+    ctx.fillStyle = hairWhite;
+    ctx.beginPath();
+    ctx.moveTo(-19, -8);
+    ctx.lineTo(-4, -3);
+    ctx.lineTo(-4, -8);
+    ctx.lineTo(-19, -13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(10, -8);
+    ctx.lineTo(-2, -3);
+    ctx.lineTo(-2, -8);
+    ctx.lineTo(10, -13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing Bioluminescent Cyan/Teal Eyes (brighter in Phase 2!)
+    const eyeColor = isP2 ? '#66ffff' : '#3ee8f5';
+    if (eyeGlow > 0.55) {
+      const eGrad = ctx.createRadialGradient(-9, -1, 1, -9, -1, 14 * eyeGlow);
+      eGrad.addColorStop(0, `rgba(92, 255, 255, ${0.75 * eyeGlow})`);
+      eGrad.addColorStop(1, 'rgba(40, 220, 255, 0)');
+      ctx.fillStyle = eGrad;
+      ctx.beginPath();
+      ctx.arc(-9, -1, 14, 0, Math.PI * 2);
+      ctx.arc(4, -1, 14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = eyeColor;
+    ctx.beginPath();
+    ctx.ellipse(-10, -1, 4.2, 2.8, 0.18, 0, Math.PI * 2);
+    ctx.ellipse(4, -1, 4.2, 2.8, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Jagged Golden Atlantis Crown
+    ctx.fillStyle = gold;
+    ctx.beginPath();
+    ctx.moveTo(-22, -16);
+    ctx.lineTo(-24, -34);
+    ctx.lineTo(-11, -24);
+    ctx.lineTo(-2, -42);
+    ctx.lineTo(8, -24);
+    ctx.lineTo(20, -34);
+    ctx.lineTo(19, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing teal crown jewel
+    ctx.fillStyle = isP2 ? '#7affff' : '#32d8e8';
+    ctx.beginPath();
+    ctx.arc(-2, -23, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /**
+   * POSEIDON ATTACK A: THE WHIRLPOOL VORTEX — Spinning glowing green-and-yellow spiral
+   * bubble-fire vortex with suction undertow ring & shootable HP indicator!
+   */
+  private drawPoseidonWhirlpools(
+    ctx: CanvasRenderingContext2D,
+    poseidon: PoseidonRenderState,
+    ink: string,
+    time: number
+  ): void {
+    for (let i = 0; i < poseidon.whirlpools.length; i++) {
+      const w = poseidon.whirlpools[i];
+      if (!w.active) continue;
+
+      const hpRatio = Math.max(0, w.hp / Math.max(1, w.maxHp));
+      const flash = w.hitFlashTimer > 0;
+
+      ctx.save();
+      ctx.translate(w.x, w.y);
+
+      // Faint outer suction/undertow pull field ring so player reads the draw-in radius
+      ctx.save();
+      ctx.rotate(-w.spinAngle * 0.22);
+      ctx.strokeStyle = 'rgba(130, 255, 130, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 12]);
+      ctx.beginPath();
+      ctx.arc(0, 0, w.pullRadius * 0.68, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Luminous green-yellow radial aura
+      const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, w.radius * 1.75);
+      aura.addColorStop(0, flash ? 'rgba(255, 255, 220, 0.92)' : 'rgba(235, 255, 110, 0.85)');
+      aura.addColorStop(0.5, 'rgba(68, 240, 122, 0.52)');
+      aura.addColorStop(1, 'rgba(20, 180, 120, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, w.radius * 1.75, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Swirling 5-arm green-and-yellow cartoon spiral tendrils (matching concept art!)
+      ctx.save();
+      ctx.rotate(w.spinAngle);
+      for (let arm = 0; arm < 5; arm++) {
+        const a0 = (arm / 5) * Math.PI * 2;
+        ctx.save();
+        ctx.rotate(a0);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(6, 0);
+        ctx.quadraticCurveTo(w.radius * 0.55, -w.radius * 0.62, w.radius * 1.05, -w.radius * 0.12);
+        ctx.stroke();
+
+        ctx.strokeStyle = flash ? '#ffffff' : arm % 2 === 0 ? '#6eff78' : '#eaff54';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(6, 0);
+        ctx.quadraticCurveTo(w.radius * 0.55, -w.radius * 0.62, w.radius * 1.05, -w.radius * 0.12);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Bright spinning inner vortex core
+      ctx.fillStyle = flash ? '#ffffff' : '#f4ff8c';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, w.radius * 0.34 + Math.sin(time * 12) * 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Shootable HP progress ring (appears as soon as the player damages the vortex!)
+      if (hpRatio < 0.99) {
+        ctx.strokeStyle = 'rgba(8, 14, 20, 0.72)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, w.radius + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = hpRatio < 0.35 ? '#ffe85c' : '#7dff70';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, w.radius + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hpRatio);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * POSEIDON ATTACK C: GEYSER ERUPTION — Vertical warning bubble pillar -> massive 1.5s
+   * high-pressure underwater geyser column blasting from seafloor to top of canvas!
+   */
+  private drawPoseidonGeysers(
+    ctx: CanvasRenderingContext2D,
+    poseidon: PoseidonRenderState,
+    ink: string,
+    time: number
+  ): void {
+    const floorY = VIRTUAL_HEIGHT - GROUND_HEIGHT + 8;
+
+    for (let i = 0; i < poseidon.geysers.length; i++) {
+      const g = poseidon.geysers[i];
+      if (!g.active) continue;
+
+      ctx.save();
+      if (g.phase === 'warning') {
+        const p = 1 - Math.max(0, g.timer / Math.max(0.01, g.maxTimer));
+        const pulse = 0.5 + 0.5 * Math.sin(time * 24);
+        const halfW = g.width * 0.5;
+
+        // Translucent vertical warning column from seafloor to top
+        const warnGrad = ctx.createLinearGradient(0, floorY, 0, 0);
+        warnGrad.addColorStop(0, `rgba(122, 229, 255, ${0.28 + p * 0.25})`);
+        warnGrad.addColorStop(0.5, `rgba(122, 229, 255, ${0.14 + pulse * 0.1})`);
+        warnGrad.addColorStop(1, 'rgba(122, 229, 255, 0.04)');
+        ctx.fillStyle = warnGrad;
+        ctx.fillRect(g.x - halfW, 0, g.width, floorY);
+
+        // Dashed vertical warning boundaries
+        ctx.strokeStyle = `rgba(255, 236, 120, ${0.55 + pulse * 0.4})`;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([12, 10]);
+        ctx.lineDashOffset = time * 110;
+        ctx.beginPath();
+        ctx.moveTo(g.x - halfW, floorY);
+        ctx.lineTo(g.x - halfW, 0);
+        ctx.moveTo(g.x + halfW, floorY);
+        ctx.lineTo(g.x + halfW, 0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing seabed pressure ring + warning badge
+        ctx.fillStyle = `rgba(122, 245, 255, ${0.45 + p * 0.45})`;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(g.x, floorY - 4, halfW * (0.85 + p * 0.25), 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = 'bold 24px Bangers, Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = ink;
+        ctx.strokeText('! GEYSER !', g.x, floorY - 38 - pulse * 5);
+        ctx.fillStyle = '#ffe96b';
+        ctx.fillText('! GEYSER !', g.x, floorY - 38 - pulse * 5);
+      } else {
+        // Active 1.5s massive underwater geyser eruption blasting to the top of the canvas!
+        const fadeOut = Math.min(1, g.timer / 0.22);
+        const halfW = g.width * 0.5 * (0.94 + 0.08 * Math.sin(time * 42)) * fadeOut;
+
+        // Outer boiling cyan-teal pressure column
+        const colGrad = ctx.createLinearGradient(g.x - halfW, 0, g.x + halfW, 0);
+        colGrad.addColorStop(0, 'rgba(28, 170, 212, 0.86)');
+        colGrad.addColorStop(0.28, 'rgba(92, 236, 255, 0.94)');
+        colGrad.addColorStop(0.5, 'rgba(235, 254, 255, 0.98)');
+        colGrad.addColorStop(0.72, 'rgba(92, 236, 255, 0.94)');
+        colGrad.addColorStop(1, 'rgba(28, 170, 212, 0.86)');
+
+        ctx.fillStyle = colGrad;
+        ctx.fillRect(g.x - halfW, -16, halfW * 2, floorY + 24);
+
+        // Bold cartoon wavy edges shooting upward
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 4;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          for (let y = floorY; y >= -16; y -= 22) {
+            const wave = Math.sin(y * 0.08 + time * 32 + side) * 6;
+            const px = g.x + side * (halfW + wave);
+            if (y === floorY) ctx.moveTo(px, y);
+            else ctx.lineTo(px, y);
+          }
+          ctx.stroke();
+        }
+
+        // High-speed vertical foam streaks inside the geyser jet
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 3.5;
+        for (let s = 0; s < 5; s++) {
+          const sx = g.x + (s - 2) * (halfW * 0.36);
+          const offset = (time * 680 + s * 117) % (floorY + 80);
+          const sy = floorY - offset;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx, sy + 52);
+          ctx.stroke();
+        }
+
+        // Foaming seabed eruption collar
+        ctx.fillStyle = '#d9fcff';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3.2;
+        for (let c = -2; c <= 2; c++) {
+          const r = 13 + (c === 0 ? 6 : 0) + Math.sin(time * 28 + c) * 2.5;
+          ctx.beginPath();
+          ctx.arc(g.x + c * (halfW * 0.42), floorY - 6, r * fadeOut, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /**
+   * POSEIDON PHASE 2: WATER TORRENT CASCADES — Slow-moving wall currents pushing the player backward!
+   */
+  private drawPoseidonTorrents(
+    ctx: CanvasRenderingContext2D,
+    poseidon: PoseidonRenderState,
+    time: number
+  ): void {
+    for (let i = 0; i < poseidon.torrents.length; i++) {
+      const t = poseidon.torrents[i];
+      if (!t.active) continue;
+
+      ctx.save();
+      const grad = ctx.createLinearGradient(t.x, 0, t.x + t.width, 0);
+      grad.addColorStop(0, 'rgba(64, 224, 245, 0)');
+      grad.addColorStop(0.22, 'rgba(64, 224, 245, 0.24)');
+      grad.addColorStop(0.55, 'rgba(130, 248, 255, 0.34)');
+      grad.addColorStop(0.85, 'rgba(42, 185, 225, 0.22)');
+      grad.addColorStop(1, 'rgba(42, 185, 225, 0)');
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(t.x, t.y, t.width, t.height);
+
+      // Animated streaming leftward current ribbons & chevrons
+      ctx.strokeStyle = 'rgba(215, 252, 255, 0.72)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      for (let r = 0; r < 9; r++) {
+        const ry = t.y + 28 + r * ((t.height - 56) / 8);
+        const shift = ((time * 180 + r * 37) % t.width);
+        const rx = t.x + t.width - shift;
+        const len = Math.min(46, rx - t.x);
+        if (len > 8) {
+          ctx.beginPath();
+          ctx.moveTo(rx, ry + Math.sin(time * 6 + r) * 5);
+          ctx.lineTo(rx - len, ry + Math.cos(time * 6 + r) * 5);
+          ctx.stroke();
+        }
+      }
+
+      // Crisp leftward directional current chevrons (`<<`) so push direction is 100% readable
+      ctx.strokeStyle = 'rgba(235, 255, 255, 0.65)';
+      ctx.lineWidth = 3.2;
+      for (let c = 0; c < 4; c++) {
+        const cy = t.y + 72 + c * 98;
+        const cx = t.x + t.width * 0.5 - ((time * 65 + c * 18) % 28) + 14;
+        ctx.beginPath();
+        ctx.moveTo(cx + 10, cy - 11);
+        ctx.lineTo(cx - 2, cy);
+        ctx.lineTo(cx + 10, cy + 11);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   private drawSaloonCactusBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
@@ -6910,6 +8247,24 @@ export class CartoonRenderer {
       ctx.closePath();
       ctx.fill();
       if (pt.outline) ctx.stroke();
+    } else if (pt.shape === 'bubble') {
+      const r = Math.max(1.5, pt.size * (0.75 + 0.35 * (1 - alpha)));
+      ctx.fillStyle = pt.color;
+      ctx.globalAlpha = alpha * 0.52;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.strokeStyle = pt.outline ? ink : pt.color;
+      ctx.lineWidth = Math.max(1.4, r * 0.22);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      // Glossy specular bubble highlight dot
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-r * 0.32, -r * 0.32, Math.max(1, r * 0.25), 0, Math.PI * 2);
+      ctx.fill();
     } else if (pt.shape === 'debris') {
       ctx.fillStyle = pt.color;
       ctx.strokeStyle = ink;
@@ -6951,7 +8306,10 @@ export class CartoonRenderer {
     const pop = Math.min(1, timer * 3.5);
     const scale = 0.85 + Math.sin(pop * Math.PI * 0.5) * 0.25;
     const isPhaseBanner =
-      text.includes('PHASE 2') || text.includes('AWAKENING') || text.includes('SPIRIT');
+      text.includes('PHASE 2') ||
+      text.includes('AWAKENING') ||
+      text.includes('SPIRIT') ||
+      text.includes('ABYSS');
 
     ctx.save();
     if (isPhaseBanner) {

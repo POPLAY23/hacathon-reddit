@@ -9,6 +9,14 @@ import {
   PharaohBehavior,
   PharaohBehaviorCallbacks,
 } from './behaviors/pharaohBehavior';
+import {
+  POSEIDON_ENDLESS_PHASE2_DAMAGE,
+  POSEIDON_PHASE2_HP_RATIO,
+  POSEIDON_REST_X,
+  POSEIDON_REST_Y,
+  PoseidonBehavior,
+  PoseidonBehaviorCallbacks,
+} from './behaviors/poseidonBehavior';
 import { getBossConfig } from './bosses';
 import { getDailySchedule } from './dailyScheduler';
 import { CartoonRenderer } from './renderer';
@@ -120,6 +128,9 @@ export class GameEngine {
   private pharaohCallbacks: PharaohBehaviorCallbacks;
   private kitsuneBehavior = new KitsuneBehavior();
   private kitsuneCallbacks: KitsuneBehaviorCallbacks;
+  private poseidonBehavior = new PoseidonBehavior();
+  private poseidonCallbacks: PoseidonBehaviorCallbacks;
+  private underwaterBuoyancyPrev = 0;
 
   // Pre-allocated object pools (zero GC spikes during active gameplay)
   private projectiles: Projectile[] = [];
@@ -153,12 +164,15 @@ export class GameEngine {
     this.initPools();
     this.pharaohCallbacks = this.createPharaohCallbacks();
     this.kitsuneCallbacks = this.createKitsuneCallbacks();
+    this.poseidonCallbacks = this.createPoseidonCallbacks();
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(initialBossId, 'boss_hunt');
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForPreview(this.boss);
     } else if (this.isKitsuneBoss()) {
       this.kitsuneBehavior.resetForPreview(this.boss);
+    } else if (this.isPoseidonBoss()) {
+      this.poseidonBehavior.resetForPreview(this.boss);
     }
 
     // Start gentle idle preview loop for the title screen
@@ -174,6 +188,10 @@ export class GameEngine {
     return this.boss.config.slug === 'kitsune';
   }
 
+  private isPoseidonBoss(): boolean {
+    return this.boss.config.slug === 'poseidon';
+  }
+
   private getBossScale(): number {
     if (this.isPharaohBoss()) return this.pharaohBehavior.getBossScale();
     if (this.isKitsuneBoss()) return this.kitsuneBehavior.getBossScale();
@@ -183,7 +201,8 @@ export class GameEngine {
   private isBossPhaseTransitionActive(): boolean {
     return (
       (this.isPharaohBoss() && this.pharaohBehavior.isAbsorbing()) ||
-      (this.isKitsuneBoss() && this.kitsuneBehavior.isTransitioning())
+      (this.isKitsuneBoss() && this.kitsuneBehavior.isTransitioning()) ||
+      (this.isPoseidonBoss() && this.poseidonBehavior.isAwakening())
     );
   }
 
@@ -243,6 +262,33 @@ export class GameEngine {
         this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
         this.bannerText = 'PHASE 2: LUNAR AWAKENING!';
         this.bannerTimer = 2.25;
+        this.emitHudSnapshot();
+        return true;
+      }
+      return false;
+    }
+
+    if (this.isPoseidonBoss()) {
+      if (!this.poseidonBehavior.isPhase1()) return false;
+
+      if (b.immortal) {
+        if (b.totalDamageTaken >= POSEIDON_ENDLESS_PHASE2_DAMAGE) {
+          this.clearHostileHazards(true);
+          this.poseidonBehavior.triggerPhase2Awakening(b, this.poseidonCallbacks);
+          this.bannerText = 'PHASE 2: THE ABYSS WAKENS!';
+          this.bannerTimer = 2.1;
+          this.emitHudSnapshot();
+          return true;
+        }
+        return false;
+      }
+
+      // Boss Hunt: At 50% HP, trigger Phase 2 (The Abyss Wakens)!
+      if (b.hp > 0 && b.hp <= b.maxHp * POSEIDON_PHASE2_HP_RATIO) {
+        this.clearHostileHazards(true);
+        this.poseidonBehavior.triggerPhase2Awakening(b, this.poseidonCallbacks);
+        this.bannerText = 'PHASE 2: THE ABYSS WAKENS!';
+        this.bannerTimer = 2.1;
         this.emitHudSnapshot();
         return true;
       }
@@ -360,6 +406,80 @@ export class GameEngine {
       },
       onOrbLaser: () => {
         retroAudio.playKitsuneOrbLaser();
+      },
+      onDamagePlayer: () => {
+        this.damagePlayer();
+      },
+    };
+  }
+
+  private createPoseidonCallbacks(): PoseidonBehaviorCallbacks {
+    return {
+      spawnParticle: (opts) => this.spawnParticle(opts),
+      spawnExplosion: (x, y, color, count) => this.spawnExplosion(x, y, color, count),
+      spawnHitSparks: (x, y, color, count) => this.spawnHitSparks(x, y, color, count),
+      spawnFloatingText: (x, y, text, color, scale) =>
+        this.spawnFloatingText(x, y, text, color, scale),
+      spawnProjectile: (opts) =>
+        this.spawnProjectile({
+          fromPlayer: false,
+          isSuper: false,
+          x: opts.x,
+          y: opts.y,
+          vx: opts.vx,
+          vy: opts.vy,
+          radius: opts.radius,
+          damage: 1,
+          color: opts.color,
+          outlineColor: opts.outlineColor,
+          shape: opts.shape,
+          sineAmp: opts.sineAmp,
+          sineFreq: opts.sineFreq,
+        }),
+      maybeDropPowerUp: (x, y, chance) => {
+        if (Math.random() < chance) {
+          const picked = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+          this.spawnPowerUpOrb(x, y, picked);
+        }
+      },
+      addSuperCharge: (amount) => this.addSuperCharge(amount),
+      addShake: (amount) => this.addShake(amount),
+      setFlashAlpha: (alpha) => {
+        this.flashAlpha = Math.max(this.flashAlpha, alpha);
+      },
+      onWhirlpoolCast: () => {
+        retroAudio.playWhirlpoolChurn();
+      },
+      onWhirlpoolHit: () => {
+        retroAudio.playUnderwaterHit(false, false);
+      },
+      onWhirlpoolBreak: () => {
+        retroAudio.playWhirlpoolBreak();
+      },
+      onTidalWaveFire: () => {
+        retroAudio.playTridentWave();
+      },
+      onGeyserWarning: () => {
+        retroAudio.playGeyserWarning();
+      },
+      onGeyserErupt: () => {
+        retroAudio.playGeyserErupt();
+      },
+      onTorrentCascade: () => {
+        retroAudio.playTorrentCascade();
+      },
+      onAwakenStart: () => {
+        retroAudio.playPoseidonAwaken();
+        retroAudio.setUnderwaterAmbienceIntensity(2);
+      },
+      onAwakenComplete: () => {
+        this.bannerText = 'THE ABYSS WAKENS — FIGHT!';
+        this.bannerTimer = 1.25;
+        retroAudio.setUnderwaterAmbienceIntensity(2);
+        this.emitHudSnapshot();
+      },
+      onUnderwaterThunder: () => {
+        retroAudio.playUnderwaterThunder();
       },
       onDamagePlayer: () => {
         this.damagePlayer();
@@ -576,8 +696,9 @@ export class GameEngine {
     const config = getBossConfig(bossId);
     const immortal = mode === 'endless_fury';
     const isKitsune = config.slug === 'kitsune';
-    const startX = isKitsune ? 775 : 805;
-    const startY = isKitsune ? 286 : VIRTUAL_HEIGHT * 0.47;
+    const isPoseidon = config.slug === 'poseidon';
+    const startX = isKitsune ? 775 : isPoseidon ? POSEIDON_REST_X : 805;
+    const startY = isKitsune ? 286 : isPoseidon ? POSEIDON_REST_Y : VIRTUAL_HEIGHT * 0.47;
     return {
       config,
       x: startX,
@@ -645,11 +766,15 @@ export class GameEngine {
     this.resetInput();
     retroAudio.stopDesertWind();
     retroAudio.stopKitsuneAmbience();
+    retroAudio.stopUnderwaterAmbience();
+    this.underwaterBuoyancyPrev = 0;
     this.boss = this.createInitialBoss(bossId, this.mode);
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForPreview(this.boss);
     } else if (this.isKitsuneBoss()) {
       this.kitsuneBehavior.resetForPreview(this.boss);
+    } else if (this.isPoseidonBoss()) {
+      this.poseidonBehavior.resetForPreview(this.boss);
     }
     this.player = this.createInitialPlayer();
     this.clearEntities();
@@ -686,6 +811,7 @@ export class GameEngine {
     this.resetInput();
 
     this.clearEntities();
+    this.underwaterBuoyancyPrev = 0;
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(bossId, mode);
 
@@ -694,6 +820,7 @@ export class GameEngine {
       this.bannerText = 'READY? WALLOP!';
       this.bannerTimer = 1.25;
       retroAudio.stopKitsuneAmbience();
+      retroAudio.stopUnderwaterAmbience();
       retroAudio.startDesertWind(1);
       retroAudio.playPharaohRoar('intro');
     } else if (this.isKitsuneBoss()) {
@@ -701,10 +828,20 @@ export class GameEngine {
       this.bannerText = 'READY? WALLOP!';
       this.bannerTimer = 1.25;
       retroAudio.stopDesertWind();
+      retroAudio.stopUnderwaterAmbience();
       retroAudio.startKitsuneAmbience(1);
+    } else if (this.isPoseidonBoss()) {
+      this.poseidonBehavior.resetForStageStart(this.boss);
+      this.bannerText = 'READY? DIVE IN!';
+      this.bannerTimer = 1.3;
+      retroAudio.stopDesertWind();
+      retroAudio.stopKitsuneAmbience();
+      retroAudio.startUnderwaterAmbience(1);
+      retroAudio.playWhirlpoolChurn();
     } else {
       retroAudio.stopDesertWind();
       retroAudio.stopKitsuneAmbience();
+      retroAudio.stopUnderwaterAmbience();
     }
     // Kick off the fight with an intimidating opening battle-cry pose!
     this.requestBossPose('roar', 0.85, true);
@@ -725,6 +862,7 @@ export class GameEngine {
       this.resetInput();
       retroAudio.setWindPaused(true);
       retroAudio.setKitsuneAmbiencePaused(true);
+      retroAudio.setUnderwaterAmbiencePaused(true);
       this.emitHudSnapshot();
     }
   }
@@ -737,6 +875,7 @@ export class GameEngine {
       this.accumulator = 0;
       retroAudio.setWindPaused(false);
       retroAudio.setKitsuneAmbiencePaused(false);
+      retroAudio.setUnderwaterAmbiencePaused(false);
       this.emitHudSnapshot();
       if (this.rafId === null) {
         this.rafId = requestAnimationFrame(this.loop);
@@ -764,6 +903,7 @@ export class GameEngine {
     this.resetInput();
     retroAudio.stopDesertWind();
     retroAudio.stopKitsuneAmbience();
+    retroAudio.stopUnderwaterAmbience();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -802,6 +942,8 @@ export class GameEngine {
         this.pharaohBehavior.updatePreview(clampedDt, this.boss);
       } else if (this.boss.config.slug === 'kitsune') {
         this.kitsuneBehavior.updatePreview(clampedDt, this.boss);
+      } else if (this.isPoseidonBoss()) {
+        this.poseidonBehavior.updatePreview(clampedDt, this.boss);
       } else {
         this.boss.y = this.boss.baseY + Math.sin(this.boss.animTime * 1.4) * 26;
       }
@@ -853,9 +995,9 @@ export class GameEngine {
       this.boss.defeatTimer -= dt;
       this.boss.animTime += dt;
       this.updateBossPoseChoreography(dt);
-      this.updateParticles(dt);
-      this.updateFloatingTexts(dt);
-      if (Math.random() < 0.45) {
+      if (this.isPoseidonBoss()) {
+        this.poseidonBehavior.updateDefeat(dt, this.boss, this.poseidonCallbacks);
+      } else if (Math.random() < 0.45) {
         this.spawnExplosion(
           this.boss.x + (Math.random() - 0.5) * 160,
           this.boss.y + (Math.random() - 0.5) * 220,
@@ -863,13 +1005,15 @@ export class GameEngine {
           14
         );
       }
+      this.updateParticles(dt);
+      this.updateFloatingTexts(dt);
       if (this.boss.defeatTimer <= 0) {
         this.finishRun(true);
       }
       return;
     }
 
-    // Handle mid-fight boss phase transitions (Pharaoh Solar Absorption & Kitsune Lunar Phase Transition)
+    // Handle mid-fight boss phase transitions (Pharaoh Solar Absorption, Kitsune Lunar Transition & Poseidon Abyss Awakening)
     if (this.isBossPhaseTransitionActive()) {
       this.boss.animTime += dt;
 
@@ -881,6 +1025,12 @@ export class GameEngine {
         this.player.animPhase += dt * 10;
         this.player.propellerAngle += dt * 42;
         this.kitsuneBehavior.update(dt, this.boss, this.player, this.kitsuneCallbacks);
+      } else if (this.isPoseidonBoss() && this.poseidonBehavior.isAwakening()) {
+        // Poseidon AWAKENING: allow smooth subaquatic drift & invulnerable while the abyss awakens!
+        this.scrollDistance += this.boss.config.baseScrollSpeed * 0.75 * dt;
+        this.updatePlayer(dt, true);
+        this.poseidonBehavior.update(dt, this.boss, this.player, this.poseidonCallbacks);
+        this.updateBossPoseChoreography(dt);
       } else {
         this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
         this.updatePlayer(dt, true);
@@ -997,6 +1147,13 @@ export class GameEngine {
       p.riderPose = 'normal';
     }
 
+    // Subaquatic physics mode during Poseidon underwater battle:
+    // 15% slower deceleration/inertia & gentle ±3px over 2.0s buoyancy float!
+    const underwater = this.isPoseidonBoss();
+    const accelBlend = underwater ? 15.3 : 18;
+    const decelRate = underwater ? 14 * 0.85 : 14;
+    const pointerIdleDamp = underwater ? 0.745 : 0.7;
+
     // Keyboard 8-directional vector
     let ix = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
     let iy = (this.input.down ? 1 : 0) - (this.input.up ? 1 : 0);
@@ -1005,15 +1162,15 @@ export class GameEngine {
       const len = Math.hypot(ix, iy);
       ix /= len;
       iy /= len;
-      p.vx += (ix * PLAYER_SPEED - p.vx) * Math.min(1, dt * 18);
-      p.vy += (iy * PLAYER_SPEED - p.vy) * Math.min(1, dt * 18);
+      p.vx += (ix * PLAYER_SPEED - p.vx) * Math.min(1, dt * accelBlend);
+      p.vy += (iy * PLAYER_SPEED - p.vy) * Math.min(1, dt * accelBlend);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     } else if (this.input.pointerActive) {
       // Smooth responsive pointer/touch follow
       const dx = this.input.pointerTargetX - p.x;
       const dy = this.input.pointerTargetY - p.y;
-      const maxStep = PLAYER_SPEED * 1.45 * dt;
+      const maxStep = PLAYER_SPEED * (underwater ? 1.32 : 1.45) * dt;
       const dist = Math.hypot(dx, dy);
       if (dist > 1) {
         const move = Math.min(dist, maxStep);
@@ -1022,18 +1179,26 @@ export class GameEngine {
         p.x += (dx / dist) * move;
         p.y += (dy / dist) * move;
       } else {
-        p.vx *= 0.7;
-        p.vy *= 0.7;
+        p.vx *= pointerIdleDamp;
+        p.vy *= pointerIdleDamp;
       }
     } else {
-      p.vx *= Math.max(0, 1 - dt * 14);
-      p.vy *= Math.max(0, 1 - dt * 14);
+      p.vx *= Math.max(0, 1 - dt * decelRate);
+      p.vy *= Math.max(0, 1 - dt * decelRate);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
 
+    if (underwater) {
+      // Continuous buoyancy float: exact ±3px amplitude over 2.0 seconds
+      const nextBuoyancy = Math.sin(this.time * Math.PI) * 3;
+      p.y += nextBuoyancy - this.underwaterBuoyancyPrev;
+      this.underwaterBuoyancyPrev = nextBuoyancy;
+    }
+
     // Clamp to safe flight zone
-    p.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, p.x));
+    const maxPlayerX = underwater ? 565 : PLAYER_MAX_X;
+    p.x = Math.max(PLAYER_MIN_X, Math.min(maxPlayerX, p.x));
     p.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, p.y));
 
     // Pitch tilt feedback & reactive rider lean in the saddle
@@ -1047,8 +1212,24 @@ export class GameEngine {
           : Math.max(-0.12, Math.min(0.14, (p.vy * 0.45 + p.vx * 0.25) / 1400));
     p.riderLeanAngle += (targetLean - p.riderLeanAngle) * Math.min(1, dt * 12);
 
-    // Subtle fiery tail embers trailing behind the dragon's burning tail tip!
-    if (Math.random() < 0.42) {
+    if (underwater) {
+      // Continuous rising air bubble trail behind the plane's tail underwater!
+      if (Math.random() < 0.65) {
+        this.spawnParticle({
+          x: p.x - 38 + (Math.random() - 0.5) * 8,
+          y: p.y + 8 + (Math.random() - 0.5) * 12,
+          vx: -62 - Math.random() * 48,
+          vy: -42 - Math.random() * 46,
+          size: 3.2 + Math.random() * 4.2,
+          life: 0.55 + Math.random() * 0.35,
+          color: Math.random() < 0.5 ? '#c8f6ff' : '#7ae5ff',
+          shape: 'bubble',
+          outline: true,
+          gravity: -55,
+        });
+      }
+    } else if (Math.random() < 0.42) {
+      // Subtle fiery tail embers trailing behind the dragon's burning tail tip!
       this.spawnParticle({
         x: p.x - 42,
         y: p.y + 18 + (Math.random() - 0.5) * 6,
@@ -1214,7 +1395,7 @@ export class GameEngine {
       }
     }
 
-    // Shred flying Pharaoh Rocket Hands or Phase 2 Kitsune glowing tail-tips caught in the Super Beam
+    // Shred flying Pharaoh Rocket Hands, Phase 2 Kitsune tail-tips, or Poseidon Whirlpool Vortices caught in the Super Beam
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.applySuperBeamToRocketHands(
         p.x,
@@ -1231,12 +1412,20 @@ export class GameEngine {
         55,
         this.kitsuneCallbacks
       );
+    } else if (this.isPoseidonBoss()) {
+      this.poseidonBehavior.applySuperBeamToWhirlpools(
+        p.x,
+        p.y,
+        beamHalfH,
+        55,
+        this.poseidonCallbacks
+      );
     }
 
     // Check Boss hit (check weak point bonus too — dynamically scaled with bossScale!)
     const b = this.boss;
     const bossScale = this.getBossScale();
-    const bodyHalfH = b.config.bodyHitbox.height * 0.52 * bossScale;
+    const bodyHalfH = (this.isPoseidonBoss() ? 150 : b.config.bodyHitbox.height * 0.52) * bossScale;
     if (Math.abs(p.y - b.y) < bodyHalfH + beamHalfH) {
       const wpY = b.y + b.config.weakPointOffset.y * bossScale;
       const wpR = b.config.weakPointOffset.radius * bossScale;
@@ -1466,6 +1655,11 @@ export class GameEngine {
     } else if (cfg.slug === 'kitsune') {
       // Kitsune sits regally atop its carved stone shrine pedestal and updates Lunar Phase & shootable tail-tips
       this.kitsuneBehavior.update(dt, b, this.player, this.kitsuneCallbacks);
+    } else if (cfg.slug === 'poseidon') {
+      // Poseidon manages his complete underwater AI loop (Whirlpool Vortex, Trident Tidal Wave, Geyser Eruption, Phase 2 Torrents)
+      this.poseidonBehavior.update(dt, b, this.player, this.poseidonCallbacks);
+      this.updateBossPoseChoreography(dt);
+      return;
     } else {
       const bobAmp = b.enraged ? 54 : 38;
       const bobSpeed = b.enraged ? 1.75 : 1.25;
@@ -2141,6 +2335,19 @@ export class GameEngine {
           proj.active = false;
           continue;
         }
+        if (
+          this.isPoseidonBoss() &&
+          this.poseidonBehavior.tryDamageWhirlpoolAt(
+            proj.x,
+            proj.y,
+            proj.radius,
+            proj.damage,
+            this.poseidonCallbacks
+          )
+        ) {
+          proj.active = false;
+          continue;
+        }
 
         // 2. Check collision against Boss Weak-Point first (1.5x CRIT!)
         const distWp = Math.hypot(proj.x - wpX, proj.y - wpY);
@@ -2165,6 +2372,16 @@ export class GameEngine {
         ) {
           proj.active = false;
           this.damageBoss(proj.damage, false, proj.x, proj.y, true);
+          continue;
+        }
+
+        // 3.5. Poseidon Lower Coiled Serpent Tail hitbox: registers full damage, ignores standard knockback!
+        if (
+          this.isPoseidonBoss() &&
+          this.poseidonBehavior.isPointOnCoiledTail(b, proj.x, proj.y, proj.radius)
+        ) {
+          proj.active = false;
+          this.damageBoss(proj.damage, false, proj.x, proj.y, true, true);
         }
       } else {
         // Enemy projectile vs player
@@ -2194,13 +2411,20 @@ export class GameEngine {
     }
   }
 
-  private damageBoss(amount: number, weakPoint: boolean, hitX: number, hitY: number, grantSuper: boolean): void {
+  private damageBoss(
+    amount: number,
+    weakPoint: boolean,
+    hitX: number,
+    hitY: number,
+    grantSuper: boolean,
+    skipKnockback = false
+  ): void {
     const b = this.boss;
     if (b.defeated || this.isBossPhaseTransitionActive()) return;
 
     b.totalDamageTaken += amount;
     b.hitFlashTimer = 0.065;
-    if (weakPoint) {
+    if (weakPoint && !skipKnockback) {
       b.weakPointFlashTimer = 0.12;
     }
 
@@ -2212,8 +2436,18 @@ export class GameEngine {
       this.addSuperCharge(weakPoint ? 14 : 8);
     }
 
-    retroAudio.playHit(weakPoint);
-    this.spawnHitSparks(hitX, hitY, weakPoint ? b.config.palette.bossWeakPoint : '#fff2a6', weakPoint ? 7 : 4);
+    if (this.isPoseidonBoss()) {
+      retroAudio.playUnderwaterHit(weakPoint, skipKnockback);
+      this.spawnHitSparks(
+        hitX,
+        hitY,
+        weakPoint ? '#4ef7ff' : skipKnockback ? '#9f7ae8' : '#7ae5ff',
+        weakPoint ? 7 : 4
+      );
+    } else {
+      retroAudio.playHit(weakPoint);
+      this.spawnHitSparks(hitX, hitY, weakPoint ? b.config.palette.bossWeakPoint : '#fff2a6', weakPoint ? 7 : 4);
+    }
 
     if (weakPoint || Math.random() < 0.35) {
       this.spawnFloatingText(
@@ -2231,25 +2465,31 @@ export class GameEngine {
 
     this.checkPharaohPhase1Taunt();
 
-    // Check Boss Phase 2 trigger (Boss Hunt after defeating Phase 1 -> half HP, or Endless Fury at 10k!)
+    // Check Boss Phase 2 trigger (Boss Hunt after defeating Phase 1 -> half HP, or Poseidon at 50% HP, or Endless Fury!)
     if (this.checkBossPhase2Trigger()) {
       return;
     }
 
     if (!b.immortal && b.hp <= 0) {
       b.defeated = true;
-      b.defeatTimer = 1.45;
+      b.defeatTimer = this.isPoseidonBoss() ? 1.6 : 1.45;
       this.requestBossPose('roar', 1.5, true);
       this.clearHostileHazards();
       this.bannerText = 'A KNOCKOUT!';
-      this.bannerTimer = 1.45;
+      this.bannerTimer = 1.55;
       this.flashAlpha = 0.55;
       this.addShake(16);
       if (this.isPharaohBoss()) {
         retroAudio.playPharaohRoar('defeat');
+        retroAudio.playBossDefeat();
+        this.spawnExplosion(b.x, b.y, '#ffe55c', 32);
+      } else if (this.isPoseidonBoss()) {
+        retroAudio.playPoseidonDefeat();
+        this.spawnExplosion(b.x, b.y, '#7ae5ff', 30);
+      } else {
+        retroAudio.playBossDefeat();
+        this.spawnExplosion(b.x, b.y, '#ffe55c', 32);
       }
-      retroAudio.playBossDefeat();
-      this.spawnExplosion(b.x, b.y, '#ffe55c', 32);
       this.emitHudSnapshot();
     }
   }
@@ -2318,6 +2558,9 @@ export class GameEngine {
     if (this.isKitsuneBoss()) {
       this.kitsuneBehavior.clearActiveAttacks();
     }
+    if (this.isPoseidonBoss()) {
+      this.poseidonBehavior.clearActiveAttacks();
+    }
   }
 
   private finishRun(won: boolean): void {
@@ -2332,6 +2575,10 @@ export class GameEngine {
     this.player.shieldTimer = 0;
     retroAudio.stopDesertWind();
     retroAudio.stopKitsuneAmbience();
+    retroAudio.stopUnderwaterAmbience();
+    if (this.isPoseidonBoss()) {
+      this.poseidonBehavior.clearActiveAttacks();
+    }
     this.emitHudSnapshot();
 
     const schedule = getDailySchedule();
@@ -2584,7 +2831,7 @@ export class GameEngine {
       phase: this.phase,
       mode: this.mode,
       bossId: this.boss.config.id,
-      bossName: this.boss.config.name,
+      bossName: this.isPoseidonBoss() ? 'POSEIDON, GOD OF THE SEA' : this.boss.config.name,
       bossTitle: this.boss.config.title,
       hp: this.player.hp,
       maxHp: this.player.maxHp,
@@ -2629,6 +2876,7 @@ export class GameEngine {
       floatingTexts: this.floatingTexts,
       pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null,
       kitsune: this.isKitsuneBoss() ? this.kitsuneBehavior.getRenderState(this.boss) : null,
+      poseidon: this.isPoseidonBoss() ? this.poseidonBehavior.getRenderState(this.boss) : null,
     });
   }
 }

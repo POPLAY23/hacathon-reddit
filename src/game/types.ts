@@ -33,7 +33,7 @@ export type BossId = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type BossArchetype =
   | 'pharaoh_pillar'
   | 'kitsune'
-  | 'clockwork_owl'
+  | 'poseidon'
   | 'saloon_cactus'
   | 'kraken_jazz'
   | 'volcano_chef'
@@ -55,7 +55,9 @@ export type ProjectileShape =
   | 'flame'
   | 'wisp'
   | 'note'
-  | 'card';
+  | 'card'
+  | 'water_arc'
+  | 'gold_bubble';
 
 export type BladeStyle =
   | 'chakram'
@@ -278,7 +280,7 @@ export interface BeamHazard {
   color: string;
 }
 
-export type ParticleShape = 'circle' | 'star' | 'spark' | 'smoke' | 'debris' | 'ring';
+export type ParticleShape = 'circle' | 'star' | 'spark' | 'smoke' | 'debris' | 'ring' | 'bubble';
 
 export interface Particle {
   active: boolean;
@@ -465,6 +467,106 @@ export interface KitsuneRenderState {
   laserOrbs: readonly KitsuneLaserOrb[];
   activeOrbIndex: number; // -1 when none active, else 0..2
   eyeFlashIntensity: number; // 0..1 cyan/magenta flash when firing orbs
+}
+
+export type PoseidonPhaseState = 'PHASE_1' | 'AWAKENING' | 'PHASE_2';
+
+export type PoseidonAnimState =
+  | 'ENTERING'
+  | 'IDLE'
+  | 'WHIRLPOOL_CAST'
+  | 'TIDAL_WAVE_CAST'
+  | 'GEYSER_CALL'
+  | 'TORRENT_CALL'
+  | 'PHASE_2_AWAKEN'
+  | 'DEFEATED';
+
+export interface PoseidonWhirlpool {
+  id: number;
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  pullRadius: number;
+  hp: number;
+  maxHp: number;
+  hitFlashTimer: number;
+  age: number;
+  spinAngle: number;
+  phase2: boolean;
+}
+
+export interface PoseidonGeyser {
+  id: number;
+  active: boolean;
+  x: number;
+  width: number;
+  phase: 'warning' | 'erupting';
+  timer: number;
+  maxTimer: number;
+  age: number;
+  fromVent: boolean;
+}
+
+export interface PoseidonTorrentCascade {
+  id: number;
+  active: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  speed: number;
+  pushForce: number;
+  age: number;
+}
+
+export interface PoseidonPlanktonSpec {
+  x: number;
+  y: number;
+  size: number;
+  speed: number;
+  phase: number;
+  cyanTint: boolean;
+}
+
+export interface PoseidonVentBubble {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  dark: boolean;
+}
+
+export interface PoseidonRenderState {
+  state: PoseidonPhaseState;
+  animState: PoseidonAnimState;
+  animProgress: number; // 0..1 for active attack windup/release
+  entranceProgress: number; // 0..1 arrival glide from right edge
+  abyssDarkness: number; // 0 (Phase 1) -> 1 (Phase 2 Abyss Wakens)
+  lightningFlash: number; // 0..1 distant muffled underwater surface lightning flash
+  lightningX: number; // world X of distant surface lightning bolt
+  runeGlow: number; // 0.35 (P1) -> 1.0 (P2 bright bioluminescent cyan)
+  eyeGlow: number; // 0.45 (P1) -> 1.0 (P2 bright bioluminescent cyan)
+  currentSpeedMult: number; // 1.0 (P1) -> 1.8 (P2 raging whirlpool storm)
+  tridentAngle: number; // radians offset from rest pose
+  tridentThrust: number; // px forward thrust
+  tridentGlow: number; // 0..1 glowing energy at trident prongs
+  tridentTipX: number;
+  tridentTipY: number;
+  tailCoilPhase: number;
+  shockwaveProgress: number; // 0..1 expanding abyss shockwave during Phase 2 transition
+  defeatDisintegrate: number; // 0..1 underwater bubble disintegration progress
+  whirlpools: readonly PoseidonWhirlpool[];
+  geysers: readonly PoseidonGeyser[];
+  torrents: readonly PoseidonTorrentCascade[];
+  plankton: readonly PoseidonPlanktonSpec[];
+  ventBubbles: readonly PoseidonVentBubble[];
 }
 
 export interface InputState {

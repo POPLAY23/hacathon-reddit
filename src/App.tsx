@@ -5,6 +5,7 @@ import { HudOverlay } from './components/HudOverlay';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { ModeSelectMenu } from './components/ModeSelectMenu';
 import { retroAudio } from './game/audio';
+import { BOSS_CONFIGS } from './game/bosses';
 import { getDailySchedule } from './game/dailyScheduler';
 import { GameEngine } from './game/engine';
 import {
@@ -121,6 +122,16 @@ export const App: React.FC = () => {
     setScreen('menu');
   }, []);
 
+  const handleNextBoss = useCallback(() => {
+    retroAudio.unlock();
+    retroAudio.playUiClick();
+    const nextId = (((activeBossId + 1) % BOSS_CONFIGS.length) as BossId);
+    setDevBossOverride(nextId);
+    setLastResult(null);
+    setScreen('playing');
+    setRunNonce((n) => n + 1);
+  }, [activeBossId]);
+
   const handleRunComplete = useCallback((result: RunResult) => {
     setLastResult(result);
     setScreen('gameover');
@@ -197,6 +208,7 @@ export const App: React.FC = () => {
             username={username}
             onChangeUsername={handleUsernameChange}
             onPlayAgain={handleRestart}
+            onNextBoss={lastResult.won && lastResult.mode === 'boss_hunt' ? handleNextBoss : undefined}
             onOpenFullLeaderboard={() => {
               retroAudio.playUiClick();
               setLeaderboardOpen(true);

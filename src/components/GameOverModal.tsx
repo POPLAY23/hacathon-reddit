@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { LeaderboardEntry, RunResult, SubmitScoreResponse } from '../game/types';
+import { BOSS_CONFIGS, getBossConfig } from '../game/bosses';
+import { BossId, LeaderboardEntry, RunResult, SubmitScoreResponse } from '../game/types';
 import { leaderboardService } from '../services/leaderboard';
 
 interface GameOverModalProps {
@@ -7,6 +8,7 @@ interface GameOverModalProps {
   username: string;
   onChangeUsername: (name: string) => void;
   onPlayAgain: () => void;
+  onNextBoss?: () => void;
   onOpenFullLeaderboard: () => void;
   onExitMenu: () => void;
 }
@@ -16,6 +18,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   username,
   onChangeUsername,
   onPlayAgain,
+  onNextBoss,
   onOpenFullLeaderboard,
   onExitMenu,
 }) => {
@@ -81,6 +84,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
   const isVictory = result.won;
   const isEndless = result.mode === 'endless_fury';
+  const nextBossCfg = getBossConfig(((result.bossId + 1) % BOSS_CONFIGS.length) as BossId);
 
   return (
     <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#140c06]/80 p-3 backdrop-blur-[2px]">
@@ -202,21 +206,32 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </div>
 
         {/* Action Buttons */}
-        <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={onPlayAgain}
-            className="cartoon-btn rounded-xl bg-[#f5b038] py-2.5 font-display text-xl text-[#1b110a]"
-          >
-            PLAY AGAIN
-          </button>
-          <button
-            type="button"
-            onClick={onExitMenu}
-            className="cartoon-btn rounded-xl bg-[#e8d5b5] py-2.5 font-display text-xl text-[#1b110a]"
-          >
-            MAIN MENU
-          </button>
+        <div className="mt-3.5 flex flex-col gap-2">
+          {onNextBoss && (
+            <button
+              type="button"
+              onClick={onNextBoss}
+              className="cartoon-btn w-full rounded-xl bg-gradient-to-b from-[#4ef7ff] to-[#1ca3c9] py-2.5 font-display text-xl tracking-wide text-[#081520]"
+            >
+              NEXT BOSS #{nextBossCfg.id + 1}: {nextBossCfg.name.toUpperCase()} →
+            </button>
+          )}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={onPlayAgain}
+              className="cartoon-btn rounded-xl bg-[#f5b038] py-2.5 font-display text-xl text-[#1b110a]"
+            >
+              PLAY AGAIN
+            </button>
+            <button
+              type="button"
+              onClick={onExitMenu}
+              className="cartoon-btn rounded-xl bg-[#e8d5b5] py-2.5 font-display text-xl text-[#1b110a]"
+            >
+              MAIN MENU
+            </button>
+          </div>
         </div>
       </div>
     </div>

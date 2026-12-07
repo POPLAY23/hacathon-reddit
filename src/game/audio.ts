@@ -52,6 +52,17 @@ interface KitsuneAmbienceNodes {
   gain: GainNode;
 }
 
+interface UnderwaterAmbienceNodes {
+  source: AudioBufferSourceNode;
+  lowpass: BiquadFilterNode;
+  bandpass: BiquadFilterNode;
+  lfo: OscillatorNode;
+  lfoGain: GainNode;
+  subGain: GainNode;
+  washGain: GainNode;
+  masterGain: GainNode;
+}
+
 export class RetroAudio {
   private ctx: AudioContext | null = null;
   private compressor: DynamicsCompressorNode | null = null;
@@ -76,6 +87,7 @@ export class RetroAudio {
   private lastObeliskHitTime = 0;
   private lastRocketHitTime = 0;
   private lastObeliskSpawnTime = 0;
+  private lastUnderwaterHitTime = 0;
 
   // Continuous howling desert wind state (Pharaoh)
   private windNodes: WindNodes | null = null;
@@ -88,6 +100,12 @@ export class RetroAudio {
   private kitsuneAmbienceDesired = false;
   private kitsuneAmbiencePhase: 1 | 2 = 1;
   private kitsuneAmbiencePaused = false;
+
+  // Continuous deep underwater Atlantis abyss ambience loop (Poseidon, 22%-28% gain)
+  private underwaterNodes: UnderwaterAmbienceNodes | null = null;
+  private underwaterDesired = false;
+  private underwaterPhase: 1 | 2 = 1;
+  private underwaterPaused = false;
 
   constructor() {
     try {
@@ -231,6 +249,9 @@ export class RetroAudio {
           if (this.kitsuneAmbienceDesired && !this.kitsuneAmbienceNodes) {
             this.buildKitsuneAmbienceGraph();
           }
+          if (this.underwaterDesired && !this.underwaterNodes) {
+            this.buildUnderwaterAmbienceGraph();
+          }
         })
         .catch(() => {
           // Autoplay policy blocked resume until next user gesture — fail silently
@@ -241,6 +262,9 @@ export class RetroAudio {
       }
       if (this.kitsuneAmbienceDesired && !this.kitsuneAmbienceNodes) {
         this.buildKitsuneAmbienceGraph();
+      }
+      if (this.underwaterDesired && !this.underwaterNodes) {
+        this.buildUnderwaterAmbienceGraph();
       }
     }
   }
@@ -2517,6 +2541,524 @@ export class RetroAudio {
     rGain.connect(bus);
     this.scheduleDisconnect(roar, lp, rGain);
     roar.start(now, this.randomBrownNoiseOffset(), 0.92);
+  }
+
+  // ============================================================================
+  // 8. POSEIDON SUBAQUATIC AMBIENCE & UNDERWATER COMBAT SFX
+  // ============================================================================
+
+  private getUnderwaterAmbienceGain(phase: 1 | 2): number {
+    return phase === 2 ? 0.28 : 0.22;
+  }
+
+  public startUnderwaterAmbience(phase: 1 | 2 = 1): void {
+    this.underwaterDesired = true;
+    this.underwaterPhase = phase;
+    this.underwaterPaused = false;
+
+    if (!this.ctx || !this.compressor) {
+      this.unlock();
+    }
+    if (!this.ctx || !this.compressor || this.ctx.state !== 'running') {
+      return;
+    }
+
+    if (this.underwaterNodes) {
+      this.setUnderwaterAmbienceIntensity(phase);
+      this.setUnderwaterAmbiencePaused(false);
+      return;
+    }
+
+    this.buildUnderwaterAmbienceGraph();
+  }
+
+  private buildUnderwaterAmbienceGraph(): void {
+    if (!this.ctx || !this.compressor || !this.brownNoiseBuffer) return;
+    if (this.underwaterNodes) return;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const source = ctx.createBufferSource();
+    source.buffer = this.brownNoiseBuffer;
+    source.loop = true;
+
+    // Deep abyssal pressure low-pass layer
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.setValueAtTime(this.underwaterPhase === 2 ? 190 : 145, now);
+    lowpass.Q.setValueAtTime(1.1, now);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.75, now);
+
+    // Slow swaying underwater current wash (bandpass modulated by gentle LFO)
+    const bandpass = ctx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.setValueAtTime(290, now);
+    bandpass.Q.setValueAtTime(this.underwaterPhase === 2 ? 2.8 : 2.1, now);
+
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(this.underwaterPhase === 2 ? 0.24 : 0.13, now);
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.setValueAtTime(115, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(bandpass.frequency);
+
+    const washGain = ctx.createGain();
+    washGain.gain.setValueAtTime(0.45, now);
+
+    const masterGain = ctx.createGain();
+    const target = this.underwaterPaused ? 0 : this.getUnderwaterAmbienceGain(this.underwaterPhase);
+    masterGain.gain.setValueAtTime(0.0001, now);
+    masterGain.gain.linearRampToValueAtTime(Math.max(0.0001, target), now + 0.5);
+
+    source.connect(lowpass);
+    lowpass.connect(subGain);
+    subGain.connect(masterGain);
+
+    source.connect(bandpass);
+    bandpass.connect(washGain);
+    washGain.connect(masterGain);
+
+    masterGain.connect(this.compressor);
+
+    source.start(now);
+    lfo.start(now);
+
+    this.underwaterNodes = {
+      source,
+      lowpass,
+      bandpass,
+      lfo,
+      lfoGain,
+      subGain,
+      washGain,
+      masterGain,
+    };
+  }
+
+  public setUnderwaterAmbienceIntensity(phase: 1 | 2): void {
+    this.underwaterPhase = phase;
+    if (!this.underwaterNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const target = this.underwaterPaused ? 0 : this.getUnderwaterAmbienceGain(phase);
+    this.underwaterNodes.masterGain.gain.setTargetAtTime(target, now, 0.45);
+    this.underwaterNodes.lowpass.frequency.setTargetAtTime(phase === 2 ? 210 : 145, now, 0.45);
+    this.underwaterNodes.bandpass.Q.setTargetAtTime(phase === 2 ? 3.0 : 2.1, now, 0.45);
+    this.underwaterNodes.lfo.frequency.setTargetAtTime(phase === 2 ? 0.25 : 0.13, now, 0.45);
+  }
+
+  public setUnderwaterAmbiencePaused(paused: boolean): void {
+    this.underwaterPaused = paused;
+    if (!this.underwaterNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const target = paused ? 0 : this.getUnderwaterAmbienceGain(this.underwaterPhase);
+    this.underwaterNodes.masterGain.gain.setTargetAtTime(target, now, 0.08);
+  }
+
+  public stopUnderwaterAmbience(): void {
+    this.underwaterDesired = false;
+    this.underwaterPaused = false;
+    const nodes = this.underwaterNodes;
+    this.underwaterNodes = null;
+    if (!nodes || !this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const allNodes: AudioNode[] = [
+      nodes.source,
+      nodes.lfo,
+      nodes.lfoGain,
+      nodes.lowpass,
+      nodes.bandpass,
+      nodes.subGain,
+      nodes.washGain,
+      nodes.masterGain,
+    ];
+    nodes.source.onended = () => {
+      nodes.source.onended = null;
+      this.disconnectNodes(allNodes);
+    };
+    try {
+      nodes.masterGain.gain.cancelScheduledValues(now);
+      nodes.masterGain.gain.setValueAtTime(nodes.masterGain.gain.value, now);
+      nodes.masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.22);
+      const stopAt = now + 0.25;
+      nodes.source.stop(stopAt);
+      nodes.lfo.stop(stopAt);
+    } catch {
+      this.disconnectNodes(allNodes);
+    }
+  }
+
+  /** Subaquatic muffled impact thump + hollow bubble pop when hitting Poseidon or his coiled tail. */
+  public playUnderwaterHit(weakPoint: boolean, armoredTail = false): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    if (now - this.lastUnderwaterHitTime < 0.045) return;
+    this.lastUnderwaterHitTime = now;
+
+    // Low-pass damped underwater thump
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    const startFreq = weakPoint ? 240 : armoredTail ? 115 : 155;
+    const endFreq = weakPoint ? 95 : armoredTail ? 54 : 68;
+    thump.frequency.setValueAtTime(startFreq, now);
+    thump.frequency.exponentialRampToValueAtTime(endFreq, now + 0.085);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(weakPoint ? 620 : 320, now);
+
+    const tGain = ctx.createGain();
+    tGain.gain.setValueAtTime(weakPoint ? 0.24 : 0.18, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+    thump.connect(lp);
+    lp.connect(tGain);
+    tGain.connect(bus);
+    this.scheduleDisconnect(thump, lp, tGain);
+    thump.start(now);
+    thump.stop(now + 0.1);
+
+    // Subtle rising underwater bubble cavitation pop
+    const pop = ctx.createOscillator();
+    pop.type = 'sine';
+    pop.frequency.setValueAtTime(weakPoint ? 340 : 210, now + 0.01);
+    pop.frequency.exponentialRampToValueAtTime(weakPoint ? 760 : 410, now + 0.065);
+    const pGain = ctx.createGain();
+    pGain.gain.setValueAtTime(0.001, now);
+    pGain.gain.linearRampToValueAtTime(weakPoint ? 0.13 : 0.075, now + 0.02);
+    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    pop.connect(pGain);
+    pGain.connect(bus);
+    this.scheduleDisconnect(pop, pGain);
+    pop.start(now);
+    pop.stop(now + 0.08);
+  }
+
+  /** Churning rush of swirling underwater vortex when Poseidon casts Attack A (Whirlpool Vortex). */
+  public playWhirlpoolChurn(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    const dur = 0.72;
+
+    const src = this.createNoiseSource(ctx, true);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(220, now);
+    bp.frequency.exponentialRampToValueAtTime(740, now + 0.34);
+    bp.frequency.exponentialRampToValueAtTime(290, now + dur);
+    bp.Q.value = 3.2;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.005, now);
+    gain.gain.linearRampToValueAtTime(0.36, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(src, bp, gain);
+    src.start(now, this.randomNoiseOffset(true), dur + 0.03);
+
+    // Churning sub-vortex spin hum
+    const hum = ctx.createOscillator();
+    hum.type = 'triangle';
+    hum.frequency.setValueAtTime(88, now);
+    hum.frequency.exponentialRampToValueAtTime(175, now + 0.35);
+    hum.frequency.exponentialRampToValueAtTime(76, now + dur);
+    const hGain = ctx.createGain();
+    hGain.gain.setValueAtTime(0.005, now);
+    hGain.gain.linearRampToValueAtTime(0.22, now + 0.12);
+    hGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    hum.connect(hGain);
+    hGain.connect(bus);
+    this.scheduleDisconnect(hum, hGain);
+    hum.start(now);
+    hum.stop(now + dur + 0.02);
+  }
+
+  /** Bubble-collapse burst when the player shoots and breaks a Whirlpool Vortex. */
+  public playWhirlpoolBreak(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const burst = this.createNoiseSource(ctx, false);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(950, now);
+    lp.frequency.exponentialRampToValueAtTime(180, now + 0.34);
+    const bGain = ctx.createGain();
+    bGain.gain.setValueAtTime(0.32, now);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    burst.connect(lp);
+    lp.connect(bGain);
+    bGain.connect(bus);
+    this.scheduleDisconnect(burst, lp, bGain);
+    burst.start(now, this.randomNoiseOffset(false), 0.38);
+
+    // Rapid cluster of rising underwater pops
+    for (let i = 0; i < 4; i++) {
+      const start = now + i * 0.04;
+      const pop = ctx.createOscillator();
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(190 + i * 55, start);
+      pop.frequency.exponentialRampToValueAtTime(580 + i * 110, start + 0.065);
+      const pGain = ctx.createGain();
+      pGain.gain.setValueAtTime(0.14, start);
+      pGain.gain.exponentialRampToValueAtTime(0.001, start + 0.075);
+      pop.connect(pGain);
+      pGain.connect(bus);
+      this.scheduleDisconnect(pop, pGain);
+      pop.start(start);
+      pop.stop(start + 0.08);
+    }
+  }
+
+  /** Deep resonating trident wave blast when firing Attack B (Trident Tidal Wave). */
+  public playTridentWave(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Deep resonating trident sub-wave pulse
+    const pulse = ctx.createOscillator();
+    pulse.type = 'sawtooth';
+    pulse.frequency.setValueAtTime(165, now);
+    pulse.frequency.exponentialRampToValueAtTime(52, now + 0.42);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(620, now);
+    lp.frequency.exponentialRampToValueAtTime(140, now + 0.44);
+    lp.Q.value = 3.6;
+    const pGain = ctx.createGain();
+    pGain.gain.setValueAtTime(0.01, now);
+    pGain.gain.linearRampToValueAtTime(0.32, now + 0.04);
+    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    pulse.connect(lp);
+    lp.connect(pGain);
+    pGain.connect(bus);
+    this.scheduleDisconnect(pulse, lp, pGain);
+    pulse.start(now);
+    pulse.stop(now + 0.48);
+
+    // Surging hydro-blade water rush
+    const wash = this.createNoiseSource(ctx, true);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(980, now);
+    bp.frequency.exponentialRampToValueAtTime(260, now + 0.36);
+    bp.Q.value = 1.9;
+    const wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(0.28, now);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    wash.connect(bp);
+    bp.connect(wGain);
+    wGain.connect(bus);
+    this.scheduleDisconnect(wash, bp, wGain);
+    wash.start(now, this.randomNoiseOffset(true), 0.4);
+  }
+
+  /** Seabed fissure rumble + boiling bubble warning before Attack C (Geyser Eruption). */
+  public playGeyserWarning(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    const dur = 0.65;
+
+    const rumble = this.createBrownNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(110, now);
+    lp.frequency.linearRampToValueAtTime(340, now + dur);
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(0.005, now);
+    rGain.gain.linearRampToValueAtTime(0.28, now + 0.2);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    rumble.connect(lp);
+    lp.connect(rGain);
+    rGain.connect(bus);
+    this.scheduleDisconnect(rumble, lp, rGain);
+    rumble.start(now, this.randomBrownNoiseOffset(), dur + 0.02);
+  }
+
+  /** Massive high-pressure hydro-jet blast when Geyser Eruption shoots upward. */
+  public playGeyserErupt(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    const dur = 1.15;
+
+    const jet = this.createNoiseSource(ctx, true);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(240, now);
+    bp.frequency.exponentialRampToValueAtTime(1120, now + 0.16);
+    bp.frequency.exponentialRampToValueAtTime(340, now + dur);
+    bp.Q.value = 1.3;
+    const jGain = ctx.createGain();
+    jGain.gain.setValueAtTime(0.01, now);
+    jGain.gain.linearRampToValueAtTime(0.42, now + 0.06);
+    jGain.gain.linearRampToValueAtTime(0.24, now + 0.75);
+    jGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    jet.connect(bp);
+    bp.connect(jGain);
+    jGain.connect(bus);
+    this.scheduleDisconnect(jet, bp, jGain);
+    jet.start(now, this.randomNoiseOffset(true), dur + 0.03);
+
+    // Deep volcanic vent boom
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.55);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.36, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    sub.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(sub, sGain);
+    sub.start(now);
+    sub.stop(now + 0.6);
+  }
+
+  /** Sweeping wall-current roar for Phase 2 Water Torrent Cascades. */
+  public playTorrentCascade(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    const dur = 0.95;
+
+    const rush = this.createNoiseSource(ctx, true);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(180, now);
+    lp.frequency.exponentialRampToValueAtTime(680, now + 0.35);
+    lp.frequency.exponentialRampToValueAtTime(210, now + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.005, now);
+    gain.gain.linearRampToValueAtTime(0.34, now + 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    rush.connect(lp);
+    lp.connect(gain);
+    gain.connect(bus);
+    this.scheduleDisconnect(rush, lp, gain);
+    rush.start(now, this.randomNoiseOffset(true), dur + 0.03);
+  }
+
+  /** Phase 2: The Abyss Wakens — deep seismic ocean pressure boom + surging vortex roar. */
+  public playPoseidonAwaken(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(135, now);
+    sub.frequency.exponentialRampToValueAtTime(32, now + 1.15);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.01, now);
+    sGain.gain.linearRampToValueAtTime(0.46, now + 0.08);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+    sub.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(sub, sGain);
+    sub.start(now);
+    sub.stop(now + 1.25);
+
+    const surge = this.createBrownNoiseSource(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(160, now);
+    bp.frequency.exponentialRampToValueAtTime(640, now + 0.65);
+    bp.frequency.exponentialRampToValueAtTime(190, now + 1.45);
+    bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.42, now + 0.2);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.48);
+    surge.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    this.scheduleDisconnect(surge, bp, g);
+    surge.start(now, this.randomBrownNoiseOffset(), 1.52);
+  }
+
+  /** Distant muffled underwater thunder rumble accompanying Phase 2 surface lightning. */
+  public playUnderwaterThunder(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+    const dur = 0.85;
+
+    const thunder = this.createBrownNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(240, now);
+    lp.frequency.exponentialRampToValueAtTime(75, now + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.07);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    thunder.connect(lp);
+    lp.connect(g);
+    g.connect(bus);
+    this.scheduleDisconnect(thunder, lp, g);
+    thunder.start(now, this.randomBrownNoiseOffset(), dur + 0.03);
+  }
+
+  /** Underwater disintegration bubble-explosion on Poseidon's defeat. */
+  public playPoseidonDefeat(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const boom = this.createBrownNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(680, now);
+    lp.frequency.exponentialRampToValueAtTime(110, now + 1.25);
+    const bGain = ctx.createGain();
+    bGain.gain.setValueAtTime(0.42, now);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+    boom.connect(lp);
+    lp.connect(bGain);
+    bGain.connect(bus);
+    this.scheduleDisconnect(boom, lp, bGain);
+    boom.start(now, this.randomBrownNoiseOffset(), 1.35);
+
+    // Rising cascade of underwater disintegration bubbles
+    for (let i = 0; i < 8; i++) {
+      const start = now + i * 0.11;
+      const pop = ctx.createOscillator();
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(170 + (i % 3) * 65, start);
+      pop.frequency.exponentialRampToValueAtTime(540 + i * 60, start + 0.09);
+      const pGain = ctx.createGain();
+      pGain.gain.setValueAtTime(0.14, start);
+      pGain.gain.exponentialRampToValueAtTime(0.001, start + 0.1);
+      pop.connect(pGain);
+      pGain.connect(bus);
+      this.scheduleDisconnect(pop, pGain);
+      pop.start(start);
+      pop.stop(start + 0.11);
+    }
   }
 }
 
