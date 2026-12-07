@@ -1,4 +1,5 @@
 import {
+  BOSS_PHASE2_HP,
   BossAttackPose,
   BossState,
   GameMode,
@@ -16,7 +17,7 @@ export const PHARAOH_BG_SUN_X = 240;
 export const PHARAOH_BG_SUN_Y = 132;
 export const PHARAOH_PHASE1_SCALE = 0.82;
 export const PHARAOH_PHASE2_SCALE = 1.15;
-export const PHARAOH_ENDLESS_PHASE2_DAMAGE = 10000;
+export const PHARAOH_ENDLESS_PHASE2_DAMAGE = 5000;
 export const ROCKET_HAND_MAX_HP = 218; // ~30% reduction from 312 (9 standard player shots at 26 dmg)
 
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
@@ -240,6 +241,8 @@ export class PharaohBehavior {
   public triggerPhase2Absorb(boss: BossState, cb: PharaohBehaviorCallbacks): boolean {
     if (this.phaseState !== 'PHASE_1') return false;
     this.phaseState = 'PHASE2_ABSORB';
+    boss.phase = 2;
+    boss.isTransitioning = true;
     this.absorbTimer = 0;
     this.absorbSfxPlayed = false;
     this.growthBurstPlayed = false;
@@ -272,9 +275,12 @@ export class PharaohBehavior {
     this.absorptionBeamIntensity = 0;
     this.shockwaveProgress = 0;
     this.phasePulseTimer = 0.5;
+    boss.phase = 2;
+    boss.isTransitioning = false;
     boss.enraged = true;
     if (!boss.immortal) {
-      boss.hp = Math.round(boss.maxHp * 0.5);
+      boss.maxHp = BOSS_PHASE2_HP;
+      boss.hp = BOSS_PHASE2_HP;
     }
     cb.setFlashAlpha(0.3);
     cb.addShake(6);
@@ -503,9 +509,10 @@ export class PharaohBehavior {
       this.personalSunPulse = 0.3 + 0.7 * p;
       this.bossScale = PHARAOH_PHASE1_SCALE;
 
-      // In Boss Hunt, begin refilling HP smoothly toward half HP during the siphon/growth
+      // Universal 5k -> 10k refill: smoothly fill Phase 2 10,000 HP bar during siphon!
       if (!boss.immortal) {
-        boss.hp = Math.round(boss.maxHp * 0.5 * eased * 0.55);
+        boss.maxHp = BOSS_PHASE2_HP;
+        boss.hp = Math.round(BOSS_PHASE2_HP * eased * 0.55);
       }
 
       // Swirling golden energy particles streaming from upper-left background sun -> personal sun
@@ -551,8 +558,8 @@ export class PharaohBehavior {
       this.shockwaveProgress = clamp01(p * 1.15);
 
       if (!boss.immortal) {
-        const halfHp = Math.round(boss.maxHp * 0.5);
-        boss.hp = Math.round(lerp(halfHp * 0.55, halfHp, easeInOutCubic(p)));
+        boss.maxHp = BOSS_PHASE2_HP;
+        boss.hp = Math.round(lerp(BOSS_PHASE2_HP * 0.55, BOSS_PHASE2_HP, easeInOutCubic(p)));
       }
     } else {
       // Enter full Phase 2 combat!
@@ -567,9 +574,12 @@ export class PharaohBehavior {
       this.shockwaveProgress = 0;
       this.personalSunPulse = 0.32;
       this.phasePulseTimer = 0.6;
+      boss.phase = 2;
+      boss.isTransitioning = false;
       boss.enraged = true;
       if (!boss.immortal) {
-        boss.hp = Math.round(boss.maxHp * 0.5); // 5,000 HP (half of 10,000)
+        boss.maxHp = BOSS_PHASE2_HP;
+        boss.hp = BOSS_PHASE2_HP;
       }
       cb.onPhase2Complete();
     }

@@ -25,7 +25,8 @@ type SampleKey =
   | 'kitsuneOrbLaser'
   | 'kitsuneOrbCharge'
   | 'kitsunePhase2Burst'
-  | 'kitsuneAmbience';
+  | 'kitsuneAmbience'
+  | 'poseidonPhase2Roar';
 
 const VOLUME_STORAGE_KEY = 'dbb_volume';
 const MUTED_STORAGE_KEY = 'dbb_muted';
@@ -375,6 +376,7 @@ export class RetroAudio {
       { key: 'kitsuneOrbCharge', url: '/sfx/kitsune/kitsune_orb_charge.mp3' },
       { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
       { key: 'kitsuneAmbience', url: '/sfx/kitsune/kitsune_ambience.mp3' },
+      { key: 'poseidonPhase2Roar', url: '/sfx/poseidon/poseidon_phase2_roar.mp3' },
     ];
 
     for (const entry of entries) {
@@ -3148,6 +3150,191 @@ export class RetroAudio {
     this.scheduleDisconnect(pop, g);
     pop.start(now);
     pop.stop(now + 0.07);
+  }
+
+  /** High-velocity trident spear launch whoosh + steel resonance. */
+  public playTridentThrow(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const whoosh = this.createNoiseSource(ctx, false);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(280, now + 0.34);
+    bp.Q.value = 2.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    whoosh.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    this.scheduleDisconnect(whoosh, bp, g);
+    whoosh.start(now, this.randomNoiseOffset(false), 0.38);
+
+    const spear = ctx.createOscillator();
+    spear.type = 'sawtooth';
+    spear.frequency.setValueAtTime(340, now);
+    spear.frequency.exponentialRampToValueAtTime(96, now + 0.28);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(880, now);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.22, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    spear.connect(lp);
+    lp.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(spear, lp, sGain);
+    spear.start(now);
+    spear.stop(now + 0.32);
+  }
+
+  /** Crisp underwater metallic clang when the returning trident snaps back into Poseidon's hand. */
+  public playTridentCatch(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const partials = [480, 795, 1180];
+    for (let i = 0; i < partials.length; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(partials[i], now);
+      osc.frequency.exponentialRampToValueAtTime(partials[i] * 0.94, now + 0.18);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1100, now);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(i === 0 ? 0.2 : 0.11, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(bus);
+      this.scheduleDisconnect(osc, lp, g);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    }
+  }
+
+  /** Heavy underwater seismic seabed impact for Earthshaker Slam. */
+  public playEarthshakerSlam(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(118, now);
+    sub.frequency.exponentialRampToValueAtTime(30, now + 0.62);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.46, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.66);
+    sub.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(sub, sGain);
+    sub.start(now);
+    sub.stop(now + 0.68);
+
+    const rumble = this.createBrownNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(480, now);
+    lp.frequency.exponentialRampToValueAtTime(110, now + 0.72);
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(0.36, now);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+    rumble.connect(lp);
+    lp.connect(rGain);
+    rGain.connect(bus);
+    this.scheduleDisconnect(rumble, lp, rGain);
+    rumble.start(now, this.randomBrownNoiseOffset(), 0.78);
+  }
+
+  /** Pressurized hydro-bubble launch pulse from Poseidon's glowing palm ring. */
+  public playHydroBubbleCast(): void {
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    for (let i = 0; i < 4; i++) {
+      const start = now + i * 0.065;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(180 + i * 45, start);
+      osc.frequency.exponentialRampToValueAtTime(490 + i * 70, start + 0.09);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, start);
+      g.gain.linearRampToValueAtTime(0.16, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
+      osc.connect(g);
+      g.connect(bus);
+      this.scheduleDisconnect(osc, g);
+      osc.start(start);
+      osc.stop(start + 0.12);
+    }
+  }
+
+  /**
+   * Poseidon Phase 2 Transition Apex Roar (/sfx/poseidon/poseidon_phase2_roar.mp3 if generated via ElevenLabs,
+   * with a deep resonant underwater roar + tectonic water shockwave procedural fallback).
+   */
+  public playPoseidonPhase2Roar(): void {
+    if (this.playDecodedSample('poseidonPhase2Roar', 0.96)) return;
+    const audio = this.getReadyBus();
+    if (!audio) return;
+    const { ctx, bus } = audio;
+    const now = ctx.currentTime;
+
+    // Deep resonant underwater bellow + tectonic shockwave
+    const roarOsc = ctx.createOscillator();
+    roarOsc.type = 'sawtooth';
+    roarOsc.frequency.setValueAtTime(112, now);
+    roarOsc.frequency.exponentialRampToValueAtTime(158, now + 0.24);
+    roarOsc.frequency.exponentialRampToValueAtTime(42, now + 1.25);
+
+    const clipper = this.createSoftClipper(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(540, now);
+    lp.frequency.exponentialRampToValueAtTime(160, now + 1.25);
+    lp.Q.value = 3.2;
+
+    const oGain = ctx.createGain();
+    oGain.gain.setValueAtTime(0.01, now);
+    oGain.gain.linearRampToValueAtTime(0.36, now + 0.12);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+
+    roarOsc.connect(clipper);
+    clipper.connect(lp);
+    lp.connect(oGain);
+    oGain.connect(bus);
+    this.scheduleDisconnect(roarOsc, clipper, lp, oGain);
+    roarOsc.start(now);
+    roarOsc.stop(now + 1.34);
+
+    // Tectonic water shockwave surge
+    const surge = this.createBrownNoiseSource(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(220, now);
+    bp.frequency.exponentialRampToValueAtTime(860, now + 0.22);
+    bp.frequency.exponentialRampToValueAtTime(140, now + 1.35);
+    bp.Q.value = 1.4;
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.01, now);
+    sGain.gain.linearRampToValueAtTime(0.45, now + 0.09);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+    surge.connect(bp);
+    bp.connect(sGain);
+    sGain.connect(bus);
+    this.scheduleDisconnect(surge, bp, sGain);
+    surge.start(now, this.randomBrownNoiseOffset(), 1.44);
   }
 
   /** Underwater disintegration bubble-explosion on Poseidon's defeat. */

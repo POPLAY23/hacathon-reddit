@@ -11,7 +11,6 @@ import {
 } from './behaviors/pharaohBehavior';
 import {
   POSEIDON_ENDLESS_PHASE2_DAMAGE,
-  POSEIDON_PHASE2_HP_RATIO,
   POSEIDON_REST_X,
   POSEIDON_REST_Y,
   PoseidonBehavior,
@@ -23,6 +22,8 @@ import { ParallaxManager } from './parallax';
 import { CartoonRenderer } from './renderer';
 import {
   BeamHazard,
+  BOSS_PHASE1_HP,
+  BOSS_PHASE2_HP,
   BossAttackPose,
   BossId,
   BossState,
@@ -204,137 +205,93 @@ export class GameEngine {
 
   private isBossPhaseTransitionActive(): boolean {
     return (
+      this.boss.isTransitioning ||
       (this.isPharaohBoss() && this.pharaohBehavior.isAbsorbing()) ||
       (this.isKitsuneBoss() && this.kitsuneBehavior.isTransitioning()) ||
       (this.isPoseidonBoss() && this.poseidonBehavior.isAwakening())
     );
   }
 
+  /**
+   * UNIVERSAL TWO-BAR BOSS HEALTH SYSTEM (ALL BOSSES):
+   * Phase 1 = 5,000 HP -> at 0 HP (or 5k damage in Endless Fury), enters Phase 2 transition (~2.2-2.4s),
+   * smoothly refilling HUD health bar to 10,000 HP! Boss only dies when Phase 2 10,000 HP reaches 0!
+   */
   private checkBossPhase2Trigger(): boolean {
     const b = this.boss;
+    if (b.phase !== 1) return false;
 
     if (this.isPharaohBoss()) {
       if (!this.pharaohBehavior.isPhase1()) return false;
+      const triggered = b.immortal
+        ? b.totalDamageTaken >= PHARAOH_ENDLESS_PHASE2_DAMAGE
+        : b.hp <= 0;
+      if (!triggered) return false;
 
-      if (b.immortal) {
-        // Endless Fury: trigger Solar Absorption Phase 2 at 10,000 damage!
-        if (b.totalDamageTaken >= PHARAOH_ENDLESS_PHASE2_DAMAGE) {
-          this.clearHostileHazards();
-          this.pharaohBehavior.triggerPhase2Absorb(b, this.pharaohCallbacks);
-          this.bannerText = '10K! SOLAR PHASE 2!';
-          this.bannerTimer = 2.1;
-          this.emitHudSnapshot();
-          return true;
-        }
-        return false;
-      }
-
-      // Boss Hunt: after defeating Phase 1 (10,000 HP -> 0), transition to Phase 2 (refills to half HP = 5,000)!
-      if (b.hp <= 0) {
-        b.hp = 0;
-        this.clearHostileHazards();
-        this.pharaohBehavior.triggerPhase2Absorb(b, this.pharaohCallbacks);
-        this.bannerText = 'PHASE 2: SOLAR AWAKENING!';
-        this.bannerTimer = 2.15;
-        this.emitHudSnapshot();
-        return true;
-      }
-
-      return false;
-    }
-
-    if (this.isKitsuneBoss()) {
-      if (!this.kitsuneBehavior.isPhase1()) return false;
-
-      if (b.immortal) {
-        // Endless Fury: trigger Phase 2 Transition at 5,000 damage!
-        if (b.totalDamageTaken >= KITSUNE_ENDLESS_PHASE2_DAMAGE) {
-          this.clearHostileHazards(true);
-          this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
-          this.bannerText = '5K! LUNAR PHASE 2!';
-          this.bannerTimer = 1.6;
-          this.emitHudSnapshot();
-          return true;
-        }
-        return false;
-      }
-
-      // Boss Hunt: starts Phase 1 with 5,000 HP; when killed (HP -> 0), triggers Lunar Awakening & refills to 10,000 HP!
-      if (b.hp <= 0) {
-        b.hp = 0;
-        this.clearHostileHazards(true);
-        this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
-        this.bannerText = 'PHASE 2: LUNAR AWAKENING!';
-        this.bannerTimer = 2.25;
-        this.emitHudSnapshot();
-        return true;
-      }
-      return false;
-    }
-
-    if (this.isPoseidonBoss()) {
-      if (!this.poseidonBehavior.isPhase1()) return false;
-
-      if (b.immortal) {
-        if (b.totalDamageTaken >= POSEIDON_ENDLESS_PHASE2_DAMAGE) {
-          this.clearHostileHazards(true);
-          this.poseidonBehavior.triggerPhase2Awakening(b, this.poseidonCallbacks);
-          this.bannerText = 'PHASE 2: WRATH OF THE AEGEAN!';
-          this.bannerTimer = 2.1;
-          this.emitHudSnapshot();
-          return true;
-        }
-        return false;
-      }
-
-      // Boss Hunt: At 50% HP, trigger Phase 2 ("Wrath of the Aegean")!
-      if (b.hp > 0 && b.hp <= b.maxHp * POSEIDON_PHASE2_HP_RATIO) {
-        this.clearHostileHazards(true);
-        this.poseidonBehavior.triggerPhase2Awakening(b, this.poseidonCallbacks);
-        this.bannerText = 'PHASE 2: WRATH OF THE AEGEAN!';
-        this.bannerTimer = 2.1;
-        this.emitHudSnapshot();
-        return true;
-      }
-      return false;
-    }
-
-    // All other bosses share the same Phase 1 (10,000 HP) -> Phase 2 (half HP = 5,000 / 10k Endless) progression!
-    if (b.enraged) return false;
-
-    if (b.immortal) {
-      if (b.totalDamageTaken >= PHARAOH_ENDLESS_PHASE2_DAMAGE) {
-        b.enraged = true;
-        this.clearHostileHazards();
-        this.flashAlpha = 0.42;
-        this.addShake(11);
-        this.requestBossPose('roar', 1.0, true);
-        this.spawnExplosion(b.x, b.y, b.config.palette.uiAccent, 24);
-        retroAudio.playPowerUpChord();
-        this.bannerText = '10K! PHASE 2!';
-        this.bannerTimer = 1.65;
-        this.emitHudSnapshot();
-        return true;
-      }
-      return false;
-    }
-
-    if (b.hp <= 0) {
-      b.enraged = true;
-      b.hp = Math.round(b.maxHp * 0.5); // Refill to half max HP (5,000) for Phase 2!
-      this.clearHostileHazards();
-      this.flashAlpha = 0.45;
-      this.addShake(12);
-      this.requestBossPose('roar', 1.05, true);
-      this.spawnExplosion(b.x, b.y, b.config.palette.uiAccent, 26);
-      retroAudio.playPowerUpChord();
-      this.bannerText = 'PHASE 2!';
-      this.bannerTimer = 1.75;
+      if (!b.immortal) b.hp = 0;
+      this.clearHostileHazards(true);
+      this.pharaohBehavior.triggerPhase2Absorb(b, this.pharaohCallbacks);
+      this.bannerText = b.immortal ? '5K! SOLAR PHASE 2!' : 'PHASE 2: SOLAR AWAKENING!';
+      this.bannerTimer = 2.15;
       this.emitHudSnapshot();
       return true;
     }
 
-    return false;
+    if (this.isKitsuneBoss()) {
+      if (!this.kitsuneBehavior.isPhase1()) return false;
+      const triggered = b.immortal
+        ? b.totalDamageTaken >= KITSUNE_ENDLESS_PHASE2_DAMAGE
+        : b.hp <= 0;
+      if (!triggered) return false;
+
+      if (!b.immortal) b.hp = 0;
+      this.clearHostileHazards(true);
+      this.kitsuneBehavior.triggerLunarTransition(b, this.kitsuneCallbacks);
+      this.bannerText = b.immortal ? '5K! LUNAR PHASE 2!' : 'PHASE 2: LUNAR AWAKENING!';
+      this.bannerTimer = 2.25;
+      this.emitHudSnapshot();
+      return true;
+    }
+
+    if (this.isPoseidonBoss()) {
+      if (!this.poseidonBehavior.isPhase1()) return false;
+      const triggered = b.immortal
+        ? b.totalDamageTaken >= POSEIDON_ENDLESS_PHASE2_DAMAGE
+        : b.hp <= 0;
+      if (!triggered) return false;
+
+      if (!b.immortal) b.hp = 0;
+      this.clearHostileHazards(true);
+      this.poseidonBehavior.triggerPhase2Awakening(b, this.poseidonCallbacks);
+      this.bannerText = 'PHASE 2: WRATH OF THE AEGEAN!';
+      this.bannerTimer = 2.25;
+      this.emitHudSnapshot();
+      return true;
+    }
+
+    // All other / future bosses share the exact universal 5,000 HP -> 2.2s transition -> 10,000 HP system!
+    const triggered = b.immortal ? b.totalDamageTaken >= BOSS_PHASE1_HP : b.hp <= 0;
+    if (!triggered) return false;
+
+    b.phase = 2;
+    b.isTransitioning = true;
+    b.genericPhaseTimer = 0;
+    b.genericPhaseDuration = 2.2;
+    b.enraged = true;
+    if (!b.immortal) {
+      b.maxHp = BOSS_PHASE2_HP;
+      b.hp = 0;
+    }
+    this.clearHostileHazards(true);
+    this.flashAlpha = 0.45;
+    this.addShake(12);
+    this.requestBossPose('roar', 2.2, true);
+    this.spawnExplosion(b.x, b.y, b.config.palette.uiAccent, 26);
+    retroAudio.playPowerUpChord();
+    this.bannerText = 'PHASE 2!';
+    this.bannerTimer = 2.1;
+    this.emitHudSnapshot();
+    return true;
   }
 
   private createKitsuneCallbacks(): KitsuneBehaviorCallbacks {
@@ -463,6 +420,12 @@ export class GameEngine {
       onWhirlpoolBreak: () => {
         retroAudio.playWhirlpoolBreak();
       },
+      onTridentThrow: () => {
+        retroAudio.playTridentThrow();
+      },
+      onTridentCatch: () => {
+        retroAudio.playTridentCatch();
+      },
       onTridentCommand: () => {
         retroAudio.playTridentCommand();
       },
@@ -471,6 +434,12 @@ export class GameEngine {
       },
       onFishPop: () => {
         retroAudio.playFishPop();
+      },
+      onEarthshakerSlam: () => {
+        retroAudio.playEarthshakerSlam();
+      },
+      onHydroBubbleCast: () => {
+        retroAudio.playHydroBubbleCast();
       },
       onTidalWaveFire: () => {
         retroAudio.playTridentWave();
@@ -485,8 +454,10 @@ export class GameEngine {
         retroAudio.playTorrentCascade();
       },
       onAwakenStart: () => {
-        retroAudio.playPoseidonAwaken();
         retroAudio.setUnderwaterAmbienceIntensity(2);
+      },
+      onPhase2Roar: () => {
+        retroAudio.playPoseidonPhase2Roar();
       },
       onAwakenComplete: () => {
         this.bannerText = 'WRATH OF THE AEGEAN — FIGHT!';
@@ -720,8 +691,12 @@ export class GameEngine {
       x: startX,
       y: startY,
       baseY: startY,
-      hp: immortal ? Number.POSITIVE_INFINITY : config.hp,
-      maxHp: config.hp,
+      hp: immortal ? Number.POSITIVE_INFINITY : BOSS_PHASE1_HP,
+      maxHp: BOSS_PHASE1_HP,
+      phase: 1,
+      isTransitioning: false,
+      genericPhaseTimer: 0,
+      genericPhaseDuration: 2.2,
       immortal,
       hitFlashTimer: 0,
       weakPointFlashTimer: 0,
@@ -1053,7 +1028,7 @@ export class GameEngine {
         this.updatePlayer(dt, true);
         this.poseidonBehavior.update(dt, this.boss, this.player, this.poseidonCallbacks);
         this.updateBossPoseChoreography(dt);
-      } else {
+      } else if (this.isPharaohBoss() && this.pharaohBehavior.isAbsorbing()) {
         this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
         this.updateParallaxAfterCamera();
         this.updatePlayer(dt, true);
@@ -1071,6 +1046,39 @@ export class GameEngine {
             1,
             this.pharaohCallbacks
           );
+        }
+        this.updateBossPoseChoreography(dt);
+      } else {
+        // Universal smooth 2.2s Phase 2 HP refill (0 -> 10,000 HP) for all other bosses!
+        this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
+        this.updateParallaxAfterCamera();
+        this.updatePlayer(dt, true);
+        this.boss.genericPhaseTimer += dt;
+        const prog = Math.min(1, this.boss.genericPhaseTimer / Math.max(0.1, this.boss.genericPhaseDuration));
+        const eased = prog < 0.5 ? 4 * prog * prog * prog : 1 - Math.pow(-2 * prog + 2, 3) / 2;
+        if (!this.boss.immortal) {
+          this.boss.maxHp = BOSS_PHASE2_HP;
+          this.boss.hp = Math.round(BOSS_PHASE2_HP * eased);
+        }
+        if (Math.random() < 0.25) {
+          this.spawnHitSparks(
+            this.boss.x + (Math.random() - 0.5) * 90,
+            this.boss.y + (Math.random() - 0.5) * 120,
+            this.boss.config.palette.uiAccent,
+            3
+          );
+        }
+        if (this.boss.genericPhaseTimer >= this.boss.genericPhaseDuration) {
+          this.boss.isTransitioning = false;
+          this.boss.phase = 2;
+          if (!this.boss.immortal) {
+            this.boss.maxHp = BOSS_PHASE2_HP;
+            this.boss.hp = BOSS_PHASE2_HP;
+          }
+          this.bannerText = 'PHASE 2 — FIGHT!';
+          this.bannerTimer = 1.1;
+          this.addShake(8);
+          this.emitHudSnapshot();
         }
         this.updateBossPoseChoreography(dt);
       }
@@ -2959,6 +2967,8 @@ export class GameEngine {
       superActive: this.player.superActiveTimer > 0,
       bossHp: this.boss.immortal ? 0 : Math.ceil(this.boss.hp),
       bossMaxHp: this.boss.maxHp,
+      bossPhase: this.boss.phase,
+      bossTransitioning: this.isBossPhaseTransitionActive(),
       bossImmortal: this.boss.immortal,
       damageDealt: Math.round(this.boss.totalDamageTaken),
       elapsedSeconds: this.elapsedSeconds,

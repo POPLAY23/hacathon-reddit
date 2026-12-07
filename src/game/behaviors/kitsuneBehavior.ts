@@ -340,6 +340,8 @@ export class KitsuneBehavior {
       orb.state = 'idle';
     }
 
+    boss.phase = 2;
+    boss.isTransitioning = true;
     boss.y = boss.baseY;
     cb.addShake(6);
     cb.onHowlStart();
@@ -602,6 +604,8 @@ export class KitsuneBehavior {
       this.useSpiritForm = true;
       this.bossScale = KITSUNE_PHASE2_SCALE;
       this.shockwaveProgress = 0;
+      boss.phase = 2;
+      boss.isTransitioning = false;
       boss.enraged = true;
       if (!boss.immortal) {
         boss.maxHp = KITSUNE_PHASE2_HP;

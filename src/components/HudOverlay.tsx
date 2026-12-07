@@ -168,12 +168,25 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
         {/* CENTER: Boss HP Bar (Boss Hunt) OR Damage Score (Endless Fury) */}
         <div className="flex flex-1 max-w-md flex-col items-center">
-          <div className="w-full rounded-xl bg-[#1b110a]/85 px-3 py-1.5 border-2 border-[#f5c76b]/45 shadow-lg">
+          <div
+            className={`w-full rounded-xl bg-[#1b110a]/88 px-3 py-1.5 border-2 shadow-lg transition-all duration-300 ${
+              hud.bossPhase === 2
+                ? 'border-[#ff5a4f] ring-1 ring-[#ffe066]/75 shadow-[#ff3b30]/25'
+                : 'border-[#f5c76b]/45'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-              <span className="font-display tracking-wider text-[#ffe57f] truncate">
-                {hud.bossName}
-              </span>
-              <span className="font-semibold text-[#fff3d6]/90 tabular-nums text-[11px] sm:text-xs">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-display tracking-wider text-[#ffe57f] truncate">
+                  {hud.bossName}
+                </span>
+                {hud.bossPhase === 2 && (
+                  <span className="shrink-0 rounded-md bg-gradient-to-r from-[#d92626] to-[#ff8c24] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold tracking-widest text-[#fff9d6] border border-[#ffe066] shadow">
+                    PHASE II
+                  </span>
+                )}
+              </div>
+              <span className="font-semibold text-[#fff3d6]/90 tabular-nums text-[11px] sm:text-xs shrink-0">
                 {hud.elapsedSeconds.toFixed(1)}s
               </span>
             </div>
@@ -194,12 +207,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
             ) : (
               <div className="mt-1">
-                <div className="relative h-3.5 sm:h-4 w-full overflow-hidden rounded-full border-2 border-[#1b110a] bg-[#3b251b]">
+                <div
+                  className={`relative h-3.5 sm:h-4 w-full overflow-hidden rounded-full border-2 bg-[#3b251b] ${
+                    hud.bossPhase === 2 ? 'border-[#ffd84d]' : 'border-[#1b110a]'
+                  }`}
+                >
                   <div
-                    className={`h-full transition-all duration-100 ${
-                      bossHpPct <= 40
-                        ? 'bg-gradient-to-r from-[#d92626] via-[#ff6a2b] to-[#ffd24d]'
-                        : 'bg-gradient-to-r from-[#e0483e] to-[#f7b93e]'
+                    className={`h-full transition-all duration-75 ${
+                      hud.bossPhase === 2
+                        ? 'bg-gradient-to-r from-[#ff1e42] via-[#ff5926] to-[#ffe666]'
+                        : bossHpPct <= 40
+                          ? 'bg-gradient-to-r from-[#d92626] via-[#ff6a2b] to-[#ffd24d]'
+                          : 'bg-gradient-to-r from-[#e0483e] to-[#f7b93e]'
                     }`}
                     style={{ width: `${bossHpPct}%` }}
                   />

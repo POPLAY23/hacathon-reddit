@@ -194,8 +194,6 @@ export class CartoonRenderer {
   private kitsuneBgSeamlessCanvas: HTMLCanvasElement | null = null;
   private poseidonBgImage: HTMLImageElement | null = null;
   private poseidonBgSeamlessCanvas: HTMLCanvasElement | null = null;
-  private poseidonBodySprite: HTMLImageElement | null = null;
-  private poseidonBodyFlashCanvas: HTMLCanvasElement | null = null;
   private kitsuneTailLastTime = -1;
   private kitsuneTailWeights: Record<KitsuneTailMode, number> = {
     idle: 1,
@@ -348,13 +346,6 @@ export class CartoonRenderer {
       this.poseidonBgImage = bgImg;
       this.poseidonBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
     };
-
-    const bodyImg = new Image();
-    bodyImg.src = '/sprites/poseidon-body.png';
-    bodyImg.onload = () => {
-      this.poseidonBodySprite = bodyImg;
-      this.poseidonBodyFlashCanvas = this.bakeWhiteFlashCanvas(bodyImg);
-    };
   }
 
   private loadPlayerSprite(): void {
@@ -496,6 +487,7 @@ export class CartoonRenderer {
     }
     if (state.poseidon) {
       this.drawPoseidonGeysers(ctx, state.poseidon, palette.ink, state.time);
+      this.drawPoseidonThrowTelegraph(ctx, state.boss, state.poseidon, state.time);
     }
 
     // 4. Modular Stacked Obelisk Pillars
@@ -521,6 +513,9 @@ export class CartoonRenderer {
     if (state.poseidon) {
       this.drawPoseidonWhirlpools(ctx, state.poseidon, palette.ink, state.time);
       this.drawPoseidonFishSwarm(ctx, state.poseidon, palette.ink, state.time);
+      this.drawPoseidonFallingRuins(ctx, state.poseidon, palette.ink, state.time);
+      this.drawPoseidonHydroBubbles(ctx, state.poseidon, palette.ink, state.time);
+      this.drawPoseidonThrownTrident(ctx, state.poseidon, palette.ink, state.time);
     }
 
     // 5.75. Collectible Power-Up Orbs dropped from destroyed obelisk blocks
@@ -7734,9 +7729,9 @@ export class CartoonRenderer {
   }
 
   /**
-   * BOSS #3: POSEIDON, GOD OF THE SEA — 1930s Bold-Ink Cel-Shaded Articulated Rig
-   * Coiled purple serpent tail with sage-green belly plates, muscular lavender torso, golden crown,
-   * swaying white beard & hair, glowing cyan eyes, and animated silver-steel Trident!
+   * BOSS #3: POSEIDON, GOD OF THE SEA — Full Articulated 2D Flat-Shaded Bold-Black-Ink Rig
+   * Distinct Windup -> Action -> Recovery poses for all 6 attacks + 4-stage 2.3s Phase 2 transition,
+   * including true trident-less EMPTY_HANDED stance with splayed clawed recall hands!
    */
   private drawPoseidonBoss(
     ctx: CanvasRenderingContext2D,
@@ -7745,56 +7740,308 @@ export class CartoonRenderer {
     flash: boolean,
     poseidon: PoseidonRenderState | null
   ): void {
-    const p = boss.config.palette;
-    const ink = p.ink;
+    const ink = boss.config.palette.ink;
+    const animState = poseidon ? poseidon.animState : 'IDLE';
+    const sub = poseidon ? poseidon.animSubPhase : 'none';
+    const sp = poseidon ? poseidon.subPhaseProgress : 0;
     const isP2 = poseidon?.state === 'PHASE_2' || poseidon?.state === 'AWAKENING';
+    const hasTrident = poseidon ? poseidon.hasTridentInHand : true;
     const coilPhase = poseidon ? poseidon.tailCoilPhase : time * 2.1;
-    const tridentAngle = poseidon ? poseidon.tridentAngle : 0;
-    const tridentThrust = poseidon ? poseidon.tridentThrust : 0;
+    const coilTight = poseidon ? poseidon.coilTightness : 0;
     const tridentGlow = poseidon ? poseidon.tridentGlow : 0.25;
     const eyeGlow = poseidon ? poseidon.eyeGlow : 0.48;
+    const roarAmt = poseidon ? poseidon.roarIntensity : 0;
     const disintegrate = poseidon ? poseidon.defeatDisintegrate : 0;
     const shockwave = poseidon ? poseidon.shockwaveProgress : 0;
+    const obeliskWave = poseidon ? poseidon.obeliskShockwaveProgress : 0;
+    const fishArcAlpha = poseidon ? poseidon.fishSlashArcAlpha : 0;
+    const slamImpactAlpha = poseidon ? poseidon.slamImpactAlpha : 0;
+    const catchSpark = poseidon ? poseidon.catchSparkProgress : 0;
+    const palmRingAlpha = poseidon ? poseidon.palmRingAlpha : 0;
+    const effectiveFlash = flash || Boolean(poseidon?.staggerFlash);
 
-    // Soft translucent hit-flash (27% white mix — never opaque white!)
-    const skin = flash ? this.mixWithWhite('#947ac4', 0.27) : '#947ac4';
-    const skinShadow = flash ? this.mixWithWhite('#6b5299', 0.27) : '#6b5299';
-    const tailPurple = flash ? this.mixWithWhite('#623078', 0.27) : '#623078';
-    const tailDark = flash ? this.mixWithWhite('#411d52', 0.27) : '#411d52';
-    const bellyGreen = flash ? this.mixWithWhite('#8ba884', 0.27) : '#8ba884';
-    const gold = flash ? this.mixWithWhite('#e8bd4a', 0.27) : '#e8bd4a';
-    const hairWhite = flash ? '#ffffff' : '#e6eef2';
+    // Reference-photo matched flat-shaded palette with soft 27% translucent hit-flash
+    const skin = effectiveFlash ? this.mixWithWhite('#947ac4', 0.27) : '#947ac4';
+    const skinShadow = effectiveFlash ? this.mixWithWhite('#6b5299', 0.27) : '#6b5299';
+    const tailPurple = effectiveFlash ? this.mixWithWhite('#5e2d75', 0.27) : '#5e2d75';
+    const tailDark = effectiveFlash ? this.mixWithWhite('#3c1a4d', 0.27) : '#3c1a4d';
+    const bellyGreen = effectiveFlash ? this.mixWithWhite('#8ba884', 0.27) : '#8ba884';
+    const gold = effectiveFlash ? this.mixWithWhite('#e8bd4a', 0.27) : '#e8bd4a';
+    const hairWhite = effectiveFlash ? '#ffffff' : '#dcebe6'; // Seafoam-tinted white hair & beard!
+    const armorDark = effectiveFlash ? this.mixWithWhite('#24263a', 0.27) : '#24263a';
+
+    // Compute per-pose articulated transforms (bodyOffset, torsoRot, headTilt, hands, trident)
+    let bodyOffX = 0;
+    let bodyOffY = 0;
+    let torsoRot = Math.sin(time * (isP2 ? 3.2 : 1.9)) * 0.025;
+    let headTilt = 0;
+    let tridentX = -16;
+    let tridentY = -6;
+    let tridentRot = -0.34; // Diagonal grip across torso in IDLE
+    let leftHandX = -68;
+    let leftHandY = 12;
+    let rightHandX = 28;
+    let rightHandY = -20;
+    let clawedOpenHands = false;
+    let crownFlash = isP2 ? 0.85 : 0;
+
+    if (animState === 'OBELISK_SUMMON') {
+      if (sub === 'windup') {
+        const e = Math.sin(sp * Math.PI * 0.5);
+        bodyOffY = -18 * e;
+        torsoRot = 0.13 * e;
+        headTilt = -0.1 * e;
+        tridentX = 34 * e - 16 * (1 - e);
+        tridentY = -44 * e - 6 * (1 - e);
+        tridentRot = -0.34 + (Math.PI * 0.5 + 0.34) * e; // Lifts vertically beside right shoulder
+        rightHandX = 36;
+        rightHandY = -28 * e - 20 * (1 - e);
+        leftHandX = -32 * e - 68 * (1 - e);
+        leftHandY = -12 * e + 12 * (1 - e);
+        crownFlash = Math.max(crownFlash, e);
+      } else if (sub === 'action') {
+        const e = Math.min(1, sp * 1.7);
+        bodyOffY = -18 + 34 * e;
+        torsoRot = 0.13 - 0.3 * e;
+        tridentX = 20;
+        tridentY = -44 + 86 * e; // Plunges vertically toward seabed!
+        tridentRot = -Math.PI * 0.5; // Prongs plunged downward!
+        rightHandX = 26;
+        rightHandY = 22 * e;
+        leftHandX = -10;
+        leftHandY = 26 * e;
+        crownFlash = 1;
+      } else {
+        const e = sp;
+        bodyOffY = 16 * (1 - e);
+        torsoRot = -0.17 * (1 - e);
+        tridentX = 20 * (1 - e) - 16 * e;
+        tridentY = 42 * (1 - e) - 6 * e;
+        tridentRot = -Math.PI * 0.5 * (1 - e) - 0.34 * e;
+      }
+    } else if (animState === 'TRIDENT_THROW') {
+      if (sub === 'windup') {
+        const e = Math.sin(sp * Math.PI * 0.5);
+        bodyOffX = 16 * e;
+        torsoRot = 0.2 * e;
+        headTilt = -0.06 * e;
+        // Pulls right arm far behind shoulder aiming trident straight horizontally left!
+        tridentX = 34 * e - 16 * (1 - e);
+        tridentY = -26 * e - 6 * (1 - e);
+        tridentRot = -0.34 * (1 - e); // Straight horizontal (0 rad)!
+        rightHandX = 64 * e + 28 * (1 - e);
+        rightHandY = -30 * e - 20 * (1 - e);
+        // Extends free left hand straight forward to aim!
+        leftHandX = -82 * e - 68 * (1 - e);
+        leftHandY = -24 * e + 12 * (1 - e);
+      } else {
+        // Explosive forward throw lunge!
+        const e = Math.sin(sp * Math.PI * 0.5);
+        bodyOffX = 16 - 48 * e;
+        torsoRot = 0.2 - 0.44 * e;
+        rightHandX = 64 - 118 * e;
+        rightHandY = -30 + 20 * e;
+        leftHandX = -46;
+        leftHandY = 4;
+        tridentX = -68;
+        tridentY = -12;
+        tridentRot = 0;
+      }
+    } else if (animState === 'EMPTY_HANDED') {
+      // NO TRIDENT! Both clawed hands raised forward with fingers spread in tense magnetic recall stance!
+      clawedOpenHands = true;
+      bodyOffX = -10;
+      torsoRot = -0.09 + Math.sin(time * 7) * 0.025;
+      headTilt = 0.06;
+      leftHandX = -68;
+      leftHandY = -22 + Math.sin(time * 8) * 3;
+      rightHandX = -38;
+      rightHandY = -8 + Math.cos(time * 8) * 3;
+    } else if (animState === 'TRIDENT_CATCH') {
+      // Sharp 15px backward recoil when returning trident snaps back into right hand!
+      const recoil = Math.sin(Math.min(1, sp * 1.4) * Math.PI);
+      bodyOffX = 15 * recoil;
+      torsoRot = 0.14 * recoil;
+      tridentX = -16 + 14 * recoil;
+      tridentY = -6 - 4 * recoil;
+      tridentRot = -0.34 + 0.22 * recoil;
+    } else if (animState === 'FISH_COMMAND') {
+      const topCorner = poseidon?.fishSlashDir === 'tr_to_bl';
+      if (sub === 'windup') {
+        const e = Math.sin(sp * Math.PI * 0.5);
+        bodyOffX = 14 * e;
+        torsoRot = 0.18 * e;
+        tridentX = 18 * e - 16 * (1 - e);
+        tridentY = (topCorner ? -64 : 38) * e - 6 * (1 - e);
+        tridentRot = topCorner ? -0.95 * e - 0.34 * (1 - e) : 0.72 * e - 0.34 * (1 - e);
+        rightHandX = 34;
+        rightHandY = topCorner ? -46 * e : 24 * e;
+        leftHandX = -24;
+        leftHandY = topCorner ? -32 * e : 18 * e;
+      } else if (sub === 'action') {
+        const e = Math.min(1, sp * 1.45);
+        bodyOffX = 14 - 38 * e;
+        torsoRot = 0.18 - 0.38 * e;
+        tridentX = -36;
+        tridentY = topCorner ? -64 + 106 * e : 38 - 94 * e;
+        tridentRot = topCorner ? -0.95 + 1.48 * e : 0.72 - 1.38 * e;
+        rightHandX = -6;
+        rightHandY = topCorner ? 10 : -24;
+        leftHandX = -56;
+        leftHandY = topCorner ? 22 : -36;
+      } else {
+        const e = sp;
+        bodyOffX = -24 * (1 - e);
+        torsoRot = -0.2 * (1 - e);
+        tridentX = -36 * (1 - e) - 16 * e;
+        tridentY = (topCorner ? 42 : -56) * (1 - e) - 6 * e;
+        tridentRot = (topCorner ? 0.53 : -0.66) * (1 - e) - 0.34 * e;
+      }
+    } else if (animState === 'EARTHSHAKER_SLAM') {
+      if (sub === 'windup') {
+        const e = Math.sin(sp * Math.PI * 0.5);
+        bodyOffY = -12 * e;
+        torsoRot = 0.17 * e;
+        headTilt = -0.14 * e;
+        // Two-handed high overhead hoist!
+        tridentX = 6;
+        tridentY = -6 - 94 * e;
+        tridentRot = -0.34 + 0.34 * e; // Horizontal overhead ready to smash down!
+        leftHandX = -36;
+        leftHandY = -92 * e + 12 * (1 - e);
+        rightHandX = 32;
+        rightHandY = -92 * e - 20 * (1 - e);
+      } else if (sub === 'action') {
+        const e = Math.min(1, sp * 1.8);
+        bodyOffY = -12 + 34 * e;
+        torsoRot = 0.17 - 0.44 * e; // Hunched heavy slam!
+        headTilt = 0.22 * e;
+        tridentX = -22;
+        tridentY = -100 + 132 * e;
+        tridentRot = -0.45 * e;
+        leftHandX = -52;
+        leftHandY = 24 * e;
+        rightHandX = 12;
+        rightHandY = 18 * e;
+      } else {
+        const e = sp;
+        bodyOffY = 22 * (1 - e);
+        torsoRot = -0.27 * (1 - e);
+        headTilt = 0.22 * (1 - e);
+        tridentX = -22 * (1 - e) - 16 * e;
+        tridentY = 32 * (1 - e) - 6 * e;
+        tridentRot = -0.45 * (1 - e) - 0.34 * e;
+      }
+    } else if (animState === 'HYDRO_BUBBLES') {
+      // Shifts trident upright vertically in right hand; free left hand sweeps outward pushing bubbles!
+      tridentX = 48;
+      tridentY = -18;
+      tridentRot = Math.PI * 0.5; // Upright vertical hold in right hand (prongs up!)
+      rightHandX = 46;
+      rightHandY = -14;
+      if (sub === 'windup') {
+        const e = Math.sin(sp * Math.PI * 0.5);
+        leftHandX = -24 * e - 68 * (1 - e);
+        leftHandY = -10 * e + 12 * (1 - e);
+      } else if (sub === 'action') {
+        const e = Math.sin(sp * Math.PI * 0.7);
+        torsoRot = -0.1 * e;
+        leftHandX = -24 - 58 * e;
+        leftHandY = -10 - 12 * Math.sin(sp * Math.PI);
+      } else {
+        const e = sp;
+        tridentX = 48 * (1 - e) - 16 * e;
+        tridentY = -18 * (1 - e) - 6 * e;
+        tridentRot = Math.PI * 0.5 * (1 - e) - 0.34 * e;
+        leftHandX = -76 * (1 - e) - 68 * e;
+        leftHandY = -10 * (1 - e) + 12 * e;
+      }
+    } else if (animState === 'PHASE_2_TRANSITION') {
+      if (sub === 'stagger') {
+        torsoRot = 0.22;
+        headTilt = 0.22;
+        tridentX = -6;
+        tridentY = 12;
+        tridentRot = -0.18;
+        leftHandX = -20;
+        leftHandY = -12; // Clutching chest!
+      } else if (sub === 'coil') {
+        const e = sp;
+        bodyOffY = 16 * e;
+        torsoRot = -0.18 * e;
+        headTilt = 0.28 * e; // Drops head down while coiling tight!
+        tridentX = 16;
+        tridentY = 8;
+        tridentRot = -0.5;
+        crownFlash = 0.5 + 0.5 * e;
+      } else if (sub === 'roar') {
+        const e = Math.min(1, sp * 1.4);
+        bodyOffY = 16 - 30 * e;
+        torsoRot = 0.16 * e;
+        headTilt = -0.34 * e; // Head thrown far back in Abyssal Roar!
+        tridentX = 42;
+        tridentY = -74 * e;
+        tridentRot = Math.PI * 0.5; // Trident thrust straight upward!
+        rightHandX = 42;
+        rightHandY = -44 * e;
+        leftHandX = -48;
+        leftHandY = -36 * e;
+        crownFlash = 1;
+      } else {
+        const e = sp;
+        bodyOffY = -14 * (1 - e);
+        torsoRot = 0.16 * (1 - e);
+        headTilt = -0.34 * (1 - e);
+        tridentX = 42 * (1 - e) - 16 * e;
+        tridentY = -74 * (1 - e) - 6 * e;
+        tridentRot = Math.PI * 0.5 * (1 - e) - 0.34 * e;
+        crownFlash = 0.9;
+      }
+    }
 
     ctx.save();
 
-    // Expanding cyan-teal shockwave ring during Phase 2: The Abyss Wakens!
-    if (shockwave > 0.01 && shockwave < 1) {
+    // 0. World-local VFX rings/arcs attached around Poseidon
+    // Expanding horizontal cyan-white shockwave ring below his tail on OBELISK_SUMMON action!
+    if (obeliskWave > 0.01 && obeliskWave < 1) {
       ctx.save();
-      const swR = 45 + shockwave * 340;
-      ctx.globalAlpha = (1 - shockwave) * 0.85;
-      ctx.strokeStyle = '#5cf4ff';
-      ctx.lineWidth = 10 * (1 - shockwave) + 2;
+      ctx.globalAlpha = (1 - obeliskWave) * 0.85;
+      ctx.strokeStyle = '#9cf8ff';
+      ctx.lineWidth = 6 * (1 - obeliskWave) + 2;
       ctx.beginPath();
-      ctx.arc(0, 0, swR, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#d6ff99';
-      ctx.lineWidth = 4 * (1 - shockwave) + 1;
-      ctx.beginPath();
-      ctx.arc(0, 0, swR * 0.82, 0, Math.PI * 2);
+      ctx.ellipse(0, 148, 36 + obeliskWave * 160, 12 + obeliskWave * 28, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Subtle Phase 2 abyssal bioluminescent aura behind Poseidon
+    // Massive Phase 2 Abyssal Roar expanding cyan-white pressure shockwave!
+    if (shockwave > 0.01 && shockwave < 1) {
+      ctx.save();
+      const swR = 45 + shockwave * 420;
+      ctx.globalAlpha = (1 - shockwave) * 0.9;
+      ctx.strokeStyle = '#6cf7ff';
+      ctx.lineWidth = 12 * (1 - shockwave) + 2;
+      ctx.beginPath();
+      ctx.arc(0, -10, swR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 5 * (1 - shockwave) + 1;
+      ctx.beginPath();
+      ctx.arc(0, -10, swR * 0.86, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Phase 2 permanent bioluminescent abyssal aura
     if (isP2 && !boss.defeated) {
-      const auraPulse = 0.5 + 0.5 * Math.sin(time * 8);
-      const auraGrad = ctx.createRadialGradient(0, -10, 26, 0, 12, 165 + auraPulse * 18);
-      auraGrad.addColorStop(0, `rgba(74, 245, 255, ${0.26 + auraPulse * 0.14})`);
+      const auraPulse = 0.5 + 0.5 * Math.sin(time * 8.5);
+      const auraGrad = ctx.createRadialGradient(0, -10, 24, 0, 12, 168 + auraPulse * 18);
+      auraGrad.addColorStop(0, `rgba(74, 245, 255, ${0.28 + auraPulse * 0.14})`);
       auraGrad.addColorStop(0.55, `rgba(38, 160, 210, ${0.12 + auraPulse * 0.08})`);
       auraGrad.addColorStop(1, 'rgba(10, 40, 80, 0)');
       ctx.fillStyle = auraGrad;
       ctx.beginPath();
-      ctx.arc(0, 12, 175, 0, Math.PI * 2);
+      ctx.arc(0, 12, 178, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -7804,147 +8051,55 @@ export class CartoonRenderer {
       ctx.translate(0, -disintegrate * 28);
     }
 
-    // Use the extracted custom Poseidon sprite matching the reference illustration!
-    if (this.poseidonBodySprite) {
-      const sprite = this.poseidonBodySprite;
-      const drawW = 340;
-      const drawH = Math.round(drawW * (sprite.naturalHeight / Math.max(1, sprite.naturalWidth)));
-      const dx = -178;
-      const dy = -152;
-
-      const breathSX = 1 + Math.sin(time * 2.6) * 0.018;
-      const breathSY = 1 - Math.sin(time * 2.6) * 0.018;
-      const tilt = tridentAngle * 0.42 + Math.sin(coilPhase * 0.7) * 0.025;
-
-      ctx.save();
-      ctx.translate(-tridentThrust * 0.85, 0);
-      ctx.rotate(tilt);
-      ctx.scale(breathSX, breathSY);
-
-      // Trident tip energy glow behind prongs during attacks
-      if (tridentGlow > 0.1) {
-        const tipX = -166;
-        const tipY = 42;
-        const isWhirlpool = poseidon?.animState === 'WHIRLPOOL_CAST';
-        const isFishCmd = poseidon?.animState === 'FISH_COMMAND';
-        const tGrad = ctx.createRadialGradient(
-          tipX,
-          tipY,
-          4,
-          tipX,
-          tipY,
-          (isFishCmd ? 68 : 56) * (0.65 + 0.45 * tridentGlow)
-        );
-        tGrad.addColorStop(
-          0,
-          isWhirlpool
-            ? `rgba(218, 255, 110, ${0.72 * tridentGlow})`
-            : isFishCmd
-              ? `rgba(255, 240, 130, ${0.88 * tridentGlow})`
-              : `rgba(170, 252, 255, ${0.75 * tridentGlow})`
-        );
-        tGrad.addColorStop(
-          0.5,
-          isWhirlpool
-            ? `rgba(82, 245, 128, ${0.42 * tridentGlow})`
-            : isFishCmd
-              ? `rgba(74, 242, 255, ${0.56 * tridentGlow})`
-              : `rgba(45, 220, 245, ${0.42 * tridentGlow})`
-        );
-        tGrad.addColorStop(1, 'rgba(30, 180, 220, 0)');
-        ctx.fillStyle = tGrad;
-        ctx.beginPath();
-        ctx.arc(tipX, tipY, isFishCmd ? 70 : 58, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Main crisp Poseidon sprite
-      ctx.drawImage(sprite, dx, dy, drawW, drawH);
-
-      // Soft translucent white hit-flash (~27% alpha so face & details stay readable under auto-fire!)
-      if (flash && this.poseidonBodyFlashCanvas) {
-        ctx.save();
-        ctx.globalAlpha = 0.27;
-        ctx.drawImage(this.poseidonBodyFlashCanvas, dx, dy, drawW, drawH);
-        ctx.restore();
-      }
-
-      // Bioluminescent cyan/teal eye glow overlay in Phase 2 (The Abyss Wakens!)
-      if (isP2 && eyeGlow > 0.55) {
-        const eyePulse = 0.78 + 0.22 * Math.sin(time * 9);
-        const eyes: readonly [number, number][] = [
-          [-41, -98],
-          [-26, -99],
-        ];
-        ctx.save();
-        for (const [ex, ey] of eyes) {
-          const eg = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, 11 * eyeGlow);
-          eg.addColorStop(0, `rgba(180, 255, 255, ${0.92 * eyePulse})`);
-          eg.addColorStop(0.45, `rgba(60, 240, 255, ${0.65 * eyePulse})`);
-          eg.addColorStop(1, 'rgba(30, 190, 255, 0)');
-          ctx.fillStyle = eg;
-          ctx.beginPath();
-          ctx.arc(ex, ey, 11, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = '#a8ffff';
-          ctx.beginPath();
-          ctx.ellipse(ex, ey, 3.6, 2.2, 0.1, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      ctx.restore();
-      ctx.restore();
-      return;
-    }
-
+    ctx.translate(bodyOffX, bodyOffY);
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 3.8;
+    ctx.lineWidth = 3.6;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    // 1. MASSIVE COILED PURPLE SERPENT TAIL (lower body with pale sage-green belly plates!)
-    const coilSway = Math.sin(coilPhase) * 9;
-    const tipWave = Math.cos(coilPhase * 1.25) * 11;
+    // 1. COILED PURPLE SERPENT TAIL (tightens cleanly during Coiling Power-Up & Earthshaker Windup!)
+    const coilSway = Math.sin(coilPhase) * (9 * (1 - coilTight * 0.6));
+    const tipWave = Math.cos(coilPhase * 1.35) * (12 * (1 - coilTight * 0.65));
+    const tailScaleX = 1 - coilTight * 0.18;
+    const tailScaleY = 1 - coilTight * 0.14;
 
     ctx.save();
-    // Back trailing tail curl sweeping right & looping underneath
+    ctx.scale(tailScaleX, tailScaleY);
+
+    // Back purple serpent coil sweeping right & curling at tip
     ctx.fillStyle = tailDark;
     ctx.beginPath();
-    ctx.moveTo(16, 48);
-    ctx.bezierCurveTo(96, 62, 118, 126 + coilSway * 0.5, 52, 146 + coilSway);
-    ctx.bezierCurveTo(92, 134, 116 + tipWave * 0.5, 98, 96 + tipWave, 62);
+    ctx.moveTo(16, 46);
+    ctx.bezierCurveTo(96, 60, 120, 126 + coilSway * 0.5, 52, 148 + coilSway);
+    ctx.bezierCurveTo(94, 134, 122 + tipWave * 0.5, 98, 98 + tipWave, 60);
     ctx.bezierCurveTo(78, 76, 68, 98, 42, 108);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Main sweeping foreground serpent coil (purple scale back + pale sage-green segmented belly!)
+    // Main sweeping foreground serpent coil (purple scale back + sage-green segmented belly!)
     ctx.fillStyle = tailPurple;
     ctx.beginPath();
     ctx.moveTo(-28, 36);
-    ctx.bezierCurveTo(-58, 76, -54, 132 + coilSway * 0.4, 8, 146 + coilSway * 0.6);
-    ctx.bezierCurveTo(78, 160 + coilSway, 116, 120 + coilSway * 0.5, 92 + tipWave * 0.4, 82);
+    ctx.bezierCurveTo(-58, 78, -54, 134 + coilSway * 0.4, 8, 148 + coilSway * 0.6);
+    ctx.bezierCurveTo(78, 162 + coilSway, 118, 120 + coilSway * 0.5, 94 + tipWave * 0.4, 82);
     ctx.bezierCurveTo(64, 86, 46, 112 + coilSway * 0.3, 14, 106);
     ctx.bezierCurveTo(-8, 100, -2, 68, 22, 42);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Pale sage-green belly scale strip along the inner front coil
+    // Pale sage-green belly scale strip
     ctx.fillStyle = bellyGreen;
     ctx.beginPath();
     ctx.moveTo(-22, 42);
-    ctx.bezierCurveTo(-48, 76, -42, 122 + coilSway * 0.35, 8, 134 + coilSway * 0.5);
+    ctx.bezierCurveTo(-48, 76, -42, 124 + coilSway * 0.35, 8, 136 + coilSway * 0.5);
     ctx.bezierCurveTo(-10, 114, -12, 82, 4, 46);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Crisp horizontal belly plate ribs
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.3;
     for (let s = 0; s < 7; s++) {
       const sy = 56 + s * 12;
       const sxLeft = -32 - Math.sin((s / 6) * Math.PI) * 14;
@@ -7955,15 +8110,15 @@ export class CartoonRenderer {
       ctx.stroke();
     }
 
-    // Diamond serpent scale hints on purple coil
-    ctx.strokeStyle = 'rgba(28, 10, 42, 0.55)';
+    // Subtle scale scallops on purple coil
+    ctx.strokeStyle = 'rgba(24, 8, 38, 0.58)';
     ctx.lineWidth = 2;
     const scaleSpots: readonly [number, number][] = [
       [16, 124],
       [34, 132],
       [54, 128],
       [70, 116],
-      [80, 102],
+      [82, 102],
     ];
     for (const [sx, sy] of scaleSpots) {
       ctx.beginPath();
@@ -7972,20 +8127,40 @@ export class CartoonRenderer {
     }
     ctx.restore();
 
-    // 2. FLOWING BACK WHITE HAIR STREAMING IN UNDERWATER CURRENT
-    const hairWave = Math.sin(time * 3.1) * 7;
+    // 2. UPPER TORSO, HAIR, ARMS, TRIDENT & HEAD (pivoted smoothly at waist!)
+    ctx.save();
+    ctx.translate(0, 26);
+    ctx.rotate(torsoRot);
+    ctx.translate(0, -26);
+
+    // Undulating seafoam-white hair streaming backward in underwater current
+    const hairSpeed = isP2 ? 5.2 : 3.0;
+    const hairWave = Math.sin(time * hairSpeed) * 8;
+    const hairWave2 = Math.cos(time * hairSpeed * 0.85 + 1.2) * 7;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.4;
     ctx.fillStyle = hairWhite;
-    ctx.lineWidth = 3.6;
     ctx.beginPath();
     ctx.moveTo(-14, -76);
-    ctx.bezierCurveTo(36, -94, 72, -88 + hairWave, 92, -62 + hairWave * 1.2);
-    ctx.bezierCurveTo(64, -56 + hairWave * 0.6, 52, -38, 72, -26 - hairWave * 0.5);
-    ctx.bezierCurveTo(44, -22, 26, -30, 16, -42);
+    ctx.bezierCurveTo(36, -98, 76, -90 + hairWave, 102, -62 + hairWave * 1.25);
+    ctx.bezierCurveTo(72, -56 + hairWave * 0.5, 56, -40, 86, -24 + hairWave2);
+    ctx.bezierCurveTo(56, -20 + hairWave2 * 0.4, 34, -28, 18, -40);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // 3. MUSCULAR LAVENDER TORSO & GOLD-TRIMMED ATLANTIS ARMOR WAIST
+    // Back arm (Left Arm — extends to aim / hold trident / push Hydro-Bubbles / clawed recall!)
+    ctx.fillStyle = skinShadow;
+    ctx.beginPath();
+    ctx.moveTo(-34, -34);
+    ctx.quadraticCurveTo((leftHandX - 34) * 0.5 - 10, (leftHandY - 34) * 0.5 + 8, leftHandX, leftHandY);
+    ctx.lineTo(leftHandX + 10, leftHandY + 12);
+    ctx.quadraticCurveTo((leftHandX - 24) * 0.5, (leftHandY - 18) * 0.5 + 14, -22, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Muscular Lavender-Purple Torso & Gold-Trimmed Armor Waist
     ctx.fillStyle = skin;
     ctx.beginPath();
     ctx.moveTo(-40, -44);
@@ -7997,21 +8172,25 @@ export class CartoonRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Cel-shaded torso pecs & ab definition
+    // Sculpted pectorals & abs
     ctx.strokeStyle = skinShadow;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(-26, -18);
     ctx.quadraticCurveTo(-12, -10, -2, -18);
     ctx.quadraticCurveTo(10, -10, 22, -18);
     ctx.moveTo(-2, -14);
     ctx.lineTo(-2, 18);
+    ctx.moveTo(-14, 0);
+    ctx.lineTo(10, 0);
+    ctx.moveTo(-12, 11);
+    ctx.lineTo(8, 11);
     ctx.stroke();
 
-    // Armored dark loincloth belt with gold V-trim
+    // Armored dark loincloth belt with bold gold V-trim
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 3.5;
-    ctx.fillStyle = '#242236';
+    ctx.lineWidth = 3.4;
+    ctx.fillStyle = armorDark;
     ctx.beginPath();
     ctx.moveTo(-34, 24);
     ctx.lineTo(28, 24);
@@ -8023,129 +8202,204 @@ export class CartoonRenderer {
     ctx.stroke();
 
     ctx.strokeStyle = gold;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
     ctx.moveTo(-32, 27);
     ctx.lineTo(0, 38);
     ctx.lineTo(27, 27);
     ctx.stroke();
 
-    // 4. BACK ARM + TRIDENT SHAFT & 3-PRONGED HEAD + FRONT ARM
-    ctx.save();
-    ctx.translate(-8, -16);
-    ctx.rotate(tridentAngle);
-    ctx.translate(-tridentThrust, 0);
+    // 3. DETACHABLE SILVER-STEEL ATLANTEAN TRIDENT (ONLY drawn when hasTrident === true!)
+    if (hasTrident) {
+      ctx.save();
+      ctx.translate(tridentX, tridentY);
+      ctx.rotate(tridentRot);
 
-    // Back gripping arm (left hand holding trident forward)
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 3.6;
-    ctx.fillStyle = skinShadow;
-    ctx.beginPath();
-    ctx.moveTo(-28, -22);
-    ctx.quadraticCurveTo(-58, -14, -74, 4);
-    ctx.lineTo(-64, 18);
-    ctx.quadraticCurveTo(-44, 4, -22, -6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+      // Glowing prong energy halo (cyan in P2/Obelisk/Slam, gold-cyan in Throw/Fish Command!)
+      if (tridentGlow > 0.1) {
+        const isGoldCyan = animState === 'TRIDENT_THROW' || animState === 'FISH_COMMAND';
+        const tipX = -132;
+        const g = ctx.createRadialGradient(tipX, 0, 4, tipX, 0, 52 * (0.65 + 0.45 * tridentGlow));
+        g.addColorStop(
+          0,
+          isGoldCyan
+            ? `rgba(255, 244, 152, ${0.88 * tridentGlow})`
+            : `rgba(182, 254, 255, ${0.82 * tridentGlow})`
+        );
+        g.addColorStop(0.5, `rgba(64, 232, 255, ${0.46 * tridentGlow})`);
+        g.addColorStop(1, 'rgba(30, 180, 220, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(tipX, 0, 54, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-    // Trident energy aura around the 3 prongs when charging/casting
-    if (tridentGlow > 0.08) {
-      const glowColor =
-        poseidon?.animState === 'WHIRLPOOL_CAST'
-          ? `rgba(120, 255, 115, ${0.42 * tridentGlow})`
-          : `rgba(74, 245, 255, ${0.52 * tridentGlow})`;
-      const tGrad = ctx.createRadialGradient(-128, 12, 4, -128, 12, 48 * (0.65 + 0.45 * tridentGlow));
-      tGrad.addColorStop(0, glowColor);
-      tGrad.addColorStop(1, 'rgba(74, 245, 255, 0)');
-      ctx.fillStyle = tGrad;
+      // Silver shaft + golden collar & spear butt
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3.2;
+      ctx.fillStyle = '#a8c6d6';
       ctx.beginPath();
-      ctx.arc(-128, 12, 50, 0, Math.PI * 2);
+      ctx.roundRect(-108, -4.2, 206, 8.4, 4);
       ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = gold;
+      ctx.fillRect(-106, -6.2, 10, 12.4);
+      ctx.strokeRect(-106, -6.2, 10, 12.4);
+      ctx.fillRect(92, -5.2, 10, 10.4);
+      ctx.strokeRect(92, -5.2, 10, 10.4);
+
+      // Ornate 3-pronged Atlantean Trident Head with glowing cyan diamond etch
+      ctx.fillStyle = isP2 || tridentGlow > 0.75 ? '#e4fcff' : '#c6e5f2';
+      ctx.beginPath();
+      ctx.moveTo(-104, -4);
+      ctx.quadraticCurveTo(-118, -28, -142, -22);
+      ctx.quadraticCurveTo(-126, -12, -120, -6);
+      ctx.lineTo(-158, 0);
+      ctx.lineTo(-120, 6);
+      ctx.quadraticCurveTo(-126, 12, -142, 22);
+      ctx.quadraticCurveTo(-118, 28, -104, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Bold comic impact lines radiating from trident tip during EARTHSHAKER_SLAM action!
+      if (slamImpactAlpha > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = slamImpactAlpha;
+        ctx.strokeStyle = '#e8fdff';
+        ctx.lineWidth = 3.5;
+        for (let r = 0; r < 8; r++) {
+          const a = (r / 8) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(-142 + Math.cos(a) * 20, Math.sin(a) * 20);
+          ctx.lineTo(-142 + Math.cos(a) * 58, Math.sin(a) * 58);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
     }
 
-    // Grand Silver-Steel Trident Shaft
-    ctx.save();
-    ctx.rotate(-0.14);
-    ctx.fillStyle = '#a8c6d6';
-    ctx.beginPath();
-    ctx.roundRect(-114, -4, 212, 8.5, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // Decorative gold shaft collar & butt cap
-    ctx.fillStyle = gold;
-    ctx.fillRect(-112, -6.5, 11, 13.5);
-    ctx.strokeRect(-112, -6.5, 11, 13.5);
-    ctx.fillRect(92, -5.5, 10, 11);
-    ctx.strokeRect(92, -5.5, 10, 11);
-
-    // Three-pronged Atlantean Trident Head!
-    ctx.fillStyle = '#dff5ff';
-    ctx.beginPath();
-    ctx.moveTo(-110, -4);
-    // Upper curved barbed prong
-    ctx.quadraticCurveTo(-124, -28, -148, -22);
-    ctx.quadraticCurveTo(-132, -12, -126, -6);
-    // Center spearhead prong
-    ctx.lineTo(-162, 0);
-    ctx.lineTo(-126, 6);
-    // Lower curved barbed prong
-    ctx.quadraticCurveTo(-132, 12, -148, 22);
-    ctx.quadraticCurveTo(-124, 28, -110, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    // Front muscular arm (right arm crossing to grip mid-shaft with gold pauldron & bracer)
+    // 4. FRONT ARM (Right Arm) + HANDS (Clawed Open Recall Hands when EMPTY_HANDED, else gripped fists!)
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.4;
     ctx.fillStyle = skin;
     ctx.beginPath();
-    ctx.moveTo(28, -26);
-    ctx.quadraticCurveTo(54, -10, 32, 6);
-    ctx.lineTo(14, -6);
-    ctx.quadraticCurveTo(22, -14, 16, -24);
+    ctx.moveTo(28, -28);
+    ctx.quadraticCurveTo((rightHandX + 28) * 0.5 + 14, (rightHandY - 28) * 0.5 + 10, rightHandX, rightHandY);
+    ctx.lineTo(rightHandX - 10, rightHandY + 11);
+    ctx.quadraticCurveTo((rightHandX + 16) * 0.5 + 6, (rightHandY - 12) * 0.5 + 12, 16, -12);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Golden pauldron & forearm bracer
-    ctx.fillStyle = gold;
+    // Dark-gold bracer on right forearm
+    ctx.fillStyle = armorDark;
     ctx.beginPath();
-    ctx.ellipse(29, -25, 15, 10, 0.35, 0, Math.PI * 2);
+    ctx.arc(rightHandX + 4, rightHandY + 3, 9, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Forearm + gripped fist on trident shaft
-    ctx.fillStyle = skin;
-    ctx.beginPath();
-    ctx.arc(24, 2, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = skin;
-    ctx.beginPath();
-    ctx.arc(-68, 12, 9.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = gold;
-    ctx.fillRect(-62, 5, 10, 13);
-    ctx.strokeRect(-62, 5, 10, 13);
+    if (clawedOpenHands) {
+      // EMPTY_HANDED STANCE: Both clawed hands raised with fingers spread + glowing cyan palm sparks!
+      const drawClawedHand = (hx: number, hy: number, rightPalmGlow: boolean) => {
+        ctx.save();
+        ctx.translate(hx, hy);
+        if (rightPalmGlow) {
+          const pg = ctx.createRadialGradient(-4, 0, 2, -4, 0, 26);
+          pg.addColorStop(0, 'rgba(140, 250, 255, 0.72)');
+          pg.addColorStop(1, 'rgba(50, 210, 255, 0)');
+          ctx.fillStyle = pg;
+          ctx.beginPath();
+          ctx.arc(-4, 0, 26, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = skin;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // 4 splayed clawed fingers reaching leftward in magnetic recall!
+        for (let f = -1.5; f <= 1.5; f += 1) {
+          const fa = Math.PI + f * 0.34;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(fa) * 7, Math.sin(fa) * 7);
+          ctx.lineTo(Math.cos(fa) * 19, Math.sin(fa) * 19);
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+      drawClawedHand(leftHandX, leftHandY, false);
+      drawClawedHand(rightHandX, rightHandY, true);
+    } else {
+      // Gripped hands
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.arc(leftHandX, leftHandY, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(rightHandX, rightHandY, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.restore();
+      // Glowing cyan pressure ring in Poseidon's free left palm during HYDRO_BUBBLES!
+      if (palmRingAlpha > 0.05) {
+        ctx.save();
+        ctx.translate(leftHandX - 10, leftHandY);
+        ctx.globalAlpha = palmRingAlpha;
+        const pGlow = ctx.createRadialGradient(0, 0, 3, 0, 0, 28);
+        pGlow.addColorStop(0, 'rgba(215, 255, 255, 0.92)');
+        pGlow.addColorStop(0.5, 'rgba(68, 232, 255, 0.55)');
+        pGlow.addColorStop(1, 'rgba(20, 160, 220, 0)');
+        ctx.fillStyle = pGlow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#9cf8ff';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14 + Math.sin(time * 16) * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
-    // 5. FIERCE BEARDED SEA-GOD HEAD, GOLDEN CROWN & FLOWING BEARD
+    // Crisp metallic spark burst on TRIDENT_CATCH!
+    if (catchSpark > 0.01 && catchSpark < 1) {
+      ctx.save();
+      ctx.translate(rightHandX - 6, rightHandY);
+      ctx.globalAlpha = 1 - catchSpark;
+      ctx.strokeStyle = '#fff399';
+      ctx.lineWidth = 3;
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + catchSpark * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * (8 + catchSpark * 10), Math.sin(a) * (8 + catchSpark * 10));
+        ctx.lineTo(Math.cos(a) * (20 + catchSpark * 26), Math.sin(a) * (20 + catchSpark * 26));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 5. FIERCE BEARDED SEA-GOD HEAD, GOLDEN CROWN & ANIMATED SEAFOAM BEARD
     ctx.save();
     ctx.translate(-8, -62);
+    ctx.rotate(headTilt);
 
-    // Head silhouette
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.4;
     ctx.fillStyle = skin;
     ctx.beginPath();
     ctx.ellipse(0, 0, 21, 24, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Flowing wavy silver-white beard sweeping leftward & downward
-    const beardWave = Math.sin(time * 3.5) * 4;
+    // Undulating seafoam-white forked beard
+    const beardWave = Math.sin(time * (isP2 ? 5.6 : 3.4)) * 4.5;
     ctx.fillStyle = hairWhite;
     ctx.beginPath();
     ctx.moveTo(-18, 4);
@@ -8158,7 +8412,16 @@ export class CartoonRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Heavy scowling white eyebrows
+    // Open roaring mouth during Abyssal Roar!
+    if (roarAmt > 0.12) {
+      ctx.fillStyle = '#180c24';
+      ctx.beginPath();
+      ctx.ellipse(-5, 9, 7.5, 4 + roarAmt * 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Heavy furrowed white eyebrows
     ctx.fillStyle = hairWhite;
     ctx.beginPath();
     ctx.moveTo(-19, -8);
@@ -8177,11 +8440,11 @@ export class CartoonRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Glowing Bioluminescent Cyan/Teal Eyes (brighter in Phase 2!)
-    const eyeColor = isP2 ? '#66ffff' : '#3ee8f5';
-    if (eyeGlow > 0.55) {
-      const eGrad = ctx.createRadialGradient(-9, -1, 1, -9, -1, 14 * eyeGlow);
-      eGrad.addColorStop(0, `rgba(92, 255, 255, ${0.75 * eyeGlow})`);
+    // Glowing Eyes (permanently ignited bright bioluminescent cyan in Phase 2!)
+    const eyeColor = isP2 ? '#7affff' : '#ff6eb8';
+    if (eyeGlow > 0.55 || isP2) {
+      const eGrad = ctx.createRadialGradient(-9, -1, 1, -9, -1, 14 * Math.max(0.8, eyeGlow));
+      eGrad.addColorStop(0, `rgba(110, 255, 255, ${0.85 * Math.max(0.8, eyeGlow)})`);
       eGrad.addColorStop(1, 'rgba(40, 220, 255, 0)');
       ctx.fillStyle = eGrad;
       ctx.beginPath();
@@ -8196,29 +8459,245 @@ export class CartoonRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Jagged Golden Atlantis Crown
-    ctx.fillStyle = gold;
+    // Jagged Golden 5-Point Atlantis Crown + Glowing Cyan Crown Gems
+    ctx.fillStyle = crownFlash > 0.5 ? this.mixWithWhite('#e8bd4a', 0.3) : gold;
     ctx.beginPath();
     ctx.moveTo(-22, -16);
-    ctx.lineTo(-24, -34);
+    ctx.lineTo(-24, -35);
     ctx.lineTo(-11, -24);
-    ctx.lineTo(-2, -42);
+    ctx.lineTo(-2, -43);
     ctx.lineTo(8, -24);
-    ctx.lineTo(20, -34);
+    ctx.lineTo(20, -35);
     ctx.lineTo(19, -16);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Glowing teal crown jewel
-    ctx.fillStyle = isP2 ? '#7affff' : '#32d8e8';
+    if (crownFlash > 0.25 || isP2) {
+      const cg = ctx.createRadialGradient(-2, -23, 1, -2, -23, 15);
+      cg.addColorStop(0, `rgba(140, 255, 255, ${0.85 * Math.max(crownFlash, isP2 ? 0.9 : 0)})`);
+      cg.addColorStop(1, 'rgba(40, 220, 255, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(-2, -23, 15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = isP2 || crownFlash > 0.4 ? '#9cffff' : '#32d8e8';
     ctx.beginPath();
-    ctx.arc(-2, -23, 3.8, 0, Math.PI * 2);
+    ctx.arc(-2, -23, 4, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
+    ctx.restore(); // head
+    ctx.restore(); // upper torso
+
+    // 6. Bold fading crescent cyan-gold diagonal motion arc following trident slash on FISH_COMMAND!
+    if (fishArcAlpha > 0.03) {
+      const topDown = poseidon?.fishSlashDir === 'tr_to_bl';
+      ctx.save();
+      ctx.globalAlpha = fishArcAlpha * 0.9;
+      ctx.strokeStyle = '#ffe875';
+      ctx.lineWidth = 10 * fishArcAlpha + 3;
+      ctx.beginPath();
+      ctx.arc(-44, -6, 118, topDown ? Math.PI * 0.72 : Math.PI * 0.85, topDown ? Math.PI * 1.28 : Math.PI * 1.38);
+      ctx.stroke();
+      ctx.strokeStyle = '#6cf7ff';
+      ctx.lineWidth = 5 * fishArcAlpha + 2;
+      ctx.beginPath();
+      ctx.arc(-44, -6, 108, topDown ? Math.PI * 0.72 : Math.PI * 0.85, topDown ? Math.PI * 1.28 : Math.PI * 1.38);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.restore();
+  }
+
+  /** Horizontal gold-cyan target warning line during TRIDENT_THROW windup (0.60s). */
+  private drawPoseidonThrowTelegraph(
+    ctx: CanvasRenderingContext2D,
+    boss: BossState,
+    poseidon: PoseidonRenderState,
+    time: number
+  ): void {
+    if (poseidon.throwTargetLineAlpha <= 0.02) return;
+    const y = poseidon.throwTargetY;
+    const alpha = poseidon.throwTargetLineAlpha;
+    const pulse = 0.65 + 0.35 * Math.sin(time * 26);
+
+    ctx.save();
+    ctx.globalAlpha = alpha * pulse;
+    ctx.fillStyle = 'rgba(122, 240, 255, 0.14)';
+    ctx.fillRect(0, y - 14, boss.x - 40, 28);
+
+    ctx.strokeStyle = '#ffe875';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([16, 10]);
+    ctx.lineDashOffset = time * 180;
+    ctx.beginPath();
+    ctx.moveTo(boss.x - 52, y);
+    ctx.lineTo(12, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
+  }
+
+  /** Flying silver-steel Atlantean Trident streaking out & magnetically recalling to Poseidon's hand! */
+  private drawPoseidonThrownTrident(
+    ctx: CanvasRenderingContext2D,
+    poseidon: PoseidonRenderState,
+    ink: string,
+    time: number
+  ): void {
+    const tr = poseidon.thrownTrident;
+    if (!tr.active) return;
+
+    ctx.save();
+    ctx.translate(tr.x, tr.y);
+    const angle = tr.phase === 'returning' ? Math.atan2(tr.vy, tr.vx) + Math.PI : 0;
+    ctx.rotate(angle);
+
+    // High-speed cyan hydro-wake streak
+    const wakeGrad = ctx.createLinearGradient(-72, 0, 82, 0);
+    wakeGrad.addColorStop(0, 'rgba(175, 254, 255, 0.78)');
+    wakeGrad.addColorStop(0.5, 'rgba(64, 232, 255, 0.35)');
+    wakeGrad.addColorStop(1, 'rgba(30, 180, 220, 0)');
+    ctx.fillStyle = wakeGrad;
+    ctx.beginPath();
+    ctx.ellipse(6, 0, 74, 18 + Math.sin(time * 32) * 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Silver-steel shaft & 3-pronged head
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.2;
+    ctx.fillStyle = '#b4d6e6';
+    ctx.beginPath();
+    ctx.roundRect(-24, -4, 92, 8, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#e8bd4a';
+    ctx.fillRect(-26, -6, 10, 12);
+    ctx.strokeRect(-26, -6, 10, 12);
+
+    ctx.fillStyle = '#e8fcff';
+    ctx.beginPath();
+    ctx.moveTo(-24, -4);
+    ctx.quadraticCurveTo(-36, -24, -56, -18);
+    ctx.quadraticCurveTo(-42, -10, -38, -5);
+    ctx.lineTo(-68, 0);
+    ctx.lineTo(-38, 5);
+    ctx.quadraticCurveTo(-42, 10, -56, 18);
+    ctx.quadraticCurveTo(-36, 24, -24, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** EARTHSHAKER SLAM: Falling Greek marble ruin chunks with ceiling warning cracks! */
+  private drawPoseidonFallingRuins(
+    ctx: CanvasRenderingContext2D,
+    poseidon: PoseidonRenderState,
+    ink: string,
+    time: number
+  ): void {
+    for (let i = 0; i < poseidon.fallingRuins.length; i++) {
+      const r = poseidon.fallingRuins[i];
+      if (!r.active) continue;
+
+      ctx.save();
+      if (r.warningTimer > 0) {
+        const pulse = 0.55 + 0.45 * Math.sin(time * 24 + i);
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = 'rgba(122, 236, 255, 0.22)';
+        ctx.fillRect(r.x - r.width * 0.5, 0, r.width, VIRTUAL_HEIGHT - GROUND_HEIGHT);
+        ctx.strokeStyle = '#ffe875';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(r.x - 14, 18);
+        ctx.lineTo(r.x, 34);
+        ctx.lineTo(r.x + 14, 18);
+        ctx.stroke();
+      } else {
+        const flash = r.hitFlashTimer > 0;
+        ctx.translate(r.x, r.y);
+        ctx.rotate(r.rotation);
+        ctx.fillStyle = flash ? '#ffffff' : '#cfe9ed';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 3;
+        // Craggy fluted marble block fragment
+        ctx.beginPath();
+        ctx.moveTo(-r.width * 0.48, -r.height * 0.45);
+        ctx.lineTo(r.width * 0.44, -r.height * 0.5);
+        ctx.lineTo(r.width * 0.5, r.height * 0.36);
+        ctx.lineTo(r.width * 0.14, r.height * 0.5);
+        ctx.lineTo(-r.width * 0.46, r.height * 0.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        if (!flash) {
+          ctx.strokeStyle = 'rgba(28, 66, 82, 0.5)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-8, -r.height * 0.35);
+          ctx.lineTo(-8, r.height * 0.32);
+          ctx.moveTo(8, -r.height * 0.35);
+          ctx.lineTo(8, r.height * 0.32);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /** HYDRO_BUBBLES: Pressurized glowing cyan hydro-bubbles launched sequentially from Poseidon's palm! */
+  private drawPoseidonHydroBubbles(
+    ctx: CanvasRenderingContext2D,
+    poseidon: PoseidonRenderState,
+    ink: string,
+    time: number
+  ): void {
+    for (let i = 0; i < poseidon.hydroBubbles.length; i++) {
+      const b = poseidon.hydroBubbles[i];
+      if (!b.active) continue;
+      const flash = b.hitFlashTimer > 0;
+      const pulse = 1 + Math.sin(time * 12 + b.wobblePhase) * 0.06;
+
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.scale(pulse, pulse);
+
+      const aura = ctx.createRadialGradient(0, 0, b.radius * 0.2, 0, 0, b.radius * 1.65);
+      aura.addColorStop(0, 'rgba(180, 254, 255, 0.65)');
+      aura.addColorStop(0.55, 'rgba(54, 218, 245, 0.32)');
+      aura.addColorStop(1, 'rgba(20, 140, 200, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.radius * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = flash ? '#ffffff' : 'rgba(104, 236, 255, 0.62)';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner pressurized ring & glossy highlight
+      ctx.strokeStyle = 'rgba(235, 255, 255, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.radius * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(-b.radius * 0.34, -b.radius * 0.34, b.radius * 0.28, b.radius * 0.14, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
   }
 
   /**

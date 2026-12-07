@@ -3,6 +3,8 @@ export const VIRTUAL_HEIGHT = 540;
 export const FIXED_DT = 1 / 60;
 
 export const PLAYER_MAX_HP = 3;
+export const BOSS_PHASE1_HP = 5000;
+export const BOSS_PHASE2_HP = 10000;
 export const SUPER_SEGMENTS = 5;
 export const SUPER_SEGMENT_COST = 100;
 export const SUPER_MAX_CHARGE = SUPER_SEGMENTS * SUPER_SEGMENT_COST; // 500
@@ -167,6 +169,10 @@ export interface BossState {
   baseY: number;
   hp: number;
   maxHp: number;
+  phase: 1 | 2;
+  isTransitioning: boolean;
+  genericPhaseTimer: number;
+  genericPhaseDuration: number;
   immortal: boolean;
   hitFlashTimer: number;
   weakPointFlashTimer: number;
@@ -474,16 +480,73 @@ export type PoseidonPhaseState = 'PHASE_1' | 'AWAKENING' | 'PHASE_2';
 export type PoseidonAnimState =
   | 'ENTERING'
   | 'IDLE'
-  | 'COLUMN_SURGE'
-  | 'WHIRLPOOL_CAST'
+  | 'OBELISK_SUMMON'
+  | 'TRIDENT_THROW'
+  | 'EMPTY_HANDED'
+  | 'TRIDENT_CATCH'
   | 'FISH_COMMAND'
-  | 'TIDAL_WAVE_CAST'
-  | 'GEYSER_CALL'
-  | 'TORRENT_CALL'
-  | 'PHASE_2_AWAKEN'
+  | 'EARTHSHAKER_SLAM'
+  | 'HYDRO_BUBBLES'
+  | 'PHASE_2_TRANSITION'
   | 'DEFEATED';
 
+export type PoseidonAnimSubPhase =
+  | 'none'
+  | 'windup'
+  | 'action'
+  | 'recovery'
+  | 'stagger'
+  | 'coil'
+  | 'roar'
+  | 'resume';
+
 export type PoseidonSwarmDirection = 'tr_to_bl' | 'br_to_tl';
+
+export interface PoseidonThrownTrident {
+  active: boolean;
+  phase: 'outgoing' | 'hover' | 'returning';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  targetY: number;
+  hoverTimer: number;
+  age: number;
+}
+
+export interface PoseidonFallingRuin {
+  id: number;
+  active: boolean;
+  x: number;
+  y: number;
+  vy: number;
+  width: number;
+  height: number;
+  hp: number;
+  maxHp: number;
+  warningTimer: number;
+  maxWarning: number;
+  hitFlashTimer: number;
+  rotation: number;
+  vRot: number;
+  seed: number;
+}
+
+export interface PoseidonHydroBubble {
+  id: number;
+  active: boolean;
+  x: number;
+  y: number;
+  baseY: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  hitFlashTimer: number;
+  age: number;
+  wobblePhase: number;
+}
 
 export interface PoseidonFishLane {
   id: number;
@@ -591,22 +654,39 @@ export interface PoseidonVentBubble {
 export interface PoseidonRenderState {
   state: PoseidonPhaseState;
   animState: PoseidonAnimState;
-  animProgress: number; // 0..1 for active attack windup/release
+  animSubPhase: PoseidonAnimSubPhase;
+  animProgress: number; // 0..1 across full active animation
+  subPhaseProgress: number; // 0..1 within current windup/action/recovery or phase-2 sub-stage
   entranceProgress: number; // 0..1 arrival glide from right edge
-  abyssDarkness: number; // 0 (Phase 1) -> 1 (Phase 2 Abyss Wakens)
+  hasTridentInHand: boolean; // false while Trident Throw is flying (EMPTY_HANDED)
+  abyssDarkness: number; // 0 (Phase 1) -> 1 (Phase 2 Wrath of the Aegean)
   lightningFlash: number; // 0..1 distant muffled underwater surface lightning flash
   lightningX: number; // world X of distant surface lightning bolt
   runeGlow: number; // 0.35 (P1) -> 1.0 (P2 bright bioluminescent cyan)
   eyeGlow: number; // 0.45 (P1) -> 1.0 (P2 bright bioluminescent cyan)
-  currentSpeedMult: number; // 1.0 (P1) -> 1.8 (P2 raging whirlpool storm)
-  tridentAngle: number; // radians offset from rest pose
+  currentSpeedMult: number; // 1.0 (P1) -> 1.85 (P2 raging storm)
+  tridentAngle: number; // radians offset
   tridentThrust: number; // px forward thrust
   tridentGlow: number; // 0..1 glowing energy at trident prongs
   tridentTipX: number;
   tridentTipY: number;
   tailCoilPhase: number;
+  coilTightness: number; // 0..1 coiled tension during Earthshaker Windup / Phase 2 Coil
+  staggerFlash: boolean; // rapid subtle hit-flash during Phase 2 Stagger (0.0-0.5s)
+  roarIntensity: number; // 0..1 during Phase 2 Abyssal Roar (1.3-1.9s)
+  obeliskShockwaveProgress: number; // 0..1 horizontal cyan-white ring below tail
+  throwTargetLineAlpha: number; // 0..1 horizontal aim telegraph during TRIDENT_THROW windup
+  throwTargetY: number;
+  catchSparkProgress: number; // 0..1 metallic catch spark burst on TRIDENT_CATCH
+  fishSlashDir: PoseidonSwarmDirection;
+  fishSlashArcAlpha: number; // 0..1 fading cyan-gold diagonal motion crescent
+  slamImpactAlpha: number; // 0..1 bold comic impact lines during EARTHSHAKER_SLAM action
+  palmRingAlpha: number; // 0..1 glowing cyan palm ring during HYDRO_BUBBLES
   shockwaveProgress: number; // 0..1 expanding abyss shockwave during Phase 2 transition
   defeatDisintegrate: number; // 0..1 underwater bubble disintegration progress
+  thrownTrident: PoseidonThrownTrident;
+  fallingRuins: readonly PoseidonFallingRuin[];
+  hydroBubbles: readonly PoseidonHydroBubble[];
   whirlpools: readonly PoseidonWhirlpool[];
   geysers: readonly PoseidonGeyser[];
   torrents: readonly PoseidonTorrentCascade[];
@@ -642,6 +722,8 @@ export interface EngineStateSnapshot {
   superActive: boolean;
   bossHp: number;
   bossMaxHp: number;
+  bossPhase: 1 | 2;
+  bossTransitioning: boolean;
   bossImmortal: boolean;
   damageDealt: number;
   elapsedSeconds: number;

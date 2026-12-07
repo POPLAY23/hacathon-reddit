@@ -1,15 +1,20 @@
 import {
+  BOSS_PHASE2_HP,
   BossState,
   Particle,
   PlayerState,
   PoseidonAnimState,
+  PoseidonAnimSubPhase,
+  PoseidonFallingRuin,
   PoseidonFishEntity,
   PoseidonFishLane,
   PoseidonGeyser,
+  PoseidonHydroBubble,
   PoseidonPhaseState,
   PoseidonPlanktonSpec,
   PoseidonRenderState,
   PoseidonSwarmDirection,
+  PoseidonThrownTrident,
   PoseidonTorrentCascade,
   PoseidonVentBubble,
   PoseidonWhirlpool,
@@ -18,11 +23,10 @@ import {
   VIRTUAL_WIDTH,
 } from '../types';
 
-export const POSEIDON_REST_X = 690;
+export const POSEIDON_REST_X = 696;
 export const POSEIDON_REST_Y = 262;
 export const POSEIDON_ENTRANCE_START_X = VIRTUAL_WIDTH + 185;
-export const POSEIDON_ENTRANCE_DURATION = 1.15;
-export const POSEIDON_PHASE2_HP_RATIO = 0.5;
+export const POSEIDON_ENTRANCE_DURATION = 1.1;
 export const POSEIDON_ENDLESS_PHASE2_DAMAGE = 5000;
 
 export const POSEIDON_LEFT_VENT_X = 76;
@@ -31,30 +35,49 @@ export const POSEIDON_RIGHT_VENT_X = 916;
 export const POSEIDON_RIGHT_VENT_Y = 332;
 
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
-const AWAKEN_DURATION = 1.65;
 
-// Whirlpool Vortex constants (~8-10 hits in P1, 2 smaller vortices in P2)
-const WHIRLPOOL_RADIUS_P1 = 40;
-const WHIRLPOOL_RADIUS_P2 = 31;
-const WHIRLPOOL_PULL_RADIUS = 175;
-const WHIRLPOOL_MAX_HP_P1 = 234; // Exact 9 hits of 26-dmg main bullets (8-10 hits)
-const WHIRLPOOL_MAX_HP_P2 = 182; // Exact 7 hits per smaller Phase 2 vortex
+// Phase 2 Transition ("Wrath of the Aegean") — Exact 2.3s 4-stage timeline:
+// 0.0-0.5s Stagger -> 0.5-1.3s Coiling Power-Up -> 1.3-1.9s Abyssal Roar -> 1.9-2.3s Combat Resume
+const TRANSITION_STAGGER_END = 0.5;
+const TRANSITION_COIL_END = 1.3;
+const TRANSITION_ROAR_END = 1.9;
+const TRANSITION_TOTAL_DUR = 2.3;
 
-// Abyssal Geyser constants (0.8s warning directly beneath player -> 1.4s eruption)
-const GEYSER_WARNING_DUR = 0.8;
-const GEYSER_ERUPT_DURATION = 1.4;
-const GEYSER_WIDTH = 74;
+// Attack animation exact timings (Windup / Action / Recovery)
+const OBELISK_WINDUP = 0.35;
+const OBELISK_ACTION = 0.25;
+const OBELISK_RECOVERY = 0.30; // Total 0.90s
 
-// Trident Command — Diagonal Fish Swarm constants
-const FISH_COMMAND_TELEGRAPH = 0.7;
+const THROW_WINDUP = 0.60;
+const THROW_ACTION = 0.15; // Total 0.75s -> EMPTY_HANDED -> TRIDENT_CATCH (0.25s)
+const CATCH_DURATION = 0.25;
+
+const FISH_WINDUP = 0.40;
+const FISH_ACTION = 0.30;
+const FISH_RECOVERY = 0.30; // Total 1.00s
+
+const SLAM_WINDUP = 0.50;
+const SLAM_ACTION = 0.25;
+const SLAM_RECOVERY = 0.35; // Total 1.10s
+
+const BUBBLES_WINDUP = 0.30;
+const BUBBLES_ACTION = 0.35;
+const BUBBLES_RECOVERY = 0.25; // Total 0.90s
+
+// Fish swarm constants
 const FISH_LANE_WIDTH = 110;
 const FISH_LANE_WARNING = 0.6;
 const FISH_SWARM_SPAWN_WINDOW = 1.1;
 const FISH_SPEED_P1 = 340;
 const FISH_SPEED_P2 = 408; // +20% faster in Phase 2
-const FISH_HP = 36; // 1-2 main bullet hits (26 dmg each)
+const FISH_HP = 36;
 
-type PoseidonAttackKind = 'marble_column' | 'whirlpool' | 'fish_swarm' | 'tidal_wave' | 'geyser';
+type PoseidonMoveKind =
+  | 'obelisk_summon'
+  | 'trident_throw'
+  | 'fish_command'
+  | 'earthshaker_slam'
+  | 'hydro_bubbles';
 
 export interface PoseidonParticleRequest {
   x: number;
@@ -96,14 +119,19 @@ export interface PoseidonBehaviorCallbacks {
   onWhirlpoolCast: () => void;
   onWhirlpoolHit: () => void;
   onWhirlpoolBreak: (x: number, y: number) => void;
+  onTridentThrow: () => void;
+  onTridentCatch: () => void;
   onTridentCommand: () => void;
   onFishSwarmStart: () => void;
   onFishPop: () => void;
+  onEarthshakerSlam: () => void;
+  onHydroBubbleCast: () => void;
   onTidalWaveFire: () => void;
   onGeyserWarning: () => void;
   onGeyserErupt: () => void;
   onTorrentCascade: () => void;
   onAwakenStart: () => void;
+  onPhase2Roar: () => void;
   onAwakenComplete: () => void;
   onUnderwaterThunder: () => void;
   onDamagePlayer: () => void;
@@ -123,19 +151,27 @@ function easeInOutCubic(t: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
 export class PoseidonBehavior {
   private state: PoseidonPhaseState = 'PHASE_1';
   private animState: PoseidonAnimState = 'ENTERING';
+  private animSubPhase: PoseidonAnimSubPhase = 'none';
+  private animProgress = 0;
+  private subPhaseProgress = 0;
   private time = 0;
 
   private entranceTimer = 0;
   private entranceProgress = 1;
-  private awakenTimer = 0;
+  private transitionTimer = 0;
+  private roarTriggered = false;
   private shockwaveProgress = 0;
   private defeatDisintegrate = 0;
   private defeatBubbleAccum = 0;
 
-  // Atmospheric / Phase 2 ("Wrath of the Aegean") state
+  // Atmospheric / Phase 2 ("Wrath of the Aegean")
   private abyssDarkness = 0;
   private lightningFlash = 0;
   private lightningX = 480;
@@ -144,28 +180,44 @@ export class PoseidonBehavior {
   private eyeGlow = 0.48;
   private currentSpeedMult = 1.0;
 
-  // Trident choreography
+  // Per-pose visual telemetry
+  private hasTridentInHand = true;
   private tridentAngle = 0;
   private tridentThrust = 0;
-  private tridentGlow = 0;
-  private tridentTipX = POSEIDON_REST_X - 168;
-  private tridentTipY = POSEIDON_REST_Y + 42;
+  private tridentGlow = 0.25;
+  private tridentTipX = POSEIDON_REST_X - 150;
+  private tridentTipY = POSEIDON_REST_Y + 34;
   private tailCoilPhase = 0;
+  private coilTightness = 0;
+  private staggerFlash = false;
+  private roarIntensity = 0;
+  private obeliskShockwaveProgress = 0;
+  private throwTargetLineAlpha = 0;
+  private throwTargetY = 260;
+  private catchSparkProgress = 0;
+  private catchTimer = 0;
+  private emptyHandedTimer = 0;
+  private fishSlashDir: PoseidonSwarmDirection = 'tr_to_bl';
+  private fishSlashArcAlpha = 0;
+  private slamImpactAlpha = 0;
+  private palmRingAlpha = 0;
+  private hydroBubblesSpawned = 0;
+  private hydroBubblesTotal = 4;
 
-  // AI rotation loop
-  private attackCooldown = 0.95;
-  private activeAttack: PoseidonAttackKind | null = null;
-  private activeAttackTimer = 0;
-  private activeAttackWindup = 0.55;
-  private activeAttackDuration = 0.95;
-  private activeAttackReleased = false;
+  // Attack scheduler
+  private attackCooldown = 0.9;
+  private activeMove: PoseidonMoveKind | null = null;
+  private moveTimer = 0;
+  private moveActionTriggered = false;
   private rotationIndex = 0;
   private nextSwarmDir: PoseidonSwarmDirection = 'tr_to_bl';
   private pendingSecondFishLaneTimer = 0;
   private pendingSecondFishLaneDir: PoseidonSwarmDirection = 'br_to_tl';
-  private ambientTorrentCooldown = 7.2;
 
-  // Pre-allocated underwater hazards & environmental buffers
+  // Active Poseidon entities & pools
+  private thrownTrident: PoseidonThrownTrident;
+  private fallingRuins: PoseidonFallingRuin[] = [];
+  private hydroBubbles: PoseidonHydroBubble[] = [];
   private whirlpools: PoseidonWhirlpool[] = [];
   private geysers: PoseidonGeyser[] = [];
   private torrents: PoseidonTorrentCascade[] = [];
@@ -175,62 +227,69 @@ export class PoseidonBehavior {
   private ventBubbles: PoseidonVentBubble[] = [];
   private leftVentAccum = 0;
   private rightVentAccum = 0;
-  private whirlpoolSparkAccum = 0;
 
   constructor() {
-    this.whirlpools = this.createWhirlpoolPool();
-    this.geysers = this.createGeyserPool();
-    this.torrents = this.createTorrentPool();
+    this.thrownTrident = this.createEmptyTrident();
+    this.fallingRuins = this.createFallingRuinPool();
+    this.hydroBubbles = this.createHydroBubblePool();
+    this.whirlpools = [];
+    this.geysers = [];
+    this.torrents = [];
     this.fishLanes = this.createFishLanePool();
     this.fishSwarm = this.createFishSwarmPool();
     this.plankton = this.createPlanktonPool();
     this.ventBubbles = this.createVentBubblePool();
   }
 
-  private createWhirlpoolPool(): PoseidonWhirlpool[] {
-    return Array.from({ length: 4 }, (_, id) => ({
+  private createEmptyTrident(): PoseidonThrownTrident {
+    return {
+      active: false,
+      phase: 'outgoing',
+      x: POSEIDON_REST_X,
+      y: POSEIDON_REST_Y,
+      vx: 0,
+      vy: 0,
+      targetY: POSEIDON_REST_Y,
+      hoverTimer: 0,
+      age: 0,
+    };
+  }
+
+  private createFallingRuinPool(): PoseidonFallingRuin[] {
+    return Array.from({ length: 10 }, (_, id) => ({
+      id,
+      active: false,
+      x: 200,
+      y: -30,
+      vy: 0,
+      width: 44,
+      height: 40,
+      hp: 45,
+      maxHp: 45,
+      warningTimer: 0,
+      maxWarning: 0.55,
+      hitFlashTimer: 0,
+      rotation: 0,
+      vRot: 0,
+      seed: id * 17.3,
+    }));
+  }
+
+  private createHydroBubblePool(): PoseidonHydroBubble[] {
+    return Array.from({ length: 10 }, (_, id) => ({
       id,
       active: false,
       x: 0,
       y: 0,
-      vx: -70,
+      baseY: 0,
+      vx: -210,
       vy: 0,
-      radius: WHIRLPOOL_RADIUS_P1,
-      pullRadius: WHIRLPOOL_PULL_RADIUS,
-      hp: WHIRLPOOL_MAX_HP_P1,
-      maxHp: WHIRLPOOL_MAX_HP_P1,
+      radius: 20,
+      hp: 40,
+      maxHp: 40,
       hitFlashTimer: 0,
       age: 0,
-      spinAngle: 0,
-      phase2: false,
-    }));
-  }
-
-  private createGeyserPool(): PoseidonGeyser[] {
-    return Array.from({ length: 4 }, (_, id) => ({
-      id,
-      active: false,
-      x: 240,
-      width: GEYSER_WIDTH,
-      phase: 'warning',
-      timer: 0,
-      maxTimer: GEYSER_WARNING_DUR,
-      age: 0,
-      fromVent: false,
-    }));
-  }
-
-  private createTorrentPool(): PoseidonTorrentCascade[] {
-    return Array.from({ length: 2 }, (_, id) => ({
-      id,
-      active: false,
-      x: VIRTUAL_WIDTH + 80,
-      y: 36,
-      width: 132,
-      height: PLAY_FLOOR_Y - 36,
-      speed: 118,
-      pushForce: 185,
-      age: 0,
+      wobblePhase: id * 1.4,
     }));
   }
 
@@ -308,6 +367,7 @@ export class PoseidonBehavior {
     this.resetCommon(boss, false);
     this.entranceProgress = 1;
     this.animState = 'IDLE';
+    this.animSubPhase = 'none';
     boss.x = POSEIDON_REST_X;
     boss.baseY = POSEIDON_REST_Y;
     boss.y = POSEIDON_REST_Y;
@@ -319,6 +379,7 @@ export class PoseidonBehavior {
     this.entranceProgress = 0;
     this.entranceTimer = 0;
     this.animState = 'ENTERING';
+    this.animSubPhase = 'none';
     boss.x = POSEIDON_ENTRANCE_START_X;
     boss.baseY = POSEIDON_REST_Y;
     boss.y = POSEIDON_REST_Y;
@@ -327,8 +388,12 @@ export class PoseidonBehavior {
 
   private resetCommon(boss: BossState, clearEnvParticles: boolean): void {
     this.state = 'PHASE_1';
+    this.animSubPhase = 'none';
+    this.animProgress = 0;
+    this.subPhaseProgress = 0;
     this.time = 0;
-    this.awakenTimer = 0;
+    this.transitionTimer = 0;
+    this.roarTriggered = false;
     this.shockwaveProgress = 0;
     this.defeatDisintegrate = 0;
     this.defeatBubbleAccum = 0;
@@ -341,22 +406,33 @@ export class PoseidonBehavior {
     this.eyeGlow = 0.48;
     this.currentSpeedMult = 1.0;
 
+    this.hasTridentInHand = true;
     this.tridentAngle = 0;
     this.tridentThrust = 0;
-    this.tridentGlow = 0;
+    this.tridentGlow = 0.25;
     this.tailCoilPhase = 0;
+    this.coilTightness = 0;
+    this.staggerFlash = false;
+    this.roarIntensity = 0;
+    this.obeliskShockwaveProgress = 0;
+    this.throwTargetLineAlpha = 0;
+    this.throwTargetY = POSEIDON_REST_Y;
+    this.catchSparkProgress = 0;
+    this.catchTimer = 0;
+    this.emptyHandedTimer = 0;
+    this.fishSlashArcAlpha = 0;
+    this.slamImpactAlpha = 0;
+    this.palmRingAlpha = 0;
 
     this.attackCooldown = 0.85;
-    this.activeAttack = null;
-    this.activeAttackTimer = 0;
-    this.activeAttackReleased = false;
+    this.activeMove = null;
+    this.moveTimer = 0;
+    this.moveActionTriggered = false;
     this.rotationIndex = 0;
     this.nextSwarmDir = 'tr_to_bl';
     this.pendingSecondFishLaneTimer = 0;
-    this.ambientTorrentCooldown = 7.2;
     this.leftVentAccum = 0;
     this.rightVentAccum = 0;
-    this.whirlpoolSparkAccum = 0;
 
     this.clearActiveAttacks();
     if (clearEnvParticles) {
@@ -366,26 +442,22 @@ export class PoseidonBehavior {
   }
 
   public clearActiveAttacks(): void {
-    this.activeAttack = null;
-    this.activeAttackTimer = 0;
-    this.activeAttackReleased = false;
+    this.activeMove = null;
+    this.moveTimer = 0;
+    this.moveActionTriggered = false;
     this.pendingSecondFishLaneTimer = 0;
-    for (const w of this.whirlpools) {
-      w.active = false;
-      w.hitFlashTimer = 0;
-    }
-    for (const g of this.geysers) {
-      g.active = false;
-    }
-    for (const t of this.torrents) {
-      t.active = false;
-    }
-    for (const lane of this.fishLanes) {
-      lane.active = false;
-    }
-    for (const f of this.fishSwarm) {
-      f.active = false;
-    }
+    this.hasTridentInHand = true;
+    this.throwTargetLineAlpha = 0;
+    this.fishSlashArcAlpha = 0;
+    this.slamImpactAlpha = 0;
+    this.palmRingAlpha = 0;
+    this.obeliskShockwaveProgress = 0;
+    this.catchSparkProgress = 0;
+    this.thrownTrident.active = false;
+    for (const r of this.fallingRuins) r.active = false;
+    for (const b of this.hydroBubbles) b.active = false;
+    for (const lane of this.fishLanes) lane.active = false;
+    for (const f of this.fishSwarm) f.active = false;
   }
 
   public clearUnderwaterParticleBuffers(): void {
@@ -408,14 +480,6 @@ export class PoseidonBehavior {
     return this.state === 'PHASE_2';
   }
 
-  public isEntering(): boolean {
-    return this.entranceProgress < 1;
-  }
-
-  /**
-   * Distinct secondary hitbox for Poseidon's massive coiled lower serpent tail.
-   * Registers damage normally while ignoring standard knockback/flinch.
-   */
   public isPointOnCoiledTail(boss: BossState, x: number, y: number, radius: number): boolean {
     const tailCircles: readonly [number, number, number][] = [
       [boss.x - 16, boss.y + 82, 44],
@@ -431,16 +495,49 @@ export class PoseidonBehavior {
     return false;
   }
 
+  /**
+   * Triggered automatically when Poseidon's Phase 1 5,000 HP hits 0 (or 5k damage in Endless Fury)!
+   */
   public triggerPhase2Awakening(boss: BossState, cb: PoseidonBehaviorCallbacks): boolean {
     if (this.state !== 'PHASE_1') return false;
     this.state = 'AWAKENING';
-    this.animState = 'PHASE_2_AWAKEN';
-    this.awakenTimer = 0;
+    this.animState = 'PHASE_2_TRANSITION';
+    this.animSubPhase = 'stagger';
+    this.transitionTimer = 0;
+    this.roarTriggered = false;
     this.shockwaveProgress = 0;
+    this.coilTightness = 0;
+    this.roarIntensity = 0;
+    this.staggerFlash = false;
     this.clearActiveAttacks();
+
+    boss.phase = 2;
+    boss.isTransitioning = true;
     boss.enraged = true;
-    cb.addShake(10);
-    cb.setFlashAlpha(0.32);
+    if (!boss.immortal) {
+      boss.maxHp = BOSS_PHASE2_HP;
+      boss.hp = 0;
+    }
+
+    // Initial stagger bubble burst + clear lingering telegraphs
+    for (let i = 0; i < 14; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 110;
+      cb.spawnParticle({
+        x: boss.x + (Math.random() - 0.5) * 50,
+        y: boss.y - 20 + (Math.random() - 0.5) * 50,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 65,
+        size: 5 + Math.random() * 6,
+        life: 0.45 + Math.random() * 0.25,
+        color: '#a8f6ff',
+        shape: 'bubble',
+        outline: true,
+        gravity: -85,
+      });
+    }
+
+    cb.addShake(7);
     cb.onAwakenStart();
     return true;
   }
@@ -448,12 +545,16 @@ export class PoseidonBehavior {
   public updatePreview(dt: number, boss: BossState): void {
     this.time += dt;
     this.tailCoilPhase += dt * 2.1;
+    this.animState = 'IDLE';
+    this.animSubPhase = 'none';
+    this.hasTridentInHand = true;
     boss.x = POSEIDON_REST_X;
     boss.baseY = POSEIDON_REST_Y;
-    boss.y = boss.baseY + Math.sin(this.time * 1.55) * 16;
-    this.tridentAngle = Math.sin(this.time * 1.4) * 0.05;
+    // Exact ±10px hover on 2.4s sine cycle
+    boss.y = boss.baseY + Math.sin(this.time * ((Math.PI * 2) / 2.4)) * 10;
+    this.tridentAngle = Math.sin(this.time * 1.4) * 0.04;
     this.tridentThrust = 0;
-    this.tridentGlow = 0.28 + 0.15 * Math.sin(this.time * 3.2);
+    this.tridentGlow = 0.24 + 0.12 * Math.sin(this.time * 3.0);
     this.syncTridentTip(boss);
     this.updateAmbientUnderwater(dt, false, null);
   }
@@ -461,6 +562,7 @@ export class PoseidonBehavior {
   public updateDefeat(dt: number, boss: BossState, cb: PoseidonBehaviorCallbacks): void {
     this.time += dt;
     this.animState = 'DEFEATED';
+    this.animSubPhase = 'none';
     this.defeatDisintegrate = Math.min(1, this.defeatDisintegrate + dt / 1.5);
     this.tailCoilPhase += dt * 5.2;
     this.clearActiveAttacks();
@@ -511,356 +613,794 @@ export class PoseidonBehavior {
   ): void {
     this.time += dt;
     const isP2 = this.state === 'PHASE_2';
-    this.tailCoilPhase += dt * (isP2 ? 3.2 : 2.1);
+    this.tailCoilPhase += dt * (isP2 ? 3.5 : 2.1);
+
+    // Decay transient VFX arcs/rings cleanly
+    if (this.obeliskShockwaveProgress > 0) {
+      this.obeliskShockwaveProgress = Math.min(1, this.obeliskShockwaveProgress + dt * 2.5);
+      if (this.obeliskShockwaveProgress >= 1) this.obeliskShockwaveProgress = 0;
+    }
+    if (this.fishSlashArcAlpha > 0) {
+      this.fishSlashArcAlpha = Math.max(0, this.fishSlashArcAlpha - dt * 2.4);
+    }
+    if (this.slamImpactAlpha > 0) {
+      this.slamImpactAlpha = Math.max(0, this.slamImpactAlpha - dt * 3.2);
+    }
+    if (this.catchSparkProgress > 0) {
+      this.catchSparkProgress = Math.min(1, this.catchSparkProgress + dt * 4.5);
+      if (this.catchSparkProgress >= 1) this.catchSparkProgress = 0;
+    }
 
     this.updateAmbientUnderwater(dt, isP2, cb);
 
-    // 1. Smooth off-screen entrance onto the right side (x ~ 680-690)
+    // 1. Entrance glide
     if (this.entranceProgress < 1) {
       this.entranceTimer += dt;
       this.entranceProgress = clamp01(this.entranceTimer / POSEIDON_ENTRANCE_DURATION);
       const eased = easeOutCubic(this.entranceProgress);
       boss.x = POSEIDON_ENTRANCE_START_X + (POSEIDON_REST_X - POSEIDON_ENTRANCE_START_X) * eased;
       boss.baseY = POSEIDON_REST_Y;
-      boss.y = boss.baseY + Math.sin(this.time * 1.7) * 16;
+      boss.y = boss.baseY + Math.sin(this.time * ((Math.PI * 2) / 2.4)) * 10;
       this.animState = this.entranceProgress < 1 ? 'ENTERING' : 'IDLE';
-      this.tridentAngle = (1 - eased) * -0.22;
-      this.tridentThrust = 0;
-      this.tridentGlow = 0.35;
+      this.animSubPhase = 'none';
       this.syncTridentTip(boss);
       return;
     }
 
-    // Gentle vertical sine-wave bob
-    const bobAmp = isP2 ? 22 : 16;
-    const bobFreq = isP2 ? 2.1 : 1.55;
-    boss.x = POSEIDON_REST_X + Math.sin(this.time * 0.95) * (isP2 ? 10 : 6);
-    boss.baseY = POSEIDON_REST_Y;
-    boss.y = boss.baseY + Math.sin(this.time * bobFreq) * bobAmp;
-
-    // 2. Phase 2 Awakening Sequence ("Wrath of the Aegean")
+    // 2. Phase 2 Transition Animation ("Wrath of the Aegean" — exact 2.3s!)
     if (this.state === 'AWAKENING') {
-      this.updateAwakening(dt, boss, cb);
+      this.updatePhase2Transition(dt, boss, cb);
       this.syncTridentTip(boss);
       return;
     }
 
     if (this.shockwaveProgress > 0 && this.shockwaveProgress < 1) {
-      this.shockwaveProgress = Math.min(1, this.shockwaveProgress + dt * 2.1);
+      this.shockwaveProgress = Math.min(1, this.shockwaveProgress + dt * 2.0);
       if (this.shockwaveProgress >= 1) this.shockwaveProgress = 0;
     }
 
-    // 3. Delayed second diagonal lane for Phase 2 Crossing X-Pattern Fish Swarm (0.6s after first lane)
+    // Idle hover baseline: ±10px over 2.4s cycle (faster & punchier in Phase 2!)
+    const hoverPeriod = isP2 ? 1.85 : 2.4;
+    const hoverAmp = isP2 ? 12 : 10;
+    boss.baseY = POSEIDON_REST_Y;
+    boss.x = POSEIDON_REST_X;
+    boss.y = boss.baseY + Math.sin(this.time * ((Math.PI * 2) / hoverPeriod)) * hoverAmp;
+
+    // 3. Delayed second diagonal lane for Phase 2 Crossing X-Pattern Fish Swarm (0.6s after first)
     if (this.pendingSecondFishLaneTimer > 0) {
       this.pendingSecondFishLaneTimer -= dt;
       if (this.pendingSecondFishLaneTimer <= 0) {
-        this.activateFishLane(this.pendingSecondFishLaneDir, true, cb);
+        this.activateFishLane(this.pendingSecondFishLaneDir, true);
       }
     }
 
-    // 4. Update all active hazards (Whirlpools, Geysers, Diagonal Fish Swarm & Lanes, Torrents)
-    this.updateWhirlpools(dt, player, cb);
-    this.updateGeysers(dt, player, cb);
+    // 4. Update all active projectiles & hazards
+    this.updateThrownTrident(dt, boss, player, cb);
+    this.updateFallingRuins(dt, player, cb);
+    this.updateHydroBubbles(dt, player, cb);
     this.updateFishLanesAndSwarm(dt, player, cb);
-    this.updateTorrents(dt, player);
 
-    // Subtle Phase 2 periodic water current wash
-    if (isP2) {
-      this.ambientTorrentCooldown -= dt;
-      if (this.ambientTorrentCooldown <= 0) {
-        this.ambientTorrentCooldown = 7.4 + Math.random() * 2.4;
-        this.spawnTorrentCascade(cb);
+    // 5. Animation State Machine Update (Zero stuck frames!)
+    if (this.animState === 'EMPTY_HANDED') {
+      this.emptyHandedTimer += dt;
+      this.animSubPhase = 'action';
+      this.subPhaseProgress = clamp01(this.emptyHandedTimer / 1.4);
+      // Magnetic recall sparks orbiting Poseidon's open right palm!
+      if (Math.random() < 0.45) {
+        const ang = Math.random() * Math.PI * 2;
+        cb.spawnParticle({
+          x: boss.x - 42 + Math.cos(ang) * 20,
+          y: boss.y - 8 + Math.sin(ang) * 20,
+          vx: -Math.cos(ang) * 45,
+          vy: -Math.sin(ang) * 45,
+          size: 3.5 + Math.random() * 2.5,
+          life: 0.22,
+          color: '#7ae5ff',
+          shape: 'spark',
+        });
       }
-    }
-
-    // 5. Coordinated Boss Moveset Loop around Marble Column Walls
-    const speedRate = isP2 ? 1.24 : 1.0;
-    if (this.activeAttack !== null) {
-      this.updateActiveAttack(dt, boss, player, isP2, cb);
+      // Safety fallback if trident somehow finished without triggering catch
+      if (!this.thrownTrident.active || this.emptyHandedTimer > 3.2) {
+        this.enterTridentCatch(boss, cb);
+      }
+    } else if (this.animState === 'TRIDENT_CATCH') {
+      this.catchTimer += dt;
+      this.animSubPhase = 'recovery';
+      this.subPhaseProgress = clamp01(this.catchTimer / CATCH_DURATION);
+      this.animProgress = this.subPhaseProgress;
+      if (this.catchTimer >= CATCH_DURATION) {
+        this.finishMoveToIdle(isP2);
+      }
+    } else if (this.activeMove !== null) {
+      this.updateActiveMove(dt, boss, player, isP2, cb);
     } else {
+      // Clean IDLE state
       this.animState = 'IDLE';
-      this.tridentAngle += (Math.sin(this.time * 1.6) * 0.05 - this.tridentAngle) * Math.min(1, dt * 8);
-      this.tridentThrust += (0 - this.tridentThrust) * Math.min(1, dt * 8);
-      this.tridentGlow += ((isP2 ? 0.52 : 0.22) - this.tridentGlow) * Math.min(1, dt * 6);
+      this.animSubPhase = 'none';
+      this.animProgress = 0;
+      this.subPhaseProgress = 0;
+      this.hasTridentInHand = true;
+      this.coilTightness = Math.max(0, this.coilTightness - dt * 4);
+      this.palmRingAlpha = Math.max(0, this.palmRingAlpha - dt * 5);
+      this.throwTargetLineAlpha = Math.max(0, this.throwTargetLineAlpha - dt * 6);
+      this.tridentGlow = isP2 ? 0.85 : 0.24 + 0.1 * Math.sin(this.time * 3);
 
-      this.attackCooldown -= dt * speedRate;
+      const cadence = isP2 ? 1.25 : 1.0;
+      this.attackCooldown -= dt * cadence;
       if (this.attackCooldown <= 0) {
-        this.startNextAttack(isP2, cb);
+        this.startNextMove(player, isP2, cb);
       }
     }
 
     this.syncTridentTip(boss);
   }
 
-  private updateAwakening(dt: number, boss: BossState, cb: PoseidonBehaviorCallbacks): void {
-    this.awakenTimer += dt;
-    const p = clamp01(this.awakenTimer / AWAKEN_DURATION);
-    const eased = easeInOutCubic(p);
+  /**
+   * 4-stage 2.3s Phase 2 Transition ("Wrath of the Aegean"):
+   *   0.0 - 0.5s: Stagger (recoil 25px back, clutching chest, subtle rapid hit-flashes, bubble burst)
+   *   0.5 - 1.3s: Coiling Power-Up (tight serpent coil, head dropped, swirling cyan streaks, HP refill starts)
+   *   1.3 - 1.9s: Abyssal Roar & Eruption (head back, trident thrust straight up, 8px shake, shockwave, storm!)
+   *   1.9 - 2.3s: Combat Resume (HP reaches 10,000, snaps into aggressive Phase 2 IDLE!)
+   */
+  private updatePhase2Transition(
+    dt: number,
+    boss: BossState,
+    cb: PoseidonBehaviorCallbacks
+  ): void {
+    this.transitionTimer += dt;
+    const t = this.transitionTimer;
+    this.animState = 'PHASE_2_TRANSITION';
+    this.animProgress = clamp01(t / TRANSITION_TOTAL_DUR);
+    this.hasTridentInHand = true;
 
-    this.abyssDarkness = eased;
-    this.runeGlow = 0.38 + 0.62 * eased;
-    this.eyeGlow = 0.48 + 0.52 * eased;
-    this.currentSpeedMult = 1.0 + 0.85 * eased;
-    this.tridentAngle = -0.68 * Math.sin(Math.min(1, p * 1.25) * Math.PI * 0.5);
-    this.tridentThrust = -10 * eased;
-    this.tridentGlow = 0.45 + 0.55 * Math.sin(p * Math.PI);
+    boss.baseY = POSEIDON_REST_Y;
+    boss.y = boss.baseY + Math.sin(this.time * 3.2) * 5;
 
-    if (Math.abs(p - 0.28) < 0.02 || Math.abs(p - 0.66) < 0.02) {
-      this.lightningFlash = 1.0;
-      this.lightningX = 240 + Math.random() * 480;
-      cb.onUnderwaterThunder();
-      cb.addShake(7);
-    }
+    if (t < TRANSITION_STAGGER_END) {
+      // Stage 1: Stagger (0.0s - 0.5s)
+      const p = clamp01(t / TRANSITION_STAGGER_END);
+      this.animSubPhase = 'stagger';
+      this.subPhaseProgress = p;
+      this.staggerFlash = Math.floor(t * 16) % 2 === 0;
+      this.coilTightness = 0;
+      this.roarIntensity = 0;
+      // Recoil 25px backward
+      boss.x = POSEIDON_REST_X + Math.sin(Math.min(1, p * 1.4) * Math.PI * 0.5) * 25;
+      if (Math.random() < 0.35) {
+        cb.spawnParticle({
+          x: boss.x - 12 + (Math.random() - 0.5) * 40,
+          y: boss.y - 30 + (Math.random() - 0.5) * 40,
+          vx: (Math.random() - 0.5) * 60,
+          vy: -70 - Math.random() * 55,
+          size: 4 + Math.random() * 5,
+          life: 0.4,
+          color: '#b8f7ff',
+          shape: 'bubble',
+          outline: true,
+        });
+      }
+    } else if (t < TRANSITION_COIL_END) {
+      // Stage 2: Coiling Power-Up (0.5s - 1.3s)
+      const p = clamp01((t - TRANSITION_STAGGER_END) / (TRANSITION_COIL_END - TRANSITION_STAGGER_END));
+      const eased = easeInOutCubic(p);
+      this.animSubPhase = 'coil';
+      this.subPhaseProgress = p;
+      this.staggerFlash = false;
+      this.coilTightness = eased;
+      this.roarIntensity = 0;
+      boss.x = lerp(POSEIDON_REST_X + 25, POSEIDON_REST_X + 8, eased);
+      this.abyssDarkness = eased * 0.45;
+      this.runeGlow = lerp(0.38, 0.72, eased);
+      this.eyeGlow = lerp(0.48, 0.8, eased);
+      this.tridentGlow = lerp(0.35, 0.78, eased);
 
-    if (Math.random() < 0.55) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 135 + Math.random() * 75;
-      const sx = boss.x + Math.cos(ang) * dist;
-      const sy = boss.y + Math.sin(ang) * dist;
-      cb.spawnParticle({
-        x: sx,
-        y: sy,
-        vx: (boss.x - sx) * 2.1,
-        vy: (boss.y - sy) * 2.1 - 35,
-        size: 5 + Math.random() * 6,
-        life: 0.42,
-        color: Math.random() < 0.6 ? '#4ef7ff' : '#85ffbd',
-        shape: 'bubble',
-        outline: true,
-      });
-    }
+      // Smoothly begin refilling HUD boss HP bar toward 10,000 HP (0 -> 5,500)
+      if (!boss.immortal) {
+        boss.maxHp = BOSS_PHASE2_HP;
+        boss.hp = Math.round(lerp(0, BOSS_PHASE2_HP * 0.55, eased));
+      }
 
-    if (p >= 0.72 && this.shockwaveProgress === 0) {
-      this.shockwaveProgress = 0.02;
-      cb.setFlashAlpha(0.42);
-      cb.addShake(12);
-      cb.spawnExplosion(boss.x - 10, boss.y - 12, '#4ef7ff', 24);
-    }
-    if (this.shockwaveProgress > 0) {
-      this.shockwaveProgress = Math.min(1, this.shockwaveProgress + dt * 2.2);
-    }
+      // Swirling cyan-blue water streaks gathering inward toward Poseidon's body!
+      if (Math.random() < 0.72) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 130 + Math.random() * 85;
+        const sx = boss.x + Math.cos(ang) * dist;
+        const sy = boss.y + Math.sin(ang) * dist;
+        cb.spawnParticle({
+          x: sx,
+          y: sy,
+          vx: (boss.x - sx) * 2.5,
+          vy: (boss.y - sy) * 2.5,
+          size: 4.5 + Math.random() * 5.5,
+          life: 0.36,
+          color: Math.random() < 0.6 ? '#4ef7ff' : '#a8fcff',
+          shape: 'bubble',
+          outline: true,
+        });
+      }
+    } else if (t < TRANSITION_ROAR_END) {
+      // Stage 3: Abyssal Roar & Eruption (1.3s - 1.9s)
+      const p = clamp01((t - TRANSITION_COIL_END) / (TRANSITION_ROAR_END - TRANSITION_COIL_END));
+      const eased = easeOutCubic(p);
+      this.animSubPhase = 'roar';
+      this.subPhaseProgress = p;
+      this.staggerFlash = false;
+      this.coilTightness = Math.max(0, 1 - p * 1.6);
+      this.roarIntensity = Math.sin(Math.min(1, p * 1.15) * Math.PI * 0.75);
+      boss.x = POSEIDON_REST_X + Math.sin(t * 42) * 3;
 
-    if (this.awakenTimer >= AWAKEN_DURATION) {
+      if (!this.roarTriggered) {
+        this.roarTriggered = true;
+        this.shockwaveProgress = 0.02;
+        this.lightningFlash = 1.0;
+        this.lightningX = 360 + Math.random() * 240;
+        cb.setFlashAlpha(0.45);
+        cb.addShake(8); // 8px screen shake!
+        cb.onPhase2Roar();
+        cb.onUnderwaterThunder();
+        cb.spawnExplosion(boss.x - 10, boss.y - 36, '#5cf4ff', 28);
+      }
+
+      if (p < 0.66) {
+        cb.addShake(8); // Sustain 8px shake across 0.4s of roar apex
+      }
+
+      this.abyssDarkness = lerp(0.45, 1.0, eased);
+      this.runeGlow = lerp(0.72, 1.0, eased);
+      this.eyeGlow = 1.0;
+      this.tridentGlow = 1.0;
+      this.currentSpeedMult = lerp(1.0, 1.85, eased);
+      this.shockwaveProgress = clamp01(p * 1.12);
+
+      if (!boss.immortal) {
+        boss.maxHp = BOSS_PHASE2_HP;
+        boss.hp = Math.round(lerp(BOSS_PHASE2_HP * 0.55, BOSS_PHASE2_HP * 0.94, eased));
+      }
+    } else if (t < TRANSITION_TOTAL_DUR) {
+      // Stage 4: Combat Resume (1.9s - 2.3s)
+      const p = clamp01((t - TRANSITION_ROAR_END) / (TRANSITION_TOTAL_DUR - TRANSITION_ROAR_END));
+      const eased = easeInOutCubic(p);
+      this.animSubPhase = 'resume';
+      this.subPhaseProgress = p;
+      this.staggerFlash = false;
+      this.coilTightness = 0;
+      this.roarIntensity = Math.max(0, 1 - p * 2.2);
+      boss.x = POSEIDON_REST_X;
+      this.abyssDarkness = 1.0;
+      this.runeGlow = 1.0;
+      this.eyeGlow = 1.0;
+      this.tridentGlow = 0.88;
+      this.currentSpeedMult = 1.85;
+      this.shockwaveProgress = 0;
+
+      if (!boss.immortal) {
+        boss.maxHp = BOSS_PHASE2_HP;
+        boss.hp = Math.round(lerp(BOSS_PHASE2_HP * 0.94, BOSS_PHASE2_HP, eased));
+      }
+    } else {
+      // Transition complete -> Enter aggressive Phase 2 (10,000 HP)!
       this.state = 'PHASE_2';
       this.animState = 'IDLE';
-      this.abyssDarkness = 1;
-      this.runeGlow = 1;
-      this.eyeGlow = 1;
+      this.animSubPhase = 'none';
+      this.animProgress = 0;
+      this.subPhaseProgress = 0;
+      this.abyssDarkness = 1.0;
+      this.runeGlow = 1.0;
+      this.eyeGlow = 1.0;
+      this.tridentGlow = 0.88;
       this.currentSpeedMult = 1.85;
-      this.attackCooldown = 0.65;
-      this.ambientTorrentCooldown = 4.2;
-      this.rotationIndex = 0; // Lead Phase 2 with Faster Marble Column Surge -> Double Vortex -> X Fish Swarm!
+      this.coilTightness = 0;
+      this.roarIntensity = 0;
+      this.staggerFlash = false;
+      this.shockwaveProgress = 0;
+      boss.phase = 2;
+      boss.isTransitioning = false;
+      boss.enraged = true;
+      if (!boss.immortal) {
+        boss.maxHp = BOSS_PHASE2_HP;
+        boss.hp = BOSS_PHASE2_HP;
+      }
+      this.attackCooldown = 0.55;
+      this.rotationIndex = 0;
       cb.onAwakenComplete();
     }
   }
 
-  private startNextAttack(isP2: boolean, cb: PoseidonBehaviorCallbacks): void {
-    // Cycle smoothly around Marble Column walls so every threat interacts with destructible columns!
-    const seq: readonly PoseidonAttackKind[] = isP2
-      ? ['marble_column', 'whirlpool', 'fish_swarm', 'marble_column', 'tidal_wave', 'geyser']
-      : ['marble_column', 'whirlpool', 'fish_swarm', 'marble_column', 'tidal_wave', 'geyser'];
-
+  private startNextMove(
+    player: PlayerState,
+    isP2: boolean,
+    cb: PoseidonBehaviorCallbacks
+  ): void {
+    const seq: readonly PoseidonMoveKind[] = [
+      'obelisk_summon',
+      'trident_throw',
+      'fish_command',
+      'obelisk_summon',
+      'earthshaker_slam',
+      'hydro_bubbles',
+    ];
     const chosen = seq[this.rotationIndex % seq.length];
     this.rotationIndex += 1;
 
-    this.activeAttack = chosen;
-    this.activeAttackTimer = 0;
-    this.activeAttackReleased = false;
-
-    const invRate = isP2 ? 0.84 : 1.0;
+    this.activeMove = chosen;
+    this.moveTimer = 0;
+    this.moveActionTriggered = false;
+    this.animProgress = 0;
+    this.subPhaseProgress = 0;
+    this.animSubPhase = 'windup';
 
     switch (chosen) {
-      case 'marble_column':
-        this.animState = 'COLUMN_SURGE';
-        this.activeAttackWindup = 0.42 * invRate;
-        this.activeAttackDuration = 0.76 * invRate;
-        cb.addShake(3.5);
+      case 'obelisk_summon':
+        this.animState = 'OBELISK_SUMMON';
         break;
-      case 'whirlpool':
-        this.animState = 'WHIRLPOOL_CAST';
-        this.activeAttackWindup = 0.56 * invRate;
-        this.activeAttackDuration = 0.94 * invRate;
-        cb.onWhirlpoolCast();
+      case 'trident_throw':
+        this.animState = 'TRIDENT_THROW';
+        this.throwTargetY = Math.max(76, Math.min(PLAY_FLOOR_Y - 68, player.y));
         break;
-      case 'fish_swarm':
+      case 'fish_command':
         this.animState = 'FISH_COMMAND';
-        // 0.7s sharp diagonal trident command animation + immediate 0.6s diagonal lane warning!
-        this.activeAttackWindup = FISH_COMMAND_TELEGRAPH * (isP2 ? 0.85 : 1.0);
-        this.activeAttackDuration = 1.05 * (isP2 ? 0.88 : 1.0);
+        this.fishSlashDir = isP2 ? 'tr_to_bl' : this.nextSwarmDir;
+        this.nextSwarmDir = this.fishSlashDir === 'tr_to_bl' ? 'br_to_tl' : 'tr_to_bl';
         cb.onTridentCommand();
-        this.beginFishSwarmCommand(isP2, cb);
         break;
-      case 'tidal_wave':
-        this.animState = 'TIDAL_WAVE_CAST';
-        this.activeAttackWindup = 0.52 * invRate;
-        this.activeAttackDuration = 0.9 * invRate;
+      case 'earthshaker_slam':
+        this.animState = 'EARTHSHAKER_SLAM';
         break;
-      case 'geyser':
-        this.animState = 'GEYSER_CALL';
-        this.activeAttackWindup = 0.42 * invRate;
-        this.activeAttackDuration = 0.8 * invRate;
+      case 'hydro_bubbles':
+        this.animState = 'HYDRO_BUBBLES';
+        this.hydroBubblesSpawned = 0;
+        this.hydroBubblesTotal = isP2 ? 5 : 4;
         break;
     }
   }
 
-  private updateActiveAttack(
+  private updateActiveMove(
     dt: number,
     boss: BossState,
     player: PlayerState,
     isP2: boolean,
     cb: PoseidonBehaviorCallbacks
   ): void {
-    this.activeAttackTimer += dt;
-    const windupP = clamp01(this.activeAttackTimer / Math.max(0.01, this.activeAttackWindup));
-    const releaseP = clamp01(
-      (this.activeAttackTimer - this.activeAttackWindup) /
-        Math.max(0.01, this.activeAttackDuration - this.activeAttackWindup)
-    );
+    this.moveTimer += dt;
+    const t = this.moveTimer;
 
-    switch (this.activeAttack) {
-      case 'marble_column': {
-        // Slams trident downward to raise a vertical Sunken Greek Marble Column wall!
-        if (!this.activeAttackReleased) {
-          this.tridentAngle = -0.34 * Math.sin(windupP * Math.PI * 0.5) + 0.58 * easeOutCubic(windupP);
-          this.tridentThrust = 14 * windupP;
-          this.tridentGlow = 0.35 + 0.65 * windupP;
+    switch (this.activeMove) {
+      case 'obelisk_summon': {
+        // Windup 0.35s -> Action 0.25s -> Recovery 0.30s (Total 0.90s)
+        const total = OBELISK_WINDUP + OBELISK_ACTION + OBELISK_RECOVERY;
+        this.animProgress = clamp01(t / total);
+
+        if (t < OBELISK_WINDUP) {
+          this.animSubPhase = 'windup';
+          this.subPhaseProgress = clamp01(t / OBELISK_WINDUP);
+          this.tridentGlow = 0.4 + 0.6 * this.subPhaseProgress;
+        } else if (t < OBELISK_WINDUP + OBELISK_ACTION) {
+          this.animSubPhase = 'action';
+          this.subPhaseProgress = clamp01((t - OBELISK_WINDUP) / OBELISK_ACTION);
+          this.tridentGlow = 1.0;
+          if (!this.moveActionTriggered) {
+            this.moveActionTriggered = true;
+            this.obeliskShockwaveProgress = 0.02;
+            cb.addShake(6);
+            cb.onSummonMarbleColumn(isP2 ? 1.2 : 1.0);
+          }
+        } else if (t < total) {
+          this.animSubPhase = 'recovery';
+          this.subPhaseProgress = clamp01((t - OBELISK_WINDUP - OBELISK_ACTION) / OBELISK_RECOVERY);
+          this.tridentGlow = lerp(0.85, isP2 ? 0.85 : 0.25, this.subPhaseProgress);
         } else {
-          this.tridentAngle = 0.58 * (1 - releaseP);
-          this.tridentThrust = 14 * (1 - releaseP);
-          this.tridentGlow = Math.max(0.2, 1 - releaseP);
-        }
-
-        if (!this.activeAttackReleased && this.activeAttackTimer >= this.activeAttackWindup) {
-          this.activeAttackReleased = true;
-          cb.addShake(6.5);
-          cb.spawnHitSparks(this.tridentTipX, this.tridentTipY, '#7ae5ff', 9);
-          // Phase 2 marble walls scroll 20% faster!
-          cb.onSummonMarbleColumn(isP2 ? 1.2 : 1.0);
+          this.finishMoveToIdle(isP2, true);
         }
         break;
       }
 
-      case 'whirlpool': {
-        // Thrusts trident forward, churning glowing green-cyan whirlpool vortex at the prongs
-        this.tridentAngle = this.activeAttackReleased ? 0.04 * (1 - releaseP) : 0.08 * windupP;
-        this.tridentThrust = this.activeAttackReleased ? 34 * (1 - releaseP * 0.6) : 28 * windupP;
-        this.tridentGlow = this.activeAttackReleased ? 1 - releaseP * 0.7 : 0.35 + 0.65 * windupP;
+      case 'trident_throw': {
+        // Windup 0.60s -> Throw 0.15s -> EMPTY_HANDED (while in flight) -> TRIDENT_CATCH 0.25s
+        const total = THROW_WINDUP + THROW_ACTION;
+        this.animProgress = clamp01(t / total);
 
-        if (!this.activeAttackReleased && Math.random() < 0.65) {
-          const ang = Math.random() * Math.PI * 2;
-          const dist = 22 + Math.random() * 26;
-          cb.spawnParticle({
-            x: this.tridentTipX + Math.cos(ang) * dist,
-            y: this.tridentTipY + Math.sin(ang) * dist,
-            vx: -Math.sin(ang) * 70 - Math.cos(ang) * 35,
-            vy: Math.cos(ang) * 70 - Math.sin(ang) * 35,
-            size: 4.5 + Math.random() * 4,
-            life: 0.3,
-            color: Math.random() < 0.55 ? '#6dff9e' : '#eaff59',
-            shape: 'bubble',
-            outline: true,
-          });
-        }
-
-        if (!this.activeAttackReleased && this.activeAttackTimer >= this.activeAttackWindup) {
-          this.activeAttackReleased = true;
-          this.spawnWhirlpools(boss, player, isP2, cb);
-        }
-        break;
-      }
-
-      case 'fish_swarm': {
-        // Sharp diagonal commanding trident sweep with bright cyan-gold prong flash!
-        const dirSign = this.nextSwarmDir === 'tr_to_bl' ? 1 : -1;
-        if (windupP < 0.5) {
-          const p1 = windupP * 2;
-          this.tridentAngle = -0.68 * dirSign * easeOutCubic(p1);
-          this.tridentThrust = -10 * p1;
-          this.tridentGlow = 0.5 + 0.5 * p1;
+        if (t < THROW_WINDUP) {
+          this.animSubPhase = 'windup';
+          this.subPhaseProgress = clamp01(t / THROW_WINDUP);
+          // Smoothly track player's Y during first 70% of windup, then lock line!
+          if (this.subPhaseProgress < 0.72) {
+            const desiredY = Math.max(76, Math.min(PLAY_FLOOR_Y - 68, player.y));
+            this.throwTargetY += (desiredY - this.throwTargetY) * Math.min(1, dt * 8);
+          }
+          this.throwTargetLineAlpha = Math.min(1, this.subPhaseProgress * 1.8);
+          this.tridentGlow = 0.45 + 0.55 * this.subPhaseProgress;
+        } else if (t < total) {
+          this.animSubPhase = 'action';
+          this.subPhaseProgress = clamp01((t - THROW_WINDUP) / THROW_ACTION);
+          this.throwTargetLineAlpha = Math.max(0, 1 - this.subPhaseProgress * 2.5);
+          if (!this.moveActionTriggered) {
+            this.moveActionTriggered = true;
+            this.launchThrownTrident(boss, isP2, cb);
+          }
         } else {
-          const p2 = (windupP - 0.5) * 2;
-          this.tridentAngle = (-0.68 + 1.18 * easeOutCubic(p2)) * dirSign;
-          this.tridentThrust = 24 * Math.sin(p2 * Math.PI);
-          this.tridentGlow = 1.0 - releaseP * 0.7;
-        }
-
-        if (!this.activeAttackReleased && this.activeAttackTimer >= this.activeAttackWindup) {
-          this.activeAttackReleased = true;
-          cb.spawnHitSparks(this.tridentTipX, this.tridentTipY, '#ffe875', 10);
-          cb.addShake(4.5);
+          // Enter EMPTY_HANDED stance while the trident flies out & returns!
+          this.throwTargetLineAlpha = 0;
+          this.activeMove = null;
+          this.animState = 'EMPTY_HANDED';
+          this.animSubPhase = 'action';
+          this.emptyHandedTimer = 0;
         }
         break;
       }
 
-      case 'tidal_wave': {
-        // Raises trident overhead with bright cyan flash, then sweeps to fire 3-way (P1) / 5-way (P2) fan!
-        if (!this.activeAttackReleased) {
-          this.tridentAngle = -0.64 * easeOutCubic(windupP);
-          this.tridentThrust = -12 * windupP;
-          this.tridentGlow = 0.4 + 0.6 * windupP;
+      case 'fish_command': {
+        // Windup 0.40s -> Action 0.30s -> Recovery 0.30s (Total 1.00s)
+        const total = FISH_WINDUP + FISH_ACTION + FISH_RECOVERY;
+        this.animProgress = clamp01(t / total);
+
+        if (t < FISH_WINDUP) {
+          this.animSubPhase = 'windup';
+          this.subPhaseProgress = clamp01(t / FISH_WINDUP);
+          this.tridentGlow = 0.5 + 0.5 * this.subPhaseProgress;
+        } else if (t < FISH_WINDUP + FISH_ACTION) {
+          this.animSubPhase = 'action';
+          this.subPhaseProgress = clamp01((t - FISH_WINDUP) / FISH_ACTION);
+          this.tridentGlow = 1.0;
+          if (!this.moveActionTriggered) {
+            this.moveActionTriggered = true;
+            this.fishSlashArcAlpha = 1.0;
+            cb.addShake(5);
+            this.beginFishSwarmCommand(isP2, cb);
+          }
+        } else if (t < total) {
+          this.animSubPhase = 'recovery';
+          this.subPhaseProgress = clamp01((t - FISH_WINDUP - FISH_ACTION) / FISH_RECOVERY);
+          this.tridentGlow = lerp(0.9, isP2 ? 0.85 : 0.25, this.subPhaseProgress);
         } else {
-          this.tridentAngle = -0.64 * (1 - easeOutCubic(releaseP)) + 0.24 * easeOutCubic(releaseP);
-          this.tridentThrust = 26 * Math.sin(releaseP * Math.PI);
-          this.tridentGlow = Math.max(0.2, 1 - releaseP);
-        }
-
-        if (!this.activeAttackReleased && this.activeAttackTimer >= this.activeAttackWindup) {
-          this.activeAttackReleased = true;
-          this.fireTridentTidalWave(boss, player, isP2, cb);
+          this.finishMoveToIdle(isP2);
         }
         break;
       }
 
-      case 'geyser': {
-        this.tridentAngle = !this.activeAttackReleased
-          ? 0.42 * easeOutCubic(windupP)
-          : 0.42 * (1 - releaseP);
-        this.tridentThrust = 10 * Math.sin(windupP * Math.PI);
-        this.tridentGlow = 0.45 + 0.55 * (1 - releaseP);
+      case 'earthshaker_slam': {
+        // Windup 0.50s -> Action 0.25s -> Recovery 0.35s (Total 1.10s)
+        const total = SLAM_WINDUP + SLAM_ACTION + SLAM_RECOVERY;
+        this.animProgress = clamp01(t / total);
 
-        if (!this.activeAttackReleased && this.activeAttackTimer >= this.activeAttackWindup) {
-          this.activeAttackReleased = true;
-          this.spawnGeyserEruption(player, cb);
+        if (t < SLAM_WINDUP) {
+          this.animSubPhase = 'windup';
+          this.subPhaseProgress = clamp01(t / SLAM_WINDUP);
+          this.coilTightness = easeOutCubic(this.subPhaseProgress) * 0.75;
+          this.tridentGlow = 0.5 + 0.5 * this.subPhaseProgress;
+        } else if (t < SLAM_WINDUP + SLAM_ACTION) {
+          this.animSubPhase = 'action';
+          this.subPhaseProgress = clamp01((t - SLAM_WINDUP) / SLAM_ACTION);
+          this.coilTightness = Math.max(0, 0.75 * (1 - this.subPhaseProgress * 2));
+          this.tridentGlow = 1.0;
+          if (!this.moveActionTriggered) {
+            this.moveActionTriggered = true;
+            this.slamImpactAlpha = 1.0;
+            cb.addShake(6); // Exact 6px screen shake!
+            cb.onEarthshakerSlam();
+            this.spawnFallingRuins(player, isP2);
+          }
+        } else if (t < total) {
+          this.animSubPhase = 'recovery';
+          this.subPhaseProgress = clamp01((t - SLAM_WINDUP - SLAM_ACTION) / SLAM_RECOVERY);
+          this.coilTightness = 0;
+          this.tridentGlow = lerp(0.85, isP2 ? 0.85 : 0.25, this.subPhaseProgress);
+        } else {
+          this.finishMoveToIdle(isP2);
+        }
+        break;
+      }
+
+      case 'hydro_bubbles': {
+        // Windup 0.30s -> Action 0.35s -> Recovery 0.25s (Total 0.90s)
+        const total = BUBBLES_WINDUP + BUBBLES_ACTION + BUBBLES_RECOVERY;
+        this.animProgress = clamp01(t / total);
+
+        if (t < BUBBLES_WINDUP) {
+          this.animSubPhase = 'windup';
+          this.subPhaseProgress = clamp01(t / BUBBLES_WINDUP);
+          this.palmRingAlpha = easeOutCubic(this.subPhaseProgress);
+        } else if (t < BUBBLES_WINDUP + BUBBLES_ACTION) {
+          this.animSubPhase = 'action';
+          this.subPhaseProgress = clamp01((t - BUBBLES_WINDUP) / BUBBLES_ACTION);
+          this.palmRingAlpha = 1.0;
+          const targetCount = Math.min(
+            this.hydroBubblesTotal,
+            Math.floor(this.subPhaseProgress * this.hydroBubblesTotal) + 1
+          );
+          while (this.hydroBubblesSpawned < targetCount) {
+            this.spawnHydroBubble(boss, player, this.hydroBubblesSpawned, this.hydroBubblesTotal, isP2);
+            if (this.hydroBubblesSpawned === 0) {
+              cb.onHydroBubbleCast();
+            }
+            this.hydroBubblesSpawned += 1;
+          }
+        } else if (t < total) {
+          this.animSubPhase = 'recovery';
+          this.subPhaseProgress = clamp01((t - BUBBLES_WINDUP - BUBBLES_ACTION) / BUBBLES_RECOVERY);
+          this.palmRingAlpha = Math.max(0, 1 - this.subPhaseProgress * 1.5);
+        } else {
+          this.palmRingAlpha = 0;
+          this.finishMoveToIdle(isP2);
         }
         break;
       }
     }
+  }
 
-    if (this.activeAttackTimer >= this.activeAttackDuration) {
-      const finishedAttack = this.activeAttack;
-      this.activeAttack = null;
-      this.activeAttackTimer = 0;
-      this.activeAttackReleased = false;
-      this.animState = 'IDLE';
-      // Shorter recovery right after Marble Column Surge so attacks pair seamlessly with incoming walls!
-      if (finishedAttack === 'marble_column') {
-        this.attackCooldown = isP2 ? 0.95 : 1.25;
-      } else {
-        this.attackCooldown = isP2 ? 1.35 + Math.random() * 0.25 : 1.65 + Math.random() * 0.35;
+  private finishMoveToIdle(isP2: boolean, quickFollowUp = false): void {
+    this.activeMove = null;
+    this.moveTimer = 0;
+    this.moveActionTriggered = false;
+    this.animState = 'IDLE';
+    this.animSubPhase = 'none';
+    this.animProgress = 0;
+    this.subPhaseProgress = 0;
+    this.hasTridentInHand = true;
+    this.throwTargetLineAlpha = 0;
+    this.palmRingAlpha = 0;
+    this.coilTightness = 0;
+    this.attackCooldown = quickFollowUp
+      ? isP2
+        ? 0.85
+        : 1.1
+      : isP2
+        ? 1.15 + Math.random() * 0.25
+        : 1.45 + Math.random() * 0.3;
+  }
+
+  private launchThrownTrident(
+    boss: BossState,
+    isP2: boolean,
+    cb: PoseidonBehaviorCallbacks
+  ): void {
+    this.hasTridentInHand = false;
+    const speed = isP2 ? 820 : 690;
+    this.thrownTrident.active = true;
+    this.thrownTrident.phase = 'outgoing';
+    this.thrownTrident.x = boss.x - 110;
+    this.thrownTrident.y = this.throwTargetY;
+    this.thrownTrident.targetY = this.throwTargetY;
+    this.thrownTrident.vx = -speed;
+    this.thrownTrident.vy = 0;
+    this.thrownTrident.hoverTimer = 0.18;
+    this.thrownTrident.age = 0;
+    cb.onTridentThrow();
+    cb.addShake(5.5);
+    cb.spawnHitSparks(boss.x - 115, this.throwTargetY, '#ffe875', 10);
+  }
+
+  private enterTridentCatch(boss: BossState, cb: PoseidonBehaviorCallbacks): void {
+    this.thrownTrident.active = false;
+    this.hasTridentInHand = true;
+    this.animState = 'TRIDENT_CATCH';
+    this.animSubPhase = 'recovery';
+    this.catchTimer = 0;
+    this.catchSparkProgress = 0.02;
+    cb.onTridentCatch();
+    cb.addShake(4);
+    cb.spawnHitSparks(boss.x - 52, boss.y - 4, '#fff29c', 12);
+  }
+
+  private updateThrownTrident(
+    dt: number,
+    boss: BossState,
+    player: PlayerState,
+    cb: PoseidonBehaviorCallbacks
+  ): void {
+    const tr = this.thrownTrident;
+    if (!tr.active) return;
+    tr.age += dt;
+
+    if (tr.phase === 'outgoing') {
+      tr.x += tr.vx * dt;
+      if (Math.random() < 0.65) {
+        cb.spawnParticle({
+          x: tr.x + 48,
+          y: tr.y + (Math.random() - 0.5) * 14,
+          vx: 45,
+          vy: (Math.random() - 0.5) * 35,
+          size: 4 + Math.random() * 4,
+          life: 0.25,
+          color: '#7ae5ff',
+          shape: 'bubble',
+          outline: true,
+        });
+      }
+      if (tr.x <= 66) {
+        tr.x = 66;
+        tr.phase = 'hover';
+        tr.hoverTimer = this.state === 'PHASE_2' ? 0.12 : 0.2;
+      }
+    } else if (tr.phase === 'hover') {
+      tr.hoverTimer -= dt;
+      if (tr.hoverTimer <= 0) {
+        tr.phase = 'returning';
+      }
+    } else {
+      // Magnetic recall back into Poseidon's open right palm!
+      const catchX = boss.x - 52;
+      const catchY = boss.y - 4;
+      const dx = catchX - tr.x;
+      const dy = catchY - tr.y;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const retSpeed = this.state === 'PHASE_2' ? 880 : 760;
+      tr.vx = (dx / dist) * retSpeed;
+      tr.vy = (dy / dist) * retSpeed;
+      tr.x += tr.vx * dt;
+      tr.y += tr.vy * dt;
+
+      if (dist <= 38) {
+        this.enterTridentCatch(boss, cb);
+        return;
+      }
+    }
+
+    // Capsule collision against player (trident horizontal blade ~108px long, 26px tall)
+    if (
+      Math.abs(player.x - tr.x) <= 52 + player.radius &&
+      Math.abs(player.y - tr.y) <= 15 + player.radius
+    ) {
+      cb.onDamagePlayer();
+    }
+  }
+
+  private spawnFallingRuins(player: PlayerState, isP2: boolean): void {
+    const count = isP2 ? 6 : 4;
+    // Spread across the playable left/center arena with guaranteed navigable gaps + one tracking near player
+    const laneXs: number[] = [];
+    const spanStart = 76;
+    const spanEnd = 548;
+    const step = (spanEnd - spanStart) / count;
+    for (let i = 0; i < count; i++) {
+      const jitter = (Math.random() - 0.5) * (step * 0.42);
+      const x =
+        i === 1
+          ? Math.max(82, Math.min(545, player.x + (Math.random() - 0.5) * 40))
+          : spanStart + step * (i + 0.5) + jitter;
+      laneXs.push(x);
+    }
+
+    for (let i = 0; i < laneXs.length; i++) {
+      const slot = this.fallingRuins.find((r) => !r.active);
+      if (!slot) break;
+      slot.active = true;
+      slot.x = laneXs[i];
+      slot.y = 20;
+      slot.vy = 0;
+      slot.width = 40 + (i % 3) * 6;
+      slot.height = 36 + (i % 2) * 8;
+      slot.hp = 46;
+      slot.maxHp = 46;
+      slot.maxWarning = 0.46 + i * 0.08;
+      slot.warningTimer = slot.maxWarning;
+      slot.hitFlashTimer = 0;
+      slot.rotation = (Math.random() - 0.5) * 0.5;
+      slot.vRot = (Math.random() < 0.5 ? 1 : -1) * (1.2 + Math.random() * 1.4);
+      slot.seed = Math.random() * 100;
+    }
+  }
+
+  private updateFallingRuins(
+    dt: number,
+    player: PlayerState,
+    cb: PoseidonBehaviorCallbacks
+  ): void {
+    const isP2 = this.state === 'PHASE_2';
+    for (const r of this.fallingRuins) {
+      if (!r.active) continue;
+      r.hitFlashTimer = Math.max(0, r.hitFlashTimer - dt);
+
+      if (r.warningTimer > 0) {
+        r.warningTimer -= dt;
+        // Crumbling dust & tiny bubbles drifting down from ceiling warning spot
+        if (Math.random() < 0.32) {
+          cb.spawnParticle({
+            x: r.x + (Math.random() - 0.5) * 26,
+            y: 12,
+            vx: (Math.random() - 0.5) * 20,
+            vy: 60 + Math.random() * 55,
+            size: 3.5 + Math.random() * 3,
+            life: 0.3,
+            color: '#c9e8ed',
+            shape: 'debris',
+            outline: true,
+          });
+        }
+        continue;
+      }
+
+      // Gravity-accelerated underwater plummet!
+      r.vy = Math.min(isP2 ? 390 : 320, r.vy + (isP2 ? 480 : 380) * dt);
+      r.y += r.vy * dt;
+      r.rotation += r.vRot * dt;
+
+      if (r.y > PLAY_FLOOR_Y + 34) {
+        r.active = false;
+        cb.spawnExplosion(r.x, PLAY_FLOOR_Y - 4, '#9cc8d4', 6);
+        continue;
+      }
+
+      if (
+        Math.abs(player.x - r.x) <= r.width * 0.44 + player.radius &&
+        Math.abs(player.y - r.y) <= r.height * 0.44 + player.radius
+      ) {
+        r.active = false;
+        cb.onDamagePlayer();
+        cb.spawnExplosion(r.x, r.y, '#cfe9ed', 10);
+      }
+    }
+  }
+
+  private spawnHydroBubble(
+    boss: BossState,
+    player: PlayerState,
+    index: number,
+    total: number,
+    isP2: boolean
+  ): void {
+    const slot = this.hydroBubbles.find((b) => !b.active);
+    if (!slot) return;
+
+    // Emerge directly from Poseidon's glowing left palm ring!
+    const originX = boss.x - 74;
+    const originY = boss.y - 12;
+    const baseAngle = Math.atan2(player.y - originY, player.x - originX);
+    const fanOff = (index - (total - 1) / 2) * (isP2 ? 0.16 : 0.19);
+    const ang = baseAngle + fanOff;
+    const speed = (isP2 ? 275 : 225) + (index % 2) * 28;
+
+    slot.active = true;
+    slot.x = originX;
+    slot.y = originY;
+    slot.baseY = originY;
+    slot.vx = Math.cos(ang) * speed;
+    slot.vy = Math.sin(ang) * speed;
+    slot.radius = isP2 ? 21 : 20;
+    slot.hp = 42;
+    slot.maxHp = 42;
+    slot.hitFlashTimer = 0;
+    slot.age = 0;
+    slot.wobblePhase = index * 1.3;
+  }
+
+  private updateHydroBubbles(
+    dt: number,
+    player: PlayerState,
+    cb: PoseidonBehaviorCallbacks
+  ): void {
+    for (const b of this.hydroBubbles) {
+      if (!b.active) continue;
+      b.age += dt;
+      b.hitFlashTimer = Math.max(0, b.hitFlashTimer - dt);
+      b.x += b.vx * dt;
+      b.baseY += b.vy * dt;
+      b.y = b.baseY + Math.sin(b.age * 5.2 + b.wobblePhase) * 14;
+
+      if (b.x < -50 || b.y < -50 || b.y > VIRTUAL_HEIGHT + 50) {
+        b.active = false;
+        continue;
+      }
+
+      if (Math.hypot(player.x - b.x, player.y - b.y) <= b.radius * 0.84 + player.radius) {
+        b.active = false;
+        cb.onDamagePlayer();
+        cb.spawnExplosion(b.x, b.y, '#7ae5ff', 10);
       }
     }
   }
 
   private beginFishSwarmCommand(isP2: boolean, cb: PoseidonBehaviorCallbacks): void {
     if (isP2) {
-      // Phase 2 Crossing X-Pattern: top-right -> bottom-left first, then 0.6s later bottom-right -> top-left!
-      this.nextSwarmDir = 'tr_to_bl';
-      this.activateFishLane('tr_to_bl', true, cb);
+      this.activateFishLane('tr_to_bl', true);
       this.pendingSecondFishLaneDir = 'br_to_tl';
       this.pendingSecondFishLaneTimer = 0.6;
     } else {
-      const dir = this.nextSwarmDir;
-      this.nextSwarmDir = dir === 'tr_to_bl' ? 'br_to_tl' : 'tr_to_bl';
-      this.activateFishLane(dir, false, cb);
+      this.activateFishLane(this.fishSlashDir, false);
     }
-    cb.spawnHitSparks(this.tridentTipX, this.tridentTipY, '#7ae5ff', 8);
+    cb.spawnHitSparks(this.tridentTipX, this.tridentTipY, '#ffe875', 10);
   }
 
-  private activateFishLane(
-    direction: PoseidonSwarmDirection,
-    isP2: boolean,
-    cb: PoseidonBehaviorCallbacks
-  ): void {
+  private activateFishLane(direction: PoseidonSwarmDirection, isP2: boolean): void {
     const slot = this.fishLanes.find((l) => !l.active);
     if (!slot) return;
 
@@ -882,11 +1422,10 @@ export class PoseidonBehavior {
     slot.maxWarning = FISH_LANE_WARNING;
     slot.spawnTimer = 0;
     slot.spawnDuration = FISH_SWARM_SPAWN_WINDOW;
-    slot.fishTotal = 12 + Math.floor(Math.random() * 5); // 12–16 darting fish per wave!
+    slot.fishTotal = 12 + Math.floor(Math.random() * 5);
     slot.fishSpawned = 0;
     slot.phase2 = isP2;
     slot.age = 0;
-    void cb;
   }
 
   private updateFishLanesAndSwarm(
@@ -894,7 +1433,6 @@ export class PoseidonBehavior {
     player: PlayerState,
     cb: PoseidonBehaviorCallbacks
   ): void {
-    // 1. Update active diagonal warning bands & staggered fish spawning
     for (const lane of this.fishLanes) {
       if (!lane.active) continue;
       lane.age += dt;
@@ -907,8 +1445,7 @@ export class PoseidonBehavior {
       const px = -uy;
       const py = ux;
 
-      // Fast-drifting lane bubbles along the diagonal water current band
-      if (Math.random() < 0.62) {
+      if (Math.random() < 0.6) {
         const along = Math.random();
         const lateral = (Math.random() - 0.5) * lane.width * 0.82;
         cb.spawnParticle({
@@ -932,7 +1469,6 @@ export class PoseidonBehavior {
         continue;
       }
 
-      // Stagger spawning 12–16 fish smoothly across 1.1s
       lane.spawnTimer += dt;
       const desiredSpawned = Math.min(
         lane.fishTotal,
@@ -948,7 +1484,6 @@ export class PoseidonBehavior {
       }
     }
 
-    // 2. Update active surging fish entities
     for (const fish of this.fishSwarm) {
       if (!fish.active) continue;
       fish.age += dt;
@@ -970,9 +1505,7 @@ export class PoseidonBehavior {
         continue;
       }
 
-      // Player collision check
-      const dist = Math.hypot(player.x - fish.x, player.y - fish.y);
-      if (dist <= fish.radius * 0.8 + player.radius) {
+      if (Math.hypot(player.x - fish.x, player.y - fish.y) <= fish.radius * 0.8 + player.radius) {
         fish.active = false;
         cb.onDamagePlayer();
         cb.spawnExplosion(fish.x, fish.y, '#7ae5ff', 6);
@@ -1010,14 +1543,12 @@ export class PoseidonBehavior {
     slot.maxHp = FISH_HP;
     slot.hitFlashTimer = 0;
     slot.wigglePhase = Math.random() * Math.PI * 2;
-    slot.wiggleAmp = 9 + Math.random() * 3; // ±10px perpendicular living-school wiggle
+    slot.wiggleAmp = 9 + Math.random() * 3;
     slot.size = 0.88 + Math.random() * 0.24;
     slot.age = 0;
   }
 
-  /**
-   * Player bullet vs shootable Diagonal Fish Swarm (1-2 hits to pop each fish!).
-   */
+  /** Shootable entities: Fish Swarm, Falling Marble Ruins, and Pressurized Hydro-Bubbles! */
   public tryDamageFishAt(
     x: number,
     y: number,
@@ -1056,12 +1587,69 @@ export class PoseidonBehavior {
         return true;
       }
     }
+
+    // Shootable Falling Marble Ruins
+    for (const r of this.fallingRuins) {
+      if (!r.active || r.warningTimer > 0) continue;
+      if (
+        Math.abs(x - r.x) <= r.width * 0.5 + radius &&
+        Math.abs(y - r.y) <= r.height * 0.5 + radius
+      ) {
+        r.hp -= damage;
+        r.hitFlashTimer = 0.08;
+        if (r.hp <= 0) {
+          r.active = false;
+          cb.addSuperCharge(10);
+          cb.onWhirlpoolHit();
+          cb.spawnExplosion(r.x, r.y, '#cfe9ed', 10);
+        } else {
+          cb.spawnHitSparks(x, y, '#e8f9fb', 4);
+        }
+        return true;
+      }
+    }
+
+    // Shootable Pressurized Hydro-Bubbles
+    for (const b of this.hydroBubbles) {
+      if (!b.active) continue;
+      if (Math.hypot(x - b.x, y - b.y) <= b.radius + radius + 3) {
+        b.hp -= damage;
+        b.hitFlashTimer = 0.08;
+        if (b.hp <= 0) {
+          b.active = false;
+          cb.onFishPop();
+          cb.addSuperCharge(8);
+          cb.spawnExplosion(b.x, b.y, '#7ae5ff', 8);
+        } else {
+          cb.spawnHitSparks(x, y, '#d8fbff', 4);
+        }
+        return true;
+      }
+    }
+
     return false;
   }
 
-  /**
-   * Player Super Beam clears surging fish cleanly!
-   */
+  public tryDamageWhirlpoolAt(
+    _x: number,
+    _y: number,
+    _radius: number,
+    _damage: number,
+    _cb: PoseidonBehaviorCallbacks
+  ): boolean {
+    return false;
+  }
+
+  public applySuperBeamToWhirlpools(
+    _playerX: number,
+    _playerY: number,
+    _beamHalfH: number,
+    _damage: number,
+    _cb: PoseidonBehaviorCallbacks
+  ): void {
+    // Handled alongside fish/ruins/bubbles in applySuperBeamToFish
+  }
+
   public applySuperBeamToFish(
     playerX: number,
     playerY: number,
@@ -1086,266 +1674,19 @@ export class PoseidonBehavior {
         });
       }
     }
-  }
-
-  private spawnWhirlpools(
-    boss: BossState,
-    player: PlayerState,
-    isP2: boolean,
-    cb: PoseidonBehaviorCallbacks
-  ): void {
-    const count = isP2 ? 2 : 1;
-    const baseSpawnX = this.tridentTipX - 16;
-    const baseSpawnY = Math.max(92, Math.min(PLAY_FLOOR_Y - 92, this.tridentTipY));
-
-    for (let i = 0; i < count; i++) {
-      const slot = this.whirlpools.find((w) => !w.active);
-      if (!slot) break;
-
-      const yOffset = count === 2 ? (i === 0 ? -76 : 76) : 0;
-      const spawnY = Math.max(82, Math.min(PLAY_FLOOR_Y - 82, baseSpawnY + yOffset));
-      const spawnX = baseSpawnX - i * 18;
-
-      const dx = player.x - spawnX;
-      const dy = player.y + (count === 2 ? (i === 0 ? -42 : 42) : 0) - spawnY;
-      const dist = Math.max(1, Math.hypot(dx, dy));
-      const speed = isP2 ? 86 : 72;
-
-      slot.active = true;
-      slot.x = spawnX;
-      slot.y = spawnY;
-      slot.vx = Math.min(-48, (dx / dist) * speed);
-      slot.vy = (dy / dist) * speed * 0.58;
-      slot.radius = isP2 ? WHIRLPOOL_RADIUS_P2 : WHIRLPOOL_RADIUS_P1;
-      slot.pullRadius = isP2 ? WHIRLPOOL_PULL_RADIUS * 0.88 : WHIRLPOOL_PULL_RADIUS;
-      slot.hp = isP2 ? WHIRLPOOL_MAX_HP_P2 : WHIRLPOOL_MAX_HP_P1;
-      slot.maxHp = slot.hp;
-      slot.hitFlashTimer = 0;
-      slot.age = 0;
-      slot.spinAngle = i * Math.PI;
-      slot.phase2 = isP2;
-
-      cb.spawnHitSparks(spawnX, spawnY, '#8dff66', 10);
-    }
-    cb.addShake(5);
-    void boss;
-  }
-
-  private fireTridentTidalWave(
-    boss: BossState,
-    player: PlayerState,
-    isP2: boolean,
-    cb: PoseidonBehaviorCallbacks
-  ): void {
-    const originX = this.tridentTipX - 8;
-    const originY = this.tridentTipY;
-    const baseAngle = Math.atan2(player.y - originY, player.x - originX);
-
-    // 3-way fan in Phase 1 -> upgrades to 5-way fan in Phase 2!
-    const count = isP2 ? 5 : 3;
-    const spreadStep = isP2 ? 0.165 : 0.21;
-    const hasGoldBubble = Math.random() < (isP2 ? 0.7 : 0.4);
-    const goldIndex = hasGoldBubble ? Math.floor(Math.random() * count) : -1;
-
-    cb.onTidalWaveFire();
-    cb.addShake(4.5);
-    cb.spawnHitSparks(originX, originY, '#66f7ff', 10);
-
-    for (let i = 0; i < count; i++) {
-      const fanOffset = i - (count - 1) / 2;
-      const angle = baseAngle + fanOffset * spreadStep;
-      const isGold = i === goldIndex;
-
-      const speedVariance = ((i % 3) - 1) * 34 + (Math.abs(fanOffset) < 0.6 ? 22 : -10);
-      const baseSpeed = (isP2 ? 296 : 258) + speedVariance;
-      const speed = isGold ? baseSpeed * 0.88 : baseSpeed;
-
-      cb.spawnProjectile({
-        x: originX - Math.abs(fanOffset) * 12,
-        y: originY + fanOffset * 12,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        radius: isGold ? 13 : 11,
-        color: isGold ? '#ffd84d' : '#3be8f5',
-        outlineColor: boss.config.palette.ink,
-        shape: isGold ? 'gold_bubble' : 'water_arc',
-        sineAmp: isGold ? 22 : 16 + (i % 2) * 8,
-        sineFreq: isGold ? 3.8 : 4.2 + (i % 3) * 0.6,
-      });
-    }
-  }
-
-  private spawnGeyserEruption(player: PlayerState, cb: PoseidonBehaviorCallbacks): void {
-    const slot = this.geysers.find((g) => !g.active);
-    if (!slot) return;
-
-    // Targets directly beneath the player's current X-position for 0.8s warning -> 1.4s blast!
-    const targetX = Math.max(88, Math.min(560, player.x));
-    slot.active = true;
-    slot.x = targetX;
-    slot.width = GEYSER_WIDTH;
-    slot.phase = 'warning';
-    slot.timer = GEYSER_WARNING_DUR;
-    slot.maxTimer = GEYSER_WARNING_DUR;
-    slot.age = 0;
-    slot.fromVent = false;
-    cb.onGeyserWarning();
-  }
-
-  private spawnTorrentCascade(cb: PoseidonBehaviorCallbacks): void {
-    const slot = this.torrents.find((t) => !t.active);
-    if (!slot) return;
-    slot.active = true;
-    slot.x = VIRTUAL_WIDTH + 40;
-    slot.y = 32;
-    slot.width = 128;
-    slot.height = PLAY_FLOOR_Y - 32;
-    slot.speed = 115;
-    slot.pushForce = 185;
-    slot.age = 0;
-    cb.onTorrentCascade();
-  }
-
-  private updateWhirlpools(
-    dt: number,
-    player: PlayerState,
-    cb: PoseidonBehaviorCallbacks
-  ): void {
-    this.whirlpoolSparkAccum += dt;
-    const emitSpark = this.whirlpoolSparkAccum >= 0.08;
-    if (emitSpark) this.whirlpoolSparkAccum = 0;
-
-    for (const w of this.whirlpools) {
-      if (!w.active) continue;
-      w.age += dt;
-      w.hitFlashTimer = Math.max(0, w.hitFlashTimer - dt);
-      w.spinAngle += dt * (w.phase2 ? 8.2 : 6.2);
-
-      const dx = player.x - w.x;
-      const dy = player.y - w.y;
-      const dist = Math.max(1, Math.hypot(dx, dy));
-      const targetSpeed = w.phase2 ? 86 : 72;
-      const desiredVx = Math.min(-46, (dx / dist) * targetSpeed);
-      const desiredVy = (dy / dist) * targetSpeed * 0.64;
-      w.vx += (desiredVx - w.vx) * Math.min(1, dt * 1.5);
-      w.vy += (desiredVy - w.vy) * Math.min(1, dt * 1.9);
-
-      w.x += w.vx * dt;
-      w.y = Math.max(66, Math.min(PLAY_FLOOR_Y - 62, w.y + w.vy * dt));
-
-      if (w.x < -75 || w.age > 11) {
-        w.active = false;
-        continue;
-      }
-
-      // Gently draws player plane toward vortex center when nearby
-      const pDx = w.x - player.x;
-      const pDy = w.y - player.y;
-      const pDist = Math.hypot(pDx, pDy);
-      if (pDist > 4 && pDist < w.pullRadius) {
-        const strength = (1 - pDist / w.pullRadius) * (w.phase2 ? 132 : 118);
-        player.x += (pDx / pDist) * strength * dt;
-        player.y += (pDy / pDist) * strength * dt;
-      }
-
-      if (pDist <= w.radius * 0.82 + player.radius) {
-        cb.onDamagePlayer();
-      }
-
-      if (emitSpark) {
-        const ang = w.spinAngle + Math.random() * Math.PI * 2;
-        cb.spawnParticle({
-          x: w.x + Math.cos(ang) * (w.radius * 0.8),
-          y: w.y + Math.sin(ang) * (w.radius * 0.8),
-          vx: -Math.sin(ang) * 45 + w.vx * 0.4,
-          vy: Math.cos(ang) * 45 - 24,
-          size: 4.5 + Math.random() * 4,
-          life: 0.34,
-          color: Math.random() < 0.55 ? '#6eff9e' : '#ebff54',
-          shape: 'bubble',
-          outline: true,
-        });
+    for (const r of this.fallingRuins) {
+      if (!r.active || r.warningTimer > 0 || r.x + r.width < playerX) continue;
+      if (Math.abs(r.y - playerY) <= beamHalfH + r.height * 0.5) {
+        r.active = false;
+        cb.spawnExplosion(r.x, r.y, '#cfe9ed', 8);
       }
     }
-  }
-
-  private updateGeysers(
-    dt: number,
-    player: PlayerState,
-    cb: PoseidonBehaviorCallbacks
-  ): void {
-    for (const g of this.geysers) {
-      if (!g.active) continue;
-      g.age += dt;
-      g.timer -= dt;
-
-      if (g.phase === 'warning') {
-        if (Math.random() < 0.58) {
-          cb.spawnParticle({
-            x: g.x + (Math.random() - 0.5) * (g.width * 0.65),
-            y: PLAY_FLOOR_Y - 4,
-            vx: (Math.random() - 0.5) * 28,
-            vy: -225 - Math.random() * 140,
-            size: 5 + Math.random() * 5,
-            life: 0.5 + Math.random() * 0.25,
-            color: Math.random() < 0.65 ? '#e8fcff' : '#7ae5ff',
-            shape: 'bubble',
-            outline: true,
-          });
-        }
-
-        if (g.timer <= 0) {
-          g.phase = 'erupting';
-          g.timer = GEYSER_ERUPT_DURATION;
-          g.maxTimer = GEYSER_ERUPT_DURATION;
-          cb.onGeyserErupt();
-          cb.addShake(9);
-          cb.spawnExplosion(g.x, PLAY_FLOOR_Y - 8, '#7ae5ff', 14);
-        }
-      } else {
-        if (Math.random() < 0.72) {
-          cb.spawnParticle({
-            x: g.x + (Math.random() - 0.5) * (g.width * 0.82),
-            y: PLAY_FLOOR_Y - Math.random() * 110,
-            vx: (Math.random() - 0.5) * 48,
-            vy: -420 - Math.random() * 240,
-            size: 7 + Math.random() * 7,
-            life: 0.42 + Math.random() * 0.25,
-            color: Math.random() < 0.55 ? '#e6fcff' : '#52e3ff',
-            shape: 'bubble',
-            outline: true,
-          });
-        }
-
-        if (Math.abs(player.x - g.x) <= g.width * 0.46 + player.radius * 0.6) {
-          cb.onDamagePlayer();
-        }
-
-        if (g.timer <= 0) {
-          g.active = false;
-        }
-      }
-    }
-  }
-
-  private updateTorrents(dt: number, player: PlayerState): void {
-    for (const t of this.torrents) {
-      if (!t.active) continue;
-      t.age += dt;
-      t.x -= t.speed * dt;
-
-      if (t.x + t.width < -40) {
-        t.active = false;
-        continue;
-      }
-
-      if (
-        player.x + player.radius >= t.x &&
-        player.x - player.radius <= t.x + t.width &&
-        player.y >= t.y &&
-        player.y <= t.y + t.height
-      ) {
-        player.x -= t.pushForce * dt;
+    for (const b of this.hydroBubbles) {
+      if (!b.active || b.x + b.radius < playerX) continue;
+      if (Math.abs(b.y - playerY) <= beamHalfH + b.radius) {
+        b.active = false;
+        cb.onFishPop();
+        cb.spawnExplosion(b.x, b.y, '#7ae5ff', 6);
       }
     }
   }
@@ -1424,81 +1765,21 @@ export class PoseidonBehavior {
     slot.dark = Math.random() < 0.72;
   }
 
-  public tryDamageWhirlpoolAt(
-    x: number,
-    y: number,
-    radius: number,
-    damage: number,
-    cb: PoseidonBehaviorCallbacks
-  ): boolean {
-    for (const w of this.whirlpools) {
-      if (!w.active) continue;
-      if (Math.hypot(x - w.x, y - w.y) <= w.radius + radius + 4) {
-        w.hp -= damage;
-        w.hitFlashTimer = 0.08;
-        cb.spawnHitSparks(x, y, '#d8ff66', 4);
-        if (w.hp <= 0) {
-          w.active = false;
-          cb.onWhirlpoolBreak(w.x, w.y);
-          cb.addSuperCharge(36);
-          cb.addShake(6);
-          cb.spawnExplosion(w.x, w.y, '#7dff70', 18);
-          cb.spawnFloatingText(w.x, w.y - 12, 'VORTEX BROKEN!', '#b8ff6b', 1.1);
-          cb.maybeDropPowerUp(w.x, w.y, 0.25);
-        } else {
-          cb.onWhirlpoolHit();
-        }
-        return true;
-      }
-    }
-    return false;
-  }
-
-  public applySuperBeamToWhirlpools(
-    playerX: number,
-    playerY: number,
-    beamHalfH: number,
-    damage: number,
-    cb: PoseidonBehaviorCallbacks
-  ): void {
-    for (const w of this.whirlpools) {
-      if (!w.active || w.x + w.radius < playerX) continue;
-      if (Math.abs(w.y - playerY) <= beamHalfH + w.radius) {
-        w.hp -= damage;
-        w.hitFlashTimer = 0.09;
-        cb.spawnHitSparks(w.x - w.radius * 0.5, w.y, '#7dff70', 5);
-        if (w.hp <= 0) {
-          w.active = false;
-          cb.onWhirlpoolBreak(w.x, w.y);
-          cb.addSuperCharge(24);
-          cb.spawnExplosion(w.x, w.y, '#7dff70', 18);
-          cb.spawnFloatingText(w.x, w.y - 12, 'VORTEX BROKEN!', '#b8ff6b', 1.1);
-        }
-      }
-    }
-  }
-
   private syncTridentTip(boss: BossState): void {
-    const rot = this.tridentAngle * 0.42;
-    const localX = -168 - this.tridentThrust * 0.85;
-    const localY = 42;
-    const cos = Math.cos(rot);
-    const sin = Math.sin(rot);
-    this.tridentTipX = boss.x + localX * cos - localY * sin;
-    this.tridentTipY = boss.y + localX * sin + localY * cos;
+    this.tridentTipX = boss.x - 142;
+    this.tridentTipY = boss.y + 24;
   }
 
   public getRenderState(boss: BossState): PoseidonRenderState {
     this.syncTridentTip(boss);
-    const animProgress =
-      this.activeAttack !== null
-        ? clamp01(this.activeAttackTimer / Math.max(0.01, this.activeAttackDuration))
-        : 0;
     return {
       state: this.state,
       animState: this.animState,
-      animProgress,
+      animSubPhase: this.animSubPhase,
+      animProgress: this.animProgress,
+      subPhaseProgress: this.subPhaseProgress,
       entranceProgress: this.entranceProgress,
+      hasTridentInHand: this.hasTridentInHand,
       abyssDarkness: this.abyssDarkness,
       lightningFlash: this.lightningFlash,
       lightningX: this.lightningX,
@@ -1511,8 +1792,22 @@ export class PoseidonBehavior {
       tridentTipX: this.tridentTipX,
       tridentTipY: this.tridentTipY,
       tailCoilPhase: this.tailCoilPhase,
+      coilTightness: this.coilTightness,
+      staggerFlash: this.staggerFlash,
+      roarIntensity: this.roarIntensity,
+      obeliskShockwaveProgress: this.obeliskShockwaveProgress,
+      throwTargetLineAlpha: this.throwTargetLineAlpha,
+      throwTargetY: this.throwTargetY,
+      catchSparkProgress: this.catchSparkProgress,
+      fishSlashDir: this.fishSlashDir,
+      fishSlashArcAlpha: this.fishSlashArcAlpha,
+      slamImpactAlpha: this.slamImpactAlpha,
+      palmRingAlpha: this.palmRingAlpha,
       shockwaveProgress: this.shockwaveProgress,
       defeatDisintegrate: this.defeatDisintegrate,
+      thrownTrident: this.thrownTrident,
+      fallingRuins: this.fallingRuins,
+      hydroBubbles: this.hydroBubbles,
       whirlpools: this.whirlpools,
       geysers: this.geysers,
       torrents: this.torrents,
