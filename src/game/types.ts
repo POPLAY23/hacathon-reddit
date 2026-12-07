@@ -486,7 +486,7 @@ export type PoseidonAnimState =
   | 'TRIDENT_CATCH'
   | 'FISH_COMMAND'
   | 'EARTHSHAKER_SLAM'
-  | 'HYDRO_BUBBLES'
+  | 'RIPTIDE_JET'
   | 'PHASE_2_TRANSITION'
   | 'DEFEATED';
 
@@ -532,9 +532,10 @@ export interface PoseidonFallingRuin {
   seed: number;
 }
 
-export interface PoseidonHydroBubble {
+export interface PoseidonRiptideDebris {
   id: number;
   active: boolean;
+  kind: 'shield' | 'amphora';
   x: number;
   y: number;
   baseY: number;
@@ -544,8 +545,9 @@ export interface PoseidonHydroBubble {
   hp: number;
   maxHp: number;
   hitFlashTimer: number;
+  rotation: number;
+  vRot: number;
   age: number;
-  maxAge: number;
   wobblePhase: number;
 }
 
@@ -623,12 +625,20 @@ export interface PoseidonGeyser {
 export interface PoseidonTorrentCascade {
   id: number;
   active: boolean;
+  laneIndex: 0 | 1 | 2; // 0 = top, 1 = middle, 2 = bottom
+  phase: 'warning' | 'active';
   x: number;
   y: number;
   width: number;
   height: number;
   speed: number;
   pushForce: number;
+  warningTimer: number;
+  maxWarning: number;
+  duration: number;
+  debrisSpawned: number;
+  debrisTotal: number;
+  debrisCooldown: number;
   age: number;
 }
 
@@ -688,7 +698,7 @@ export interface PoseidonRenderState {
   defeatDisintegrate: number; // 0..1 underwater bubble disintegration progress
   thrownTridents: readonly PoseidonThrownTrident[];
   fallingRuins: readonly PoseidonFallingRuin[];
-  hydroBubbles: readonly PoseidonHydroBubble[];
+  riptideDebris: readonly PoseidonRiptideDebris[];
   whirlpools: readonly PoseidonWhirlpool[];
   geysers: readonly PoseidonGeyser[];
   torrents: readonly PoseidonTorrentCascade[];

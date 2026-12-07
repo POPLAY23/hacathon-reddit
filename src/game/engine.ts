@@ -1953,7 +1953,7 @@ export class GameEngine {
     }
 
     slot.active = true;
-    slot.x = 710; // Emerges right in front of the boss!
+    slot.x = this.isPoseidonBoss() ? 618 : 710; // Emerges clearly in front of the boss!
     slot.width = pillarWidth;
     slot.speed = cfg.baseScrollSpeed * speedMult;
     slot.segments = segments;

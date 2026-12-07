@@ -9,10 +9,10 @@ import {
   PoseidonFishEntity,
   PoseidonFishLane,
   PoseidonGeyser,
-  PoseidonHydroBubble,
   PoseidonPhaseState,
   PoseidonPlanktonSpec,
   PoseidonRenderState,
+  PoseidonRiptideDebris,
   PoseidonSwarmDirection,
   PoseidonThrownTrident,
   PoseidonTorrentCascade,
@@ -60,9 +60,14 @@ const SLAM_WINDUP = 0.50;
 const SLAM_ACTION = 0.25;
 const SLAM_RECOVERY = 0.35; // Total 1.10s
 
-const BUBBLES_WINDUP = 0.30;
-const BUBBLES_ACTION = 0.48; // 4 bubbles staggered cleanly every 0.12s
-const BUBBLES_RECOVERY = 0.25; // Total 1.03s
+const RIPTIDE_WINDUP = 0.40;
+const RIPTIDE_ACTION = 0.30;
+const RIPTIDE_RECOVERY = 0.28; // Total 0.98s
+const RIPTIDE_LANES: readonly { y: number; height: number }[] = [
+  { y: 54, height: 134 },  // Top lane
+  { y: 194, height: 134 }, // Middle lane
+  { y: 338, height: 134 }, // Bottom lane
+];
 
 // Fish swarm constants (+30% faster!)
 const FISH_LANE_WIDTH = 110;
@@ -77,7 +82,7 @@ type PoseidonMoveKind =
   | 'trident_throw'
   | 'fish_command'
   | 'earthshaker_slam'
-  | 'hydro_bubbles';
+  | 'riptide_jet';
 
 export interface PoseidonParticleRequest {
   x: number;
@@ -203,8 +208,8 @@ export class PoseidonBehavior {
   private fishSlashArcAlpha = 0;
   private slamImpactAlpha = 0;
   private palmRingAlpha = 0;
-  private hydroBubblesSpawned = 0;
-  private hydroBubblesTotal = 4;
+  private lastRiptideLane: 0 | 1 | 2 = 1;
+  private pendingRiptideLane: 0 | 1 | 2 = 1;
 
   // Attack scheduler
   private attackCooldown = 0.9;
@@ -220,7 +225,7 @@ export class PoseidonBehavior {
   private thrownTridents: PoseidonThrownTrident[];
   private tridentSplitDone = false;
   private fallingRuins: PoseidonFallingRuin[] = [];
-  private hydroBubbles: PoseidonHydroBubble[] = [];
+  private riptideDebris: PoseidonRiptideDebris[] = [];
   private whirlpools: PoseidonWhirlpool[] = [];
   private geysers: PoseidonGeyser[] = [];
   private torrents: PoseidonTorrentCascade[] = [];
@@ -238,10 +243,10 @@ export class PoseidonBehavior {
       this.createEmptyTrident(),
     ];
     this.fallingRuins = this.createFallingRuinPool();
-    this.hydroBubbles = this.createHydroBubblePool();
+    this.riptideDebris = this.createRiptideDebrisPool();
     this.whirlpools = [];
     this.geysers = [];
-    this.torrents = [];
+    this.torrents = this.createTorrentPool();
     this.fishLanes = this.createFishLanePool();
     this.fishSwarm = this.createFishSwarmPool();
     this.plankton = this.createPlanktonPool();
@@ -282,22 +287,46 @@ export class PoseidonBehavior {
     }));
   }
 
-  private createHydroBubblePool(): PoseidonHydroBubble[] {
-    return Array.from({ length: 10 }, (_, id) => ({
+  private createRiptideDebrisPool(): PoseidonRiptideDebris[] {
+    return Array.from({ length: 14 }, (_, id) => ({
       id,
       active: false,
+      kind: id % 2 === 0 ? 'shield' : 'amphora',
       x: 0,
       y: 0,
       baseY: 0,
-      vx: -210,
+      vx: -460,
       vy: 0,
-      radius: 20,
-      hp: 40,
-      maxHp: 40,
+      radius: 21,
+      hp: 38,
+      maxHp: 38,
       hitFlashTimer: 0,
+      rotation: 0,
+      vRot: 7,
       age: 0,
-      maxAge: 2.5,
       wobblePhase: id * 1.4,
+    }));
+  }
+
+  private createTorrentPool(): PoseidonTorrentCascade[] {
+    return Array.from({ length: 2 }, (_, id) => ({
+      id,
+      active: false,
+      laneIndex: 1,
+      phase: 'warning',
+      x: 0,
+      y: 194,
+      width: VIRTUAL_WIDTH,
+      height: 134,
+      speed: 480,
+      pushForce: 255,
+      warningTimer: 0,
+      maxWarning: 0.55,
+      duration: 2.2,
+      debrisSpawned: 0,
+      debrisTotal: 5,
+      debrisCooldown: 0,
+      age: 0,
     }));
   }
 
@@ -465,9 +494,14 @@ export class PoseidonBehavior {
     this.tridentSplitDone = false;
     for (const tr of this.thrownTridents) tr.active = false;
     for (const r of this.fallingRuins) r.active = false;
-    for (const b of this.hydroBubbles) b.active = false;
+    for (const d of this.riptideDebris) d.active = false;
+    for (const t of this.torrents) t.active = false;
     for (const lane of this.fishLanes) lane.active = false;
     for (const f of this.fishSwarm) f.active = false;
+    if (this.state !== 'AWAKENING' && this.animState !== 'DEFEATED') {
+      this.animState = 'IDLE';
+      this.animSubPhase = 'none';
+    }
   }
 
   public clearUnderwaterParticleBuffers(): void {
@@ -707,7 +741,7 @@ export class PoseidonBehavior {
     // 4. Update all active projectiles & hazards
     this.updateThrownTrident(dt, boss, player, cb);
     this.updateFallingRuins(dt, player, cb);
-    this.updateHydroBubbles(dt, player, cb);
+    this.updateRiptideJetsAndDebris(dt, player, cb);
     this.updateFishLanesAndSwarm(dt, player, cb);
 
     // 5. Animation State Machine Update (Zero stuck frames!)
@@ -948,7 +982,7 @@ export class PoseidonBehavior {
       'fish_command',
       'obelisk_summon',
       'earthshaker_slam',
-      'hydro_bubbles',
+      'riptide_jet',
     ];
     const chosen = seq[this.rotationIndex % seq.length];
     this.rotationIndex += 1;
@@ -978,11 +1012,17 @@ export class PoseidonBehavior {
       case 'earthshaker_slam':
         this.animState = 'EARTHSHAKER_SLAM';
         break;
-      case 'hydro_bubbles':
-        this.animState = 'HYDRO_BUBBLES';
-        this.hydroBubblesSpawned = 0;
-        this.hydroBubblesTotal = 4; // Exact 4-angle fan (-25°, -8°, +8°, +25°) staggered by 0.12s
+      case 'riptide_jet': {
+        this.animState = 'RIPTIDE_JET';
+        // Pick a fresh lane (top, middle, or bottom) distinct from the last jet
+        const candidates = ([0, 1, 2] as const).filter((l) => l !== this.lastRiptideLane);
+        const chosenLane = candidates[Math.floor(Math.random() * candidates.length)];
+        this.lastRiptideLane = chosenLane;
+        this.pendingRiptideLane = chosenLane;
+        this.startRiptideWarning(chosenLane, isP2);
+        cb.onTridentCommand();
         break;
+      }
     }
   }
 
@@ -1107,7 +1147,8 @@ export class PoseidonBehavior {
           if (!this.moveActionTriggered) {
             this.moveActionTriggered = true;
             this.slamImpactAlpha = 1.0;
-            cb.addShake(6); // Exact 6px screen shake!
+            this.obeliskShockwaveProgress = 0.02;
+            cb.addShake(7);
             cb.onEarthshakerSlam();
             this.spawnFallingRuins(player, isP2);
           }
@@ -1122,33 +1163,28 @@ export class PoseidonBehavior {
         break;
       }
 
-      case 'hydro_bubbles': {
-        // Windup 0.30s -> Action 0.35s -> Recovery 0.25s (Total 0.90s)
-        const total = BUBBLES_WINDUP + BUBBLES_ACTION + BUBBLES_RECOVERY;
+      case 'riptide_jet': {
+        // Trident sweep blasting a horizontal water current + broken Greek shields/amphoras across one lane
+        const total = RIPTIDE_WINDUP + RIPTIDE_ACTION + RIPTIDE_RECOVERY;
         this.animProgress = clamp01(t / total);
 
-        if (t < BUBBLES_WINDUP) {
+        if (t < RIPTIDE_WINDUP) {
           this.animSubPhase = 'windup';
-          this.subPhaseProgress = clamp01(t / BUBBLES_WINDUP);
-          this.palmRingAlpha = easeOutCubic(this.subPhaseProgress);
-        } else if (t < BUBBLES_WINDUP + BUBBLES_ACTION) {
+          this.subPhaseProgress = clamp01(t / RIPTIDE_WINDUP);
+          this.tridentGlow = 0.5 + 0.5 * this.subPhaseProgress;
+        } else if (t < RIPTIDE_WINDUP + RIPTIDE_ACTION) {
           this.animSubPhase = 'action';
-          const actionElapsed = t - BUBBLES_WINDUP;
-          this.subPhaseProgress = clamp01(actionElapsed / BUBBLES_ACTION);
-          this.palmRingAlpha = 1.0;
-          // Stagger each bubble cleanly by 0.12s (0.00s, 0.12s, 0.24s, 0.36s)
-          const targetCount = Math.min(this.hydroBubblesTotal, Math.floor(actionElapsed / 0.12) + 1);
-          while (this.hydroBubblesSpawned < targetCount) {
-            this.spawnHydroBubble(boss, this.hydroBubblesSpawned, isP2);
-            cb.onHydroBubbleCast();
-            this.hydroBubblesSpawned += 1;
+          this.subPhaseProgress = clamp01((t - RIPTIDE_WINDUP) / RIPTIDE_ACTION);
+          this.tridentGlow = 1.0;
+          if (!this.moveActionTriggered) {
+            this.moveActionTriggered = true;
+            this.activateRiptideCurrent(this.pendingRiptideLane, isP2, cb);
           }
         } else if (t < total) {
           this.animSubPhase = 'recovery';
-          this.subPhaseProgress = clamp01((t - BUBBLES_WINDUP - BUBBLES_ACTION) / BUBBLES_RECOVERY);
-          this.palmRingAlpha = Math.max(0, 1 - this.subPhaseProgress * 1.5);
+          this.subPhaseProgress = clamp01((t - RIPTIDE_WINDUP - RIPTIDE_ACTION) / RIPTIDE_RECOVERY);
+          this.tridentGlow = lerp(0.9, isP2 ? 0.85 : 0.25, this.subPhaseProgress);
         } else {
-          this.palmRingAlpha = 0;
           this.finishMoveToIdle(isP2);
         }
         break;
@@ -1359,13 +1395,13 @@ export class PoseidonBehavior {
       if (!slot) break;
       slot.active = true;
       slot.x = laneXs[i];
-      slot.y = 20;
-      slot.vy = 0;
-      slot.width = 40 + (i % 3) * 6;
-      slot.height = 36 + (i % 2) * 8;
+      slot.y = 52;
+      slot.vy = 45;
+      slot.width = 42 + (i % 3) * 6;
+      slot.height = 38 + (i % 2) * 8;
       slot.hp = 46;
       slot.maxHp = 46;
-      slot.maxWarning = (0.46 + i * 0.08) * 0.83;
+      slot.maxWarning = 0.26 + i * 0.08;
       slot.warningTimer = slot.maxWarning;
       slot.hitFlashTimer = 0;
       slot.rotation = (Math.random() - 0.5) * 0.5;
@@ -1425,119 +1461,151 @@ export class PoseidonBehavior {
     }
   }
 
-  private spawnHydroBubble(
-    boss: BossState,
-    index: number,
-    isP2: boolean
-  ): void {
-    const slot = this.hydroBubbles.find((b) => !b.active);
+  private startRiptideWarning(laneIndex: 0 | 1 | 2, isP2: boolean): void {
+    const slot = this.torrents.find((t) => !t.active) ?? this.torrents[0];
     if (!slot) return;
-
-    // Wide vertical fan (-25°, -8°, +8°, +25°) from Poseidon's outstretched casting palm
-    const fanDeg = [-25, -8, 8, 25][index % 4];
-    const ang = (fanDeg * Math.PI) / 180;
-    const launchSpeed = 380;
-    const originX = boss.x - 135;
-    const originY = boss.y - 18;
-
+    const lane = RIPTIDE_LANES[laneIndex];
     slot.active = true;
-    slot.x = originX;
-    slot.y = originY;
-    slot.baseY = originY;
-    slot.vx = -Math.cos(ang) * launchSpeed;
-    slot.vy = Math.sin(ang) * launchSpeed;
-    slot.radius = isP2 ? 23 : 22;
-    slot.hp = 42;
-    slot.maxHp = 42;
-    slot.hitFlashTimer = 0;
+    slot.laneIndex = laneIndex;
+    slot.phase = 'warning';
+    slot.x = 0;
+    slot.y = lane.y;
+    slot.width = VIRTUAL_WIDTH;
+    slot.height = lane.height;
+    slot.speed = isP2 ? 520 : 450;
+    slot.pushForce = isP2 ? 320 : 255;
+    slot.maxWarning = RIPTIDE_WINDUP + 0.08;
+    slot.warningTimer = slot.maxWarning;
+    slot.duration = isP2 ? 2.55 : 2.2;
+    slot.debrisTotal = isP2 ? 7 : 5;
+    slot.debrisSpawned = 0;
+    slot.debrisCooldown = 0.05;
     slot.age = 0;
-    slot.maxAge = isP2 ? 2.15 : 2.55;
-    slot.wobblePhase = index * 1.6;
   }
 
-  private detonateHydroBubble(
-    b: PoseidonHydroBubble,
+  private activateRiptideCurrent(
+    laneIndex: 0 | 1 | 2,
     isP2: boolean,
     cb: PoseidonBehaviorCallbacks
   ): void {
-    b.active = false;
-    cb.onHydroBubbleBurst();
-    cb.spawnExplosion(b.x, b.y, '#ff9d2e', 12);
-    cb.spawnParticle({
-      x: b.x,
-      y: b.y,
-      vx: 0,
-      vy: 0,
-      size: b.radius * 2.2,
-      life: 0.24,
-      color: '#7ae5ff',
-      shape: 'ring',
-    });
-
-    // Burst into radial water needles!
-    const needles = isP2 ? 6 : 5;
-    const needleSpeed = isP2 ? 310 : 265;
-    const baseAngle = b.wobblePhase;
-    for (let k = 0; k < needles; k++) {
-      const a = baseAngle + (k / needles) * Math.PI * 2;
-      cb.spawnProjectile({
-        x: b.x,
-        y: b.y,
-        vx: Math.cos(a) * needleSpeed,
-        vy: Math.sin(a) * needleSpeed,
-        radius: 7,
-        color: '#7ae5ff',
-        outlineColor: '#081b2c',
-        shape: 'water_arc',
-      });
+    let slot = this.torrents.find((t) => t.active && t.laneIndex === laneIndex);
+    if (!slot) {
+      this.startRiptideWarning(laneIndex, isP2);
+      slot = this.torrents.find((t) => t.active && t.laneIndex === laneIndex);
     }
+    if (!slot) return;
+    slot.phase = 'active';
+    slot.warningTimer = 0;
+    slot.age = 0;
+    slot.debrisCooldown = 0.04;
+    cb.onTorrentCascade();
+    cb.addShake(6);
   }
 
-  private updateHydroBubbles(
+  private spawnRiptideDebris(lane: PoseidonTorrentCascade): void {
+    const slot = this.riptideDebris.find((d) => !d.active);
+    if (!slot) return;
+    const laneY = lane.y + 28 + Math.random() * Math.max(20, lane.height - 56);
+    const kind: 'shield' | 'amphora' = lane.debrisSpawned % 2 === 0 ? 'shield' : 'amphora';
+    slot.active = true;
+    slot.kind = kind;
+    slot.x = VIRTUAL_WIDTH + 34;
+    slot.y = laneY;
+    slot.baseY = laneY;
+    slot.vx = -(lane.speed * (0.94 + Math.random() * 0.16));
+    slot.vy = 0;
+    slot.radius = kind === 'shield' ? 22 : 19;
+    slot.hp = 38;
+    slot.maxHp = 38;
+    slot.hitFlashTimer = 0;
+    slot.rotation = Math.random() * Math.PI * 2;
+    slot.vRot = (Math.random() < 0.5 ? -1 : 1) * (6.5 + Math.random() * 4.0);
+    slot.age = 0;
+    slot.wobblePhase = Math.random() * Math.PI * 2;
+  }
+
+  private updateRiptideJetsAndDebris(
     dt: number,
     player: PlayerState,
     cb: PoseidonBehaviorCallbacks
   ): void {
-    const isP2 = this.state === 'PHASE_2';
-    // Exact exponential water drag matching vx *= 0.96 per 60fps frame
-    const drag = Math.pow(0.96, dt * 60);
-    for (const b of this.hydroBubbles) {
-      if (!b.active) continue;
-      b.age += dt;
-      b.hitFlashTimer = Math.max(0, b.hitFlashTimer - dt);
+    for (const lane of this.torrents) {
+      if (!lane.active) continue;
+      lane.age += dt;
 
-      // Smooth exponential water drag settling down to ~85 px/s slow drift
-      const speed = Math.hypot(b.vx, b.vy);
-      if (speed > 85) {
-        b.vx *= drag;
-        b.vy *= drag;
-        const newSpeed = Math.hypot(b.vx, b.vy);
-        if (newSpeed < 85 && newSpeed > 0.01) {
-          const scale = 85 / newSpeed;
-          b.vx *= scale;
-          b.vy *= scale;
+      if (lane.phase === 'warning') {
+        lane.warningTimer -= dt;
+        if (lane.warningTimer <= 0) {
+          lane.phase = 'active';
+          lane.age = 0;
+        }
+        continue;
+      }
+
+      // Push player's plane backward (left) whenever inside the active riptide jet lane!
+      if (player.y + player.radius > lane.y && player.y - player.radius < lane.y + lane.height) {
+        player.x = Math.max(46, player.x - lane.pushForce * dt);
+        if (Math.random() < 0.45) {
+          cb.spawnParticle({
+            x: player.x - 16,
+            y: player.y + (Math.random() - 0.5) * 26,
+            vx: -210 - Math.random() * 80,
+            vy: (Math.random() - 0.5) * 40,
+            size: 4 + Math.random() * 4,
+            life: 0.24,
+            color: '#c4fbff',
+            shape: 'bubble',
+            outline: true,
+          });
         }
       }
 
-      b.x += b.vx * dt;
-      b.baseY = Math.max(54, Math.min(PLAY_FLOOR_Y - 34, b.baseY + b.vy * dt));
-      b.y = b.baseY + Math.sin(b.age * 4.6 + b.wobblePhase) * 8;
+      // Stream bubbles along the roaring horizontal current
+      if (Math.random() < 0.72) {
+        cb.spawnParticle({
+          x: VIRTUAL_WIDTH + 10,
+          y: lane.y + 12 + Math.random() * (lane.height - 24),
+          vx: -(lane.speed * 0.9),
+          vy: (Math.random() - 0.5) * 24,
+          size: 3.5 + Math.random() * 4.5,
+          life: 0.48,
+          color: Math.random() < 0.5 ? '#c4fbff' : '#7ae5ff',
+          shape: 'bubble',
+          outline: true,
+        });
+      }
 
-      if (b.x < -50 || b.y < -50 || b.y > VIRTUAL_HEIGHT + 50) {
-        b.active = false;
+      // Hurl staggered spinning broken Greek shields and amphoras down the stream
+      lane.debrisCooldown -= dt;
+      if (lane.debrisSpawned < lane.debrisTotal && lane.debrisCooldown <= 0) {
+        this.spawnRiptideDebris(lane);
+        lane.debrisSpawned += 1;
+        lane.debrisCooldown = Math.max(0.24, (lane.duration - 0.35) / Math.max(1, lane.debrisTotal));
+      }
+
+      if (lane.age >= lane.duration) {
+        lane.active = false;
+      }
+    }
+
+    for (const d of this.riptideDebris) {
+      if (!d.active) continue;
+      d.age += dt;
+      d.hitFlashTimer = Math.max(0, d.hitFlashTimer - dt);
+      d.x += d.vx * dt;
+      d.y = d.baseY + Math.sin(d.age * 6.4 + d.wobblePhase) * 9;
+      d.rotation += d.vRot * dt;
+
+      if (d.x < -60) {
+        d.active = false;
         continue;
       }
 
-      if (b.age >= b.maxAge) {
-        this.detonateHydroBubble(b, isP2, cb);
-        continue;
-      }
-
-      if (Math.hypot(player.x - b.x, player.y - b.y) <= b.radius * 0.84 + player.radius) {
-        b.active = false;
+      if (Math.hypot(player.x - d.x, player.y - d.y) <= d.radius * 0.82 + player.radius) {
+        d.active = false;
         cb.onDamagePlayer();
         cb.onHydroBubbleBurst();
-        cb.spawnExplosion(b.x, b.y, '#ff9d2e', 10);
+        cb.spawnExplosion(d.x, d.y, d.kind === 'shield' ? '#d9a441' : '#d97248', 10);
       }
     }
   }
@@ -1763,19 +1831,19 @@ export class PoseidonBehavior {
       }
     }
 
-    // Shootable Pressurized Hydro-Bubbles
-    for (const b of this.hydroBubbles) {
-      if (!b.active) continue;
-      if (Math.hypot(x - b.x, y - b.y) <= b.radius + radius + 3) {
-        b.hp -= damage;
-        b.hitFlashTimer = 0.08;
-        if (b.hp <= 0) {
-          b.active = false;
+    // Shootable Riptide Jet Debris (broken Greek shields & amphoras)
+    for (const d of this.riptideDebris) {
+      if (!d.active) continue;
+      if (Math.hypot(x - d.x, y - d.y) <= d.radius + radius + 3) {
+        d.hp -= damage;
+        d.hitFlashTimer = 0.08;
+        if (d.hp <= 0) {
+          d.active = false;
           cb.onHydroBubbleBurst();
           cb.addSuperCharge(8);
-          cb.spawnExplosion(b.x, b.y, '#7ae5ff', 8);
+          cb.spawnExplosion(d.x, d.y, d.kind === 'shield' ? '#d9a441' : '#d97248', 9);
         } else {
-          cb.spawnHitSparks(x, y, '#d8fbff', 4);
+          cb.spawnHitSparks(x, y, d.kind === 'shield' ? '#ffe28a' : '#f2ad80', 4);
         }
         return true;
       }
@@ -1835,12 +1903,12 @@ export class PoseidonBehavior {
         cb.spawnExplosion(r.x, r.y, '#cfe9ed', 8);
       }
     }
-    for (const b of this.hydroBubbles) {
-      if (!b.active || b.x + b.radius < playerX) continue;
-      if (Math.abs(b.y - playerY) <= beamHalfH + b.radius) {
-        b.active = false;
-        cb.onFishPop();
-        cb.spawnExplosion(b.x, b.y, '#7ae5ff', 6);
+    for (const d of this.riptideDebris) {
+      if (!d.active || d.x + d.radius < playerX) continue;
+      if (Math.abs(d.y - playerY) <= beamHalfH + d.radius) {
+        d.active = false;
+        cb.onHydroBubbleBurst();
+        cb.spawnExplosion(d.x, d.y, d.kind === 'shield' ? '#d9a441' : '#d97248', 7);
       }
     }
   }
@@ -1961,7 +2029,7 @@ export class PoseidonBehavior {
       defeatDisintegrate: this.defeatDisintegrate,
       thrownTridents: this.thrownTridents,
       fallingRuins: this.fallingRuins,
-      hydroBubbles: this.hydroBubbles,
+      riptideDebris: this.riptideDebris,
       whirlpools: this.whirlpools,
       geysers: this.geysers,
       torrents: this.torrents,

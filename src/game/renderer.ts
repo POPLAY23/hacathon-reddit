@@ -557,7 +557,7 @@ export class CartoonRenderer {
       this.drawPoseidonWhirlpools(ctx, state.poseidon, palette.ink, state.time);
       this.drawPoseidonFishSwarm(ctx, state.poseidon, palette.ink, state.time);
       this.drawPoseidonFallingRuins(ctx, state.poseidon, palette.ink, state.time);
-      this.drawPoseidonHydroBubbles(ctx, state.poseidon, palette.ink, state.time);
+      this.drawPoseidonRiptideDebris(ctx, state.poseidon, palette.ink, state.time);
       this.drawPoseidonThrownTrident(ctx, state.poseidon, palette.ink, state.time);
     }
 
@@ -573,7 +573,7 @@ export class CartoonRenderer {
     }
 
     // 7. Player Biplane
-    this.drawPlayer(ctx, player, palette.ink, state.time);
+    this.drawPlayer(ctx, player, palette.ink, state.time, boss.config.slug === 'poseidon');
 
     // 8. Projectiles
     for (let i = 0; i < state.projectiles.length; i++) {
@@ -3520,7 +3520,13 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerState, ink: string, time: number): void {
+  private drawPlayer(
+    ctx: CanvasRenderingContext2D,
+    player: PlayerState,
+    ink: string,
+    time: number,
+    underwater = false
+  ): void {
     // Blink cleanly during invulnerability frames
     if (player.invulnTimer > 0 && Math.floor(player.invulnTimer * 18) % 2 === 0) {
       return;
@@ -3549,7 +3555,7 @@ export class CartoonRenderer {
     );
 
     if (modularDragonReady) {
-      this.drawAnimatedDragonRider(ctx, player, ink, time, hitWhite);
+      this.drawAnimatedDragonRider(ctx, player, ink, time, hitWhite, underwater);
     } else if (this.playerDragonSprite) {
       // Static fallback while modular rig finishes loading
       const targetH = 94;
@@ -3640,6 +3646,10 @@ export class CartoonRenderer {
       ctx.ellipse(3, -12, 4.2, 3.4, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      if (underwater && !hitWhite) {
+        this.drawSandyDivingHelmet(ctx, -3, -12, 13.5, ink);
+      }
 
       // Lower wing
       ctx.fillStyle = wingYellow;
@@ -3749,7 +3759,8 @@ export class CartoonRenderer {
     player: PlayerState,
     ink: string,
     time: number,
-    hitWhite: boolean
+    hitWhite: boolean,
+    underwater = false
   ): void {
     const bodyImg = this.dragonBodySprite!;
     const wingImg = this.dragonWingSprite!;
@@ -3833,6 +3844,14 @@ export class CartoonRenderer {
         ? this.riderPoseFlashCanvases[pose]!
         : this.riderPoseSprites[pose]!;
     ctx.drawImage(riderImg, rSpec.dx, rSpec.dy, rSpec.drawW, rSpec.drawH);
+
+    // Classic Sandy Cheeks glass diving dome helmet on the rider's head while underwater!
+    if (underwater && !hitWhite) {
+      const headCx = rSpec.dx + rSpec.drawW * 0.5;
+      const headCy = rSpec.dy + rSpec.drawH * 0.26;
+      const domeR = rSpec.drawW * 0.54;
+      this.drawSandyDivingHelmet(ctx, headCx, headCy, domeR, outline);
+    }
     ctx.restore();
 
     // 4c. Dynamic curved golden rein strap connecting rider's hand to dragon's cheek ring
@@ -4007,6 +4026,98 @@ export class CartoonRenderer {
   /**
    * 60fps flowing 2-ribbon teal-and-gold scarf whipping behind the rider's neck in the wind.
    */
+  /** Sandy Cheeks style glass diving dome helmet (collar ring, translucent bubble dome, curved glare & pink flower). */
+  private drawSandyDivingHelmet(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    ink: string
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 1. Metallic white/silver collar ring around the rider's neck
+    ctx.fillStyle = '#e8f1f5';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.78, r * 0.72, r * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle brass rim stripe on collar
+    ctx.strokeStyle = '#d9b55c';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.78, r * 0.56, r * 0.12, 0, 0, Math.PI);
+    ctx.stroke();
+
+    // 2. Translucent pale-cyan glass diving dome
+    const glassGrad = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.12, 0, 0, r);
+    glassGrad.addColorStop(0, 'rgba(240, 253, 255, 0.32)');
+    glassGrad.addColorStop(0.65, 'rgba(150, 232, 255, 0.18)');
+    glassGrad.addColorStop(1, 'rgba(110, 214, 248, 0.36)');
+    ctx.fillStyle = glassGrad;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner bright glass rim sheen
+    ctx.strokeStyle = 'rgba(235, 252, 255, 0.75)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 2.2, Math.PI * 1.05, Math.PI * 1.85);
+    ctx.stroke();
+
+    // 3. Curved glossy cartoon glass reflection highlight (upper-left)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.42, -r * 0.42, r * 0.26, r * 0.11, -0.78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(-r * 0.62, -r * 0.14, r * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4. Iconic Sandy Cheeks pink 5-petal flower perched on upper-right of the glass dome!
+    const fx = r * 0.62;
+    const fy = -r * 0.68;
+    const petalR = Math.max(2.4, r * 0.17);
+    ctx.save();
+    ctx.translate(fx, fy);
+    // Tiny green leaf behind flower
+    ctx.fillStyle = '#4ad167';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(-petalR * 1.35, petalR * 0.7, petalR * 0.9, petalR * 0.45, -0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // 5 pink petals
+    ctx.fillStyle = '#ff6fb5';
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2 - Math.PI * 0.5;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * petalR * 1.15, Math.sin(a) * petalR * 1.15, petalR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Sunny yellow flower center
+    ctx.fillStyle = '#ffe14d';
+    ctx.beginPath();
+    ctx.arc(0, 0, petalR * 0.82, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
   private drawRiderScarf(
     ctx: CanvasRenderingContext2D,
     nx: number,
@@ -7888,19 +7999,20 @@ export class CartoonRenderer {
         rot = (topCorner ? 0.1 : -0.1) * e;
         tailWaveAmp = 11;
       } else if (sub === 'action') {
+        // Distinct forward-sweeping command pose (no false ground-slam!)
         const e = Math.min(1, sp * 1.5);
-        poseKey = 'slam';
+        poseKey = 'cast';
         offX = 22 - 58 * e;
-        offY = topCorner ? -24 + 42 * e : 18 - 36 * e;
-        rot = topCorner ? -0.12 * e : 0.14 * e;
+        offY = topCorner ? -24 + 34 * e : 18 - 32 * e;
+        rot = topCorner ? -0.16 * e : 0.16 * e;
         sx = 1 + 0.09 * e;
         sy = 1 - 0.06 * e;
-        tailWaveAmp = 14;
+        tailWaveAmp = 15;
       } else {
         const e = sp;
-        poseKey = e < 0.35 ? 'slam' : 'idle';
+        poseKey = e < 0.35 ? 'cast' : 'idle';
         offX = -36 * (1 - e);
-        offY = (topCorner ? 18 : -16) * (1 - e);
+        offY = (topCorner ? 10 : -14) * (1 - e);
         tailWaveAmp = 9;
       }
     } else if (animState === 'EARTHSHAKER_SLAM') {
@@ -7929,24 +8041,26 @@ export class CartoonRenderer {
         offY = 38 * (1 - e);
         tailWaveAmp = 9;
       }
-    } else if (animState === 'HYDRO_BUBBLES') {
-      poseKey = sub === 'recovery' && sp > 0.55 ? 'idle' : 'cast';
+    } else if (animState === 'RIPTIDE_JET') {
       if (sub === 'windup') {
         const e = Math.sin(sp * Math.PI * 0.5);
-        offX = 14 * e;
-        rot = 0.05 * e;
-        tailWaveAmp = 10;
-      } else if (sub === 'action') {
-        const pulse = Math.sin(sp * Math.PI * 4) * 0.5 + 0.5;
-        offX = -22 - pulse * 12;
-        rot = -0.04 - pulse * 0.05;
-        sx = 1 + pulse * 0.05;
-        sy = 1 - pulse * 0.03;
+        poseKey = 'cast';
+        offX = 26 * e;
+        rot = 0.09 * e;
         tailWaveAmp = 12;
+      } else if (sub === 'action') {
+        const e = Math.min(1, sp * 1.6);
+        poseKey = 'cast';
+        offX = 26 - 68 * e;
+        rot = -0.14 * e;
+        sx = 1 + 0.12 * e;
+        sy = 1 - 0.07 * e;
+        tailWaveAmp = 16;
       } else {
         const e = sp;
-        offX = -22 * (1 - e);
-        tailWaveAmp = 8;
+        poseKey = e < 0.4 ? 'cast' : 'idle';
+        offX = -42 * (1 - e);
+        tailWaveAmp = 9;
       }
     } else if (animState === 'PHASE_2_TRANSITION') {
       if (sub === 'stagger') {
@@ -8387,7 +8501,7 @@ export class CartoonRenderer {
     }
   }
 
-  /** EARTHSHAKER SLAM: Falling Greek marble ruin chunks with ceiling warning cracks! */
+  /** EARTHSHAKER SLAM: Falling emerald-veined Atlantean stone ruins with clear below-HUD warnings! */
   private drawPoseidonFallingRuins(
     ctx: CanvasRenderingContext2D,
     poseidon: PoseidonRenderState,
@@ -8400,25 +8514,29 @@ export class CartoonRenderer {
 
       ctx.save();
       if (r.warningTimer > 0) {
-        const pulse = 0.55 + 0.45 * Math.sin(time * 24 + i);
+        const pulse = 0.62 + 0.38 * Math.sin(time * 28 + i);
         ctx.globalAlpha = pulse;
-        ctx.fillStyle = 'rgba(122, 236, 255, 0.22)';
-        ctx.fillRect(r.x - r.width * 0.5, 0, r.width, VIRTUAL_HEIGHT - GROUND_HEIGHT);
-        ctx.strokeStyle = '#ffe875';
-        ctx.lineWidth = 3;
+        ctx.fillStyle = 'rgba(255, 224, 102, 0.22)';
+        ctx.fillRect(r.x - r.width * 0.5, 48, r.width, VIRTUAL_HEIGHT - GROUND_HEIGHT - 48);
+        // Bold warning triangle clearly visible below the top HUD bar (y = 66..88)
+        ctx.fillStyle = '#ffe05c';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(r.x - 14, 18);
-        ctx.lineTo(r.x, 34);
-        ctx.lineTo(r.x + 14, 18);
+        ctx.moveTo(r.x - 16, 66);
+        ctx.lineTo(r.x + 16, 66);
+        ctx.lineTo(r.x, 88);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
       } else {
         const flash = r.hitFlashTimer > 0;
         ctx.translate(r.x, r.y);
         ctx.rotate(r.rotation);
-        ctx.fillStyle = flash ? '#ffffff' : '#cfe9ed';
+        ctx.fillStyle = flash ? '#ffffff' : '#3a7a63';
         ctx.strokeStyle = ink;
         ctx.lineWidth = 3;
-        // Craggy fluted marble block fragment
+        // Craggy emerald-veined Atlantean marble fragment
         ctx.beginPath();
         ctx.moveTo(-r.width * 0.48, -r.height * 0.45);
         ctx.lineTo(r.width * 0.44, -r.height * 0.5);
@@ -8429,13 +8547,12 @@ export class CartoonRenderer {
         ctx.fill();
         ctx.stroke();
         if (!flash) {
-          ctx.strokeStyle = 'rgba(28, 66, 82, 0.5)';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#cfe2be';
+          ctx.lineWidth = 2.2;
           ctx.beginPath();
-          ctx.moveTo(-8, -r.height * 0.35);
-          ctx.lineTo(-8, r.height * 0.32);
-          ctx.moveTo(8, -r.height * 0.35);
-          ctx.lineTo(8, r.height * 0.32);
+          ctx.moveTo(-r.width * 0.32, -r.height * 0.25);
+          ctx.lineTo(r.width * 0.12, 0);
+          ctx.lineTo(r.width * 0.32, r.height * 0.28);
           ctx.stroke();
         }
       }
@@ -8443,104 +8560,113 @@ export class CartoonRenderer {
     }
   }
 
-  /**
-   * HYDRO_BUBBLES: Pressurized explosive hydro-bubbles with translucent cyan shell, dark-blue/white rim,
-   * growing amber-orange pressurized core (#ff9d2e), organic ±8% squash-stretch wobble, and final 0.5s
-   * vibration + rapid red-white detonation warning flash!
-   */
-  private drawPoseidonHydroBubbles(
+  /** RIPTIDE JET DEBRIS: Spinning broken Greek hoplite shields & cracked terracotta amphoras! */
+  private drawPoseidonRiptideDebris(
     ctx: CanvasRenderingContext2D,
     poseidon: PoseidonRenderState,
-    _ink: string,
-    time: number
+    ink: string,
+    _time: number
   ): void {
-    for (let i = 0; i < poseidon.hydroBubbles.length; i++) {
-      const b = poseidon.hydroBubbles[i];
-      if (!b.active) continue;
-      const flash = b.hitFlashTimer > 0;
-      const maxAge = Math.max(0.5, b.maxAge || 2.5);
-      const pressure = Math.max(0, Math.min(1, b.age / maxAge));
-      const remaining = Math.max(0, maxAge - b.age);
-      const critical = remaining <= 0.5;
-      const criticalFlashWhite = critical && Math.floor(time * 28 + i) % 2 === 0;
-
-      // Subtle ±8% organic squash-and-stretch wobble + last-0.5s high-frequency vibration jitter
-      const wobble = Math.sin(time * (critical ? 24 : 9.5) + b.wobblePhase);
-      const scaleX = 1 + wobble * 0.08;
-      const scaleY = 1 - wobble * 0.08;
-      const vibX = critical ? Math.sin(time * 95 + b.wobblePhase) * 3.2 : 0;
-      const vibY = critical ? Math.cos(time * 88 + b.wobblePhase) * 3.2 : 0;
+    for (let i = 0; i < poseidon.riptideDebris.length; i++) {
+      const d = poseidon.riptideDebris[i];
+      if (!d.active) continue;
+      const flash = d.hitFlashTimer > 0;
 
       ctx.save();
-      ctx.translate(b.x + vibX, b.y + vibY);
-      ctx.scale(scaleX, scaleY);
+      ctx.translate(d.x, d.y);
+      ctx.rotate(d.rotation);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.8;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
 
-      // Soft outer pressurized glow (shifts amber-red when about to detonate)
-      const aura = ctx.createRadialGradient(0, 0, b.radius * 0.2, 0, 0, b.radius * 1.65);
-      aura.addColorStop(
-        0,
-        critical
-          ? 'rgba(255, 72, 62, 0.58)'
-          : `rgba(255, 157, 46, ${0.22 + pressure * 0.34})`
-      );
-      aura.addColorStop(0.55, 'rgba(122, 229, 255, 0.22)');
-      aura.addColorStop(1, 'rgba(20, 140, 200, 0)');
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(0, 0, b.radius * 1.65, 0, Math.PI * 2);
-      ctx.fill();
+      if (d.kind === 'shield') {
+        // Broken bronze-and-crimson Greek Hoplite shield with jagged missing notch
+        const r = d.radius;
+        ctx.fillStyle = flash ? '#ffffff' : '#b83c2c';
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0.35, Math.PI * 1.88);
+        ctx.lineTo(r * 0.42, -r * 0.12);
+        ctx.lineTo(r * 0.72, r * 0.18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-      // Translucent cyan outer shell (rgba(122, 229, 255, 0.25)) + crisp dark-blue outer rim
-      ctx.fillStyle = flash ? 'rgba(255, 255, 255, 0.8)' : 'rgba(122, 229, 255, 0.25)';
-      ctx.strokeStyle = '#082c46';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+        if (!flash) {
+          // Antique bronze outer rim ring
+          ctx.strokeStyle = '#e0b44c';
+          ctx.lineWidth = 4.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, r - 3.5, 0.42, Math.PI * 1.82);
+          ctx.stroke();
 
-      // Crisp inner white rim highlight around shell
-      ctx.strokeStyle = 'rgba(236, 252, 255, 0.82)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, b.radius - 2.6, 0, Math.PI * 2);
-      ctx.stroke();
+          // Carved golden Greek lambda (Λ) war chevron in shield center
+          ctx.strokeStyle = '#ffe082';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.36, r * 0.32);
+          ctx.lineTo(0, -r * 0.38);
+          ctx.lineTo(r * 0.32, r * 0.32);
+          ctx.stroke();
 
-      // Growing & pulsing glowing amber-orange pressurized core (#ff9d2e -> rapid red-white flash in last 0.5s!)
-      const corePulse = 1 + Math.sin(time * (critical ? 32 : 14) + b.wobblePhase) * 0.14;
-      const coreR = b.radius * (0.24 + pressure * 0.38) * corePulse;
-      const coreCol = flash || criticalFlashWhite ? '#ffffff' : critical ? '#ff2a38' : '#ff9d2e';
+          // Battle crack line across bronze face
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(r * 0.42, -r * 0.12);
+          ctx.lineTo(-r * 0.12, r * 0.08);
+          ctx.lineTo(-r * 0.38, -r * 0.18);
+          ctx.stroke();
+        }
+      } else {
+        // Broken terracotta Greek Amphora with black-figure meander band & curved handles
+        const r = d.radius;
+        // Curved handles
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(-r * 0.65, -r * 0.38, r * 0.35, Math.PI * 0.5, Math.PI * 1.6);
+        ctx.stroke();
+        ctx.strokeStyle = flash ? '#ffffff' : '#c45b33';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
 
-      const coreGrad = ctx.createRadialGradient(0, 0, coreR * 0.15, 0, 0, coreR * 1.35);
-      coreGrad.addColorStop(0, criticalFlashWhite ? '#ffffff' : '#fff0b8');
-      coreGrad.addColorStop(0.5, coreCol);
-      coreGrad.addColorStop(1, 'rgba(255, 110, 20, 0)');
-      ctx.fillStyle = coreGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, coreR * 1.35, 0, Math.PI * 2);
-      ctx.fill();
+        // Terracotta amphora body (chipped top rim + tapered pointed foot)
+        ctx.fillStyle = flash ? '#ffffff' : '#d66d3e';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.42, -r * 0.92);
+        ctx.lineTo(r * 0.14, -r * 0.95);
+        ctx.lineTo(r * 0.34, -r * 0.68); // Jagged chipped mouth!
+        ctx.lineTo(r * 0.22, -r * 0.48);
+        ctx.quadraticCurveTo(r * 0.88, -r * 0.12, r * 0.52, r * 0.56);
+        ctx.lineTo(r * 0.16, r * 0.96);
+        ctx.lineTo(-r * 0.16, r * 0.96);
+        ctx.lineTo(-r * 0.52, r * 0.56);
+        ctx.quadraticCurveTo(-r * 0.88, -r * 0.12, -r * 0.28, -r * 0.52);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-      ctx.fillStyle = coreCol;
-      ctx.strokeStyle = '#082c46';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, coreR * 0.72, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+        if (!flash) {
+          // Black-figure Greek decorative band across the belly
+          ctx.fillStyle = '#241a16';
+          ctx.fillRect(-r * 0.58, -r * 0.08, r * 1.16, r * 0.28);
+          ctx.strokeStyle = '#f2b872';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.48, r * 0.06);
+          ctx.lineTo(r * 0.48, r * 0.06);
+          ctx.stroke();
 
-      // Glossy top-left bubble specular highlight
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.beginPath();
-      ctx.ellipse(
-        -b.radius * 0.38,
-        -b.radius * 0.36,
-        b.radius * 0.28,
-        b.radius * 0.13,
-        -0.65,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
+          // Highlight sheen on left belly
+          ctx.fillStyle = 'rgba(255, 224, 185, 0.45)';
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.24, -r * 0.24, r * 0.14, r * 0.3, -0.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
 
       ctx.restore();
     }
@@ -8760,7 +8886,8 @@ export class CartoonRenderer {
   }
 
   /**
-   * POSEIDON PHASE 2: WATER TORRENT CASCADES — Slow-moving wall currents pushing the player backward!
+   * POSEIDON RIPTIDE JET: Fast horizontal water current lane (top, middle, or bottom)
+   * with clear warning telegraph -> roaring leftward stream pushing the player backward!
    */
   private drawPoseidonTorrents(
     ctx: CanvasRenderingContext2D,
@@ -8771,44 +8898,67 @@ export class CartoonRenderer {
       const t = poseidon.torrents[i];
       if (!t.active) continue;
 
-      ctx.save();
-      const grad = ctx.createLinearGradient(t.x, 0, t.x + t.width, 0);
-      grad.addColorStop(0, 'rgba(64, 224, 245, 0)');
-      grad.addColorStop(0.22, 'rgba(64, 224, 245, 0.24)');
-      grad.addColorStop(0.55, 'rgba(130, 248, 255, 0.34)');
-      grad.addColorStop(0.85, 'rgba(42, 185, 225, 0.22)');
-      grad.addColorStop(1, 'rgba(42, 185, 225, 0)');
+      const isWarning = t.phase === 'warning';
+      const pulse = 0.5 + 0.5 * Math.sin(time * (isWarning ? 24 : 12));
 
+      ctx.save();
+      const grad = ctx.createLinearGradient(0, t.y, 0, t.y + t.height);
+      if (isWarning) {
+        grad.addColorStop(0, 'rgba(122, 229, 255, 0)');
+        grad.addColorStop(0.18, `rgba(122, 229, 255, ${0.14 + pulse * 0.1})`);
+        grad.addColorStop(0.5, `rgba(255, 232, 117, ${0.16 + pulse * 0.12})`);
+        grad.addColorStop(0.82, `rgba(122, 229, 255, ${0.14 + pulse * 0.1})`);
+        grad.addColorStop(1, 'rgba(122, 229, 255, 0)');
+      } else {
+        grad.addColorStop(0, 'rgba(54, 218, 245, 0)');
+        grad.addColorStop(0.15, 'rgba(54, 218, 245, 0.28)');
+        grad.addColorStop(0.5, 'rgba(155, 250, 255, 0.4)');
+        grad.addColorStop(0.85, 'rgba(54, 218, 245, 0.28)');
+        grad.addColorStop(1, 'rgba(54, 218, 245, 0)');
+      }
       ctx.fillStyle = grad;
       ctx.fillRect(t.x, t.y, t.width, t.height);
 
-      // Animated streaming leftward current ribbons & chevrons
-      ctx.strokeStyle = 'rgba(215, 252, 255, 0.72)';
-      ctx.lineWidth = 3;
+      // Dashed upper & lower lane current borders
+      ctx.strokeStyle = isWarning ? 'rgba(255, 236, 128, 0.78)' : 'rgba(205, 252, 255, 0.75)';
+      ctx.lineWidth = isWarning ? 2.4 : 3.2;
+      ctx.setLineDash([18, 12]);
+      ctx.lineDashOffset = time * (isWarning ? 220 : 520);
+      ctx.beginPath();
+      ctx.moveTo(t.x, t.y + 4);
+      ctx.lineTo(t.x + t.width, t.y + 4);
+      ctx.moveTo(t.x, t.y + t.height - 4);
+      ctx.lineTo(t.x + t.width, t.y + t.height - 4);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Fast-streaming horizontal current ribbons & leftward chevrons (`<<<`)
       ctx.lineCap = 'round';
-      for (let r = 0; r < 9; r++) {
-        const ry = t.y + 28 + r * ((t.height - 56) / 8);
-        const shift = ((time * 180 + r * 37) % t.width);
-        const rx = t.x + t.width - shift;
-        const len = Math.min(46, rx - t.x);
-        if (len > 8) {
-          ctx.beginPath();
-          ctx.moveTo(rx, ry + Math.sin(time * 6 + r) * 5);
-          ctx.lineTo(rx - len, ry + Math.cos(time * 6 + r) * 5);
-          ctx.stroke();
-        }
+      const streamSpeed = isWarning ? 260 : 620;
+      const ribbonCount = isWarning ? 4 : 7;
+      ctx.strokeStyle = isWarning ? 'rgba(255, 245, 168, 0.65)' : 'rgba(225, 254, 255, 0.78)';
+      ctx.lineWidth = isWarning ? 2.4 : 3.4;
+      for (let r = 0; r < ribbonCount; r++) {
+        const ry = t.y + 18 + (r + 0.5) * ((t.height - 36) / ribbonCount);
+        const shift = (time * streamSpeed + r * 147) % (t.width + 140);
+        const rx = t.x + t.width + 70 - shift;
+        const len = isWarning ? 52 : 98;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry + Math.sin(time * 10 + r) * 4);
+        ctx.lineTo(rx - len, ry - Math.sin(time * 10 + r) * 4);
+        ctx.stroke();
       }
 
-      // Crisp leftward directional current chevrons (`<<`) so push direction is 100% readable
-      ctx.strokeStyle = 'rgba(235, 255, 255, 0.65)';
+      // Crisp leftward chevrons (`<`) across the lane so backward push direction is unmistakable
+      ctx.strokeStyle = isWarning ? 'rgba(255, 236, 128, 0.85)' : 'rgba(240, 255, 255, 0.72)';
       ctx.lineWidth = 3.2;
-      for (let c = 0; c < 4; c++) {
-        const cy = t.y + 72 + c * 98;
-        const cx = t.x + t.width * 0.5 - ((time * 65 + c * 18) % 28) + 14;
+      const midY = t.y + t.height * 0.5;
+      for (let c = 0; c < 6; c++) {
+        const cx = t.x + t.width - ((time * (isWarning ? 220 : 480) + c * 165) % t.width);
         ctx.beginPath();
-        ctx.moveTo(cx + 10, cy - 11);
-        ctx.lineTo(cx - 2, cy);
-        ctx.lineTo(cx + 10, cy + 11);
+        ctx.moveTo(cx + 12, midY - 14);
+        ctx.lineTo(cx - 4, midY);
+        ctx.lineTo(cx + 12, midY + 14);
         ctx.stroke();
       }
       ctx.restore();
