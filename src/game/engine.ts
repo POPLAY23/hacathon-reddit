@@ -19,6 +19,7 @@ import {
 } from './behaviors/poseidonBehavior';
 import { getBossConfig } from './bosses';
 import { getDailySchedule } from './dailyScheduler';
+import { ParallaxManager } from './parallax';
 import { CartoonRenderer } from './renderer';
 import {
   BeamHazard,
@@ -130,6 +131,7 @@ export class GameEngine {
   private kitsuneCallbacks: KitsuneBehaviorCallbacks;
   private poseidonBehavior = new PoseidonBehavior();
   private poseidonCallbacks: PoseidonBehaviorCallbacks;
+  private parallaxManager = new ParallaxManager();
   private underwaterBuoyancyPrev = 0;
 
   // Pre-allocated object pools (zero GC spikes during active gameplay)
@@ -167,6 +169,8 @@ export class GameEngine {
     this.poseidonCallbacks = this.createPoseidonCallbacks();
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(initialBossId, 'boss_hunt');
+    this.parallaxManager.setBossArchetype(this.boss.config.slug);
+    this.updateParallaxAfterCamera();
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForPreview(this.boss);
     } else if (this.isKitsuneBoss()) {
@@ -781,6 +785,8 @@ export class GameEngine {
     retroAudio.stopUnderwaterAmbience();
     this.underwaterBuoyancyPrev = 0;
     this.boss = this.createInitialBoss(bossId, this.mode);
+    this.parallaxManager.setBossArchetype(this.boss.config.slug);
+    this.updateParallaxAfterCamera();
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForPreview(this.boss);
     } else if (this.isKitsuneBoss()) {
@@ -826,6 +832,8 @@ export class GameEngine {
     this.underwaterBuoyancyPrev = 0;
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(bossId, mode);
+    this.parallaxManager.setBossArchetype(this.boss.config.slug);
+    this.updateParallaxAfterCamera();
 
     if (this.isPharaohBoss()) {
       this.pharaohBehavior.resetForStageStart(this.boss);
@@ -949,6 +957,7 @@ export class GameEngine {
       // Gentle living attract-mode animation on title screen
       this.time += clampedDt;
       this.scrollDistance += this.boss.config.baseScrollSpeed * 0.45 * clampedDt;
+      this.updateParallaxAfterCamera();
       this.boss.animTime += clampedDt;
       if (this.isPharaohBoss()) {
         this.pharaohBehavior.updatePreview(clampedDt, this.boss);
@@ -1040,11 +1049,13 @@ export class GameEngine {
       } else if (this.isPoseidonBoss() && this.poseidonBehavior.isAwakening()) {
         // Poseidon AWAKENING: allow smooth subaquatic drift & invulnerable while the abyss awakens!
         this.scrollDistance += this.boss.config.baseScrollSpeed * 0.75 * dt;
+        this.updateParallaxAfterCamera();
         this.updatePlayer(dt, true);
         this.poseidonBehavior.update(dt, this.boss, this.player, this.poseidonCallbacks);
         this.updateBossPoseChoreography(dt);
       } else {
         this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
+        this.updateParallaxAfterCamera();
         this.updatePlayer(dt, true);
 
         if (this.input.superPressed) {
@@ -1101,6 +1112,8 @@ export class GameEngine {
     // Compute difficulty speed multiplier
     const speedMult = this.getSpeedMultiplier();
     this.scrollDistance += this.boss.config.baseScrollSpeed * speedMult * dt;
+    // Always update parallax strictly AFTER the camera moves this frame!
+    this.updateParallaxAfterCamera();
 
     // Update systems
     this.updatePlayer(dt);
@@ -2961,6 +2974,14 @@ export class GameEngine {
     });
   }
 
+  private updateParallaxAfterCamera(): void {
+    this.parallaxManager.update({
+      centerX: this.scrollDistance + VIRTUAL_WIDTH * 0.5,
+      viewWidth: VIRTUAL_WIDTH,
+      zoom: 1,
+    });
+  }
+
   private renderFrame(): void {
     this.renderer.render(this.ctx, {
       time: this.time,
@@ -2982,6 +3003,7 @@ export class GameEngine {
       pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null,
       kitsune: this.isKitsuneBoss() ? this.kitsuneBehavior.getRenderState(this.boss) : null,
       poseidon: this.isPoseidonBoss() ? this.poseidonBehavior.getRenderState(this.boss) : null,
+      parallax: this.parallaxManager.getSnapshot(),
     });
   }
 }

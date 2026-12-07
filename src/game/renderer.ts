@@ -1,3 +1,4 @@
+import { ParallaxRenderSnapshot } from './parallax';
 import {
   BeamHazard,
   BossConfig,
@@ -42,6 +43,7 @@ export interface RenderContextState {
   pharaoh: PharaohRenderState | null;
   kitsune: KitsuneRenderState | null;
   poseidon: PoseidonRenderState | null;
+  parallax: ParallaxRenderSnapshot;
 }
 
 const GROUND_HEIGHT = 44;
@@ -189,7 +191,9 @@ export class CartoonRenderer {
   private kitsunePhase1Sprite: HTMLImageElement | null = null;
   private kitsunePhase1FlashCanvas: HTMLCanvasElement | null = null;
   private kitsuneBgImage: HTMLImageElement | null = null;
+  private kitsuneBgSeamlessCanvas: HTMLCanvasElement | null = null;
   private poseidonBgImage: HTMLImageElement | null = null;
+  private poseidonBgSeamlessCanvas: HTMLCanvasElement | null = null;
   private poseidonBodySprite: HTMLImageElement | null = null;
   private poseidonBodyFlashCanvas: HTMLCanvasElement | null = null;
   private kitsuneTailLastTime = -1;
@@ -257,6 +261,58 @@ export class CartoonRenderer {
     return off;
   }
 
+  /**
+   * Pre-bakes a 960px-wide horizontally seamless tiling strip from a single flattened backdrop image
+   * by crossfading a 140px overlap belt so the strip tiles infinitely with zero visible seam and no mirroring!
+   */
+  private bakeSeamlessLoopCanvas(img: HTMLImageElement): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const stripW = VIRTUAL_WIDTH; // 960 — evenly divisible by 320px backdrop chunks!
+    const stripH = VIRTUAL_HEIGHT + 32; // Includes ±16px shake padding
+    const blendW = 140;
+
+    // 1. Render cover-scaled source onto a temporary canvas of width (stripW + blendW)
+    const srcW = stripW + blendW;
+    const temp = document.createElement('canvas');
+    temp.width = srcW;
+    temp.height = stripH;
+    const tctx = temp.getContext('2d');
+    if (!tctx) return null;
+
+    const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+    const viewAspect = srcW / stripH;
+    let drawW = srcW;
+    let drawH = stripH;
+    if (imgAspect > viewAspect) {
+      drawH = stripH;
+      drawW = stripH * imgAspect;
+    } else {
+      drawW = srcW;
+      drawH = srcW / imgAspect;
+    }
+    const dx = -(drawW - srcW) * 0.5;
+    const dy = -(drawH - stripH) * 0.5;
+    tctx.drawImage(img, dx, dy, drawW, drawH);
+
+    // 2. Copy [0 .. stripW] into the final seamless strip, then linearly crossfade [stripW .. stripW + blendW] onto [0 .. blendW]
+    const out = document.createElement('canvas');
+    out.width = stripW;
+    out.height = stripH;
+    const octx = out.getContext('2d');
+    if (!octx) return null;
+
+    octx.drawImage(temp, 0, 0, stripW, stripH, 0, 0, stripW, stripH);
+
+    // Smooth column-wise crossfade over blendW px so right edge matches left edge pixel-for-pixel
+    for (let x = 0; x < blendW; x++) {
+      const alpha = 1 - x / blendW;
+      octx.globalAlpha = alpha;
+      octx.drawImage(temp, stripW + x, 0, 1, stripH, x, 0, 1, stripH);
+    }
+    octx.globalAlpha = 1;
+    return out;
+  }
+
   private loadKitsuneSprites(): void {
     if (typeof Image === 'undefined') return;
 
@@ -279,6 +335,7 @@ export class CartoonRenderer {
     bgImg.src = '/backgrounds/kitsune-bg.jpg';
     bgImg.onload = () => {
       this.kitsuneBgImage = bgImg;
+      this.kitsuneBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
     };
   }
 
@@ -289,6 +346,7 @@ export class CartoonRenderer {
     bgImg.src = '/backgrounds/poseidon-bg.jpg';
     bgImg.onload = () => {
       this.poseidonBgImage = bgImg;
+      this.poseidonBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
     };
 
     const bodyImg = new Image();
@@ -389,15 +447,21 @@ export class CartoonRenderer {
     ctx.save();
     ctx.translate(state.shakeX, state.shakeY);
 
-    // 1. Sky & Parallax World
+    // 1. Sky & Parallax World (all layers updated strictly AFTER camera movement!)
     if (boss.config.slug === 'kitsune' && this.kitsuneBgImage) {
-      this.drawKitsuneCustomBackground(ctx, state.time, state.scrollDistance, state.kitsune);
+      this.drawKitsuneCustomBackground(
+        ctx,
+        state.time,
+        state.scrollDistance,
+        state.kitsune,
+        state.parallax
+      );
     } else if (boss.config.slug === 'poseidon') {
-      this.drawPoseidonAtlantisBackground(ctx, state.time, state.poseidon);
+      this.drawPoseidonAtlantisBackground(ctx, state.time, state.poseidon, state.parallax);
     } else {
       this.drawSkyAndCelestial(ctx, boss.config, state.time, state.pharaoh);
-      this.drawClouds(ctx, boss.config, state.scrollDistance, state.pharaoh);
-      this.drawParallaxLayers(ctx, boss.config, state.scrollDistance, state.time);
+      this.drawClouds(ctx, boss.config, state.scrollDistance, state.pharaoh, state.parallax);
+      this.drawParallaxLayers(ctx, boss.config, state.scrollDistance, state.time, state.parallax);
     }
 
     // 1.5. Pharaoh Solar Absorption OR Kitsune Lantern-to-Moon energy beams
@@ -494,6 +558,9 @@ export class CartoonRenderer {
       if (pt.active) this.drawParticle(ctx, pt, palette.ink);
     }
 
+    // 10.5. Foreground Overhang Parallax Layer (scroll > 1.0x — top-edge pieces whose base is never seen!)
+    this.drawForegroundOverhangParallax(ctx, boss.config, state.time, state.parallax);
+
     // 11. Floating Damage / Callout Texts
     for (let i = 0; i < state.floatingTexts.length; i++) {
       const ft = state.floatingTexts[i];
@@ -522,31 +589,115 @@ export class CartoonRenderer {
     ctx: CanvasRenderingContext2D,
     time: number,
     scrollDistance: number,
-    kitsune: KitsuneRenderState | null
+    kitsune: KitsuneRenderState | null,
+    parallax: ParallaxRenderSnapshot
   ): void {
     const img = this.kitsuneBgImage;
     if (!img) return;
 
-    // Cover full virtual frame + shake padding while preserving original aspect ratio
     const pad = 16;
     const targetW = VIRTUAL_WIDTH + pad * 2;
     const targetH = VIRTUAL_HEIGHT + pad * 2;
-    const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-    const viewAspect = targetW / targetH;
 
-    let drawW = targetW;
-    let drawH = targetH;
-    if (imgAspect > viewAspect) {
-      drawH = targetH;
-      drawW = targetH * imgAspect;
+    // 1. Seamless horizontally scrolling moonlit backdrop (scroll = 0.08, chunk-recycled!)
+    const backdropLayer = parallax.layers.get('backdrop');
+    if (this.kitsuneBgSeamlessCanvas && backdropLayer) {
+      const strip = this.kitsuneBgSeamlessCanvas;
+      const chunks = backdropLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        const sx = backdropLayer.localToScreenX(ch.localX);
+        if (sx + backdropLayer.chunkWidth < -pad || sx > VIRTUAL_WIDTH + pad) continue;
+        ctx.drawImage(
+          strip,
+          ch.u,
+          0,
+          backdropLayer.chunkWidth,
+          strip.height,
+          sx,
+          -pad,
+          backdropLayer.chunkWidth + 0.75,
+          strip.height
+        );
+      }
     } else {
-      drawW = targetW;
-      drawH = targetW / imgAspect;
+      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const viewAspect = targetW / targetH;
+      let drawW = targetW;
+      let drawH = targetH;
+      if (imgAspect > viewAspect) {
+        drawH = targetH;
+        drawW = targetH * imgAspect;
+      } else {
+        drawW = targetW;
+        drawH = targetW / imgAspect;
+      }
+      const dx = -pad - (drawW - targetW) * 0.5;
+      const dy = -pad - (drawH - targetH) * 0.5;
+      ctx.drawImage(img, dx, dy, drawW, drawH);
     }
 
-    const dx = -pad - (drawW - targetW) * 0.5;
-    const dy = -pad - (drawH - targetH) * 0.5;
-    ctx.drawImage(img, dx, dy, drawW, drawH);
+    // 1B. Far moonlit mist clouds (scroll = 0.16, chunk-recycled)
+    const mistLayer = parallax.layers.get('far_mist');
+    if (mistLayer) {
+      ctx.save();
+      const chunks = mistLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        if (ch.variant < 0) continue;
+        const sx = mistLayer.localToScreenX(ch.localX) + ch.hash * 90;
+        const sy = 96 + ch.variant * 42;
+        ctx.fillStyle = 'rgba(130, 165, 215, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 98, 20, 0, 0, Math.PI * 2);
+        ctx.ellipse(sx + 48, sy - 8, 66, 16, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 1C. Midground silhouetted pine tufts & stone shrine lanterns (scroll = 0.42, chunk-recycled)
+    const midLayer = parallax.layers.get('mid_shrine');
+    if (midLayer) {
+      const floorY = VIRTUAL_HEIGHT - GROUND_HEIGHT + 6;
+      ctx.save();
+      const chunks = midLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        if (ch.variant < 0) continue;
+        const sx = midLayer.localToScreenX(ch.localX) + 40 + ch.hash * 110;
+        if (sx < -120 || sx > VIRTUAL_WIDTH + 120) continue;
+        ctx.fillStyle = 'rgba(11, 17, 30, 0.62)';
+        ctx.strokeStyle = '#090d16';
+        ctx.lineWidth = 2.2;
+        if (ch.variant === 0) {
+          // Stone tōrō shrine lantern silhouette with soft foxfire candle glow
+          ctx.fillRect(sx - 6, floorY - 58, 12, 58);
+          ctx.fillRect(sx - 16, floorY - 76, 32, 18);
+          ctx.beginPath();
+          ctx.moveTo(sx - 24, floorY - 76);
+          ctx.quadraticCurveTo(sx, floorY - 94, sx + 24, floorY - 76);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255, 198, 130, 0.55)';
+          ctx.fillRect(sx - 6, floorY - 72, 12, 10);
+        } else {
+          // Distant silhouetted conifer pine cluster
+          const h = 72 + ch.variant * 24;
+          ctx.beginPath();
+          ctx.moveTo(sx - 30, floorY);
+          ctx.lineTo(sx - 12, floorY - h * 0.45);
+          ctx.lineTo(sx - 22, floorY - h * 0.45);
+          ctx.lineTo(sx, floorY - h);
+          ctx.lineTo(sx + 22, floorY - h * 0.45);
+          ctx.lineTo(sx + 12, floorY - h * 0.45);
+          ctx.lineTo(sx + 30, floorY);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
 
     const plumFactor = kitsune ? kitsune.plumSkyFactor : 0;
     const moonScale = kitsune ? kitsune.moonScale : 1;
@@ -928,7 +1079,8 @@ export class CartoonRenderer {
     ctx: CanvasRenderingContext2D,
     cfg: BossConfig,
     scroll: number,
-    pharaoh: PharaohRenderState | null
+    pharaoh: PharaohRenderState | null,
+    parallax: ParallaxRenderSnapshot
   ): void {
     if (cfg.slug === 'kitsune') {
       this.drawKitsuneMoonlitClouds(ctx, scroll);
@@ -936,8 +1088,7 @@ export class CartoonRenderer {
     }
     const p = cfg.palette;
     const dusk = pharaoh ? pharaoh.skyDuskFactor : 0;
-    const cloudSpeed = scroll * 0.14;
-    const spacing = 260;
+    const cloudLayer = parallax.layers.get('clouds');
 
     ctx.save();
     ctx.fillStyle =
@@ -948,23 +1099,29 @@ export class CartoonRenderer {
     ctx.strokeStyle = p.ink;
     ctx.lineWidth = 3;
 
-    for (let i = -1; i < 6; i++) {
-      const x = ((i * spacing - (cloudSpeed % spacing)) + spacing * 6) % (spacing * 5) - 120;
-      const y = 78 + (i % 3) * 44;
-      const scale = 0.85 + (i % 2) * 0.22;
+    if (cloudLayer) {
+      const chunks = cloudLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        if (ch.variant < 0) continue;
+        const x = cloudLayer.localToScreenX(ch.localX) + 50 + ch.hash * 95;
+        if (x < -120 || x > VIRTUAL_WIDTH + 120) continue;
+        const y = 74 + ch.variant * 42;
+        const scale = 0.82 + (ch.variant % 2) * 0.24;
 
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(scale, scale);
-      ctx.beginPath();
-      ctx.moveTo(-46, 12);
-      ctx.arc(-26, 4, 20, Math.PI * 0.75, Math.PI * 1.85);
-      ctx.arc(0, -8, 26, Math.PI * 1.05, Math.PI * 1.95);
-      ctx.arc(28, 4, 19, Math.PI * 1.15, Math.PI * 0.2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+        ctx.beginPath();
+        ctx.moveTo(-46, 12);
+        ctx.arc(-26, 4, 20, Math.PI * 0.75, Math.PI * 1.85);
+        ctx.arc(0, -8, 26, Math.PI * 1.05, Math.PI * 1.95);
+        ctx.arc(28, 4, 19, Math.PI * 1.15, Math.PI * 0.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     ctx.restore();
   }
@@ -1021,7 +1178,8 @@ export class CartoonRenderer {
     ctx: CanvasRenderingContext2D,
     cfg: BossConfig,
     scroll: number,
-    time: number
+    time: number,
+    parallax: ParallaxRenderSnapshot
   ): void {
     if (cfg.slug === 'kitsune') {
       this.drawKitsuneForestParallax(ctx, scroll, time);
@@ -1030,75 +1188,90 @@ export class CartoonRenderer {
     const p = cfg.palette;
     const baseY = VIRTUAL_HEIGHT - GROUND_HEIGHT;
 
-    // Far silhouette layer (0.22x speed)
-    const farSpan = 320;
-    const farOffset = (scroll * 0.22) % farSpan;
+    // 1. Far silhouette layer (0.22x speed — chunk-recycled)
+    const farLayer = parallax.layers.get('far');
     ctx.save();
     ctx.fillStyle = p.farLayer;
     ctx.strokeStyle = p.ink;
     ctx.lineWidth = 3;
 
-    ctx.beginPath();
-    ctx.moveTo(-farSpan, baseY + 10);
-    for (let i = -1; i <= 5; i++) {
-      const x = i * farSpan - farOffset;
-      if (cfg.slug === 'pharaoh_pillar') {
-        // Grand desert pyramids!
-        ctx.lineTo(x + 20, baseY - 24);
-        ctx.lineTo(x + 110, baseY - 170);
-        ctx.lineTo(x + 205, baseY - 22);
-        ctx.lineTo(x + 255, baseY - 115);
-        ctx.lineTo(x + 315, baseY - 18);
-      } else if (cfg.slug === 'saloon_cactus') {
-        // Flat-top desert mesas
-        ctx.lineTo(x + 20, baseY - 20);
-        ctx.lineTo(x + 55, baseY - 140);
-        ctx.lineTo(x + 165, baseY - 140);
-        ctx.lineTo(x + 200, baseY - 28);
-        ctx.lineTo(x + 245, baseY - 95);
-        ctx.lineTo(x + 295, baseY - 95);
-        ctx.lineTo(x + 320, baseY - 20);
-      } else if (cfg.slug === 'volcano_chef') {
-        // Jagged volcanic calderas
-        ctx.lineTo(x + 30, baseY - 35);
-        ctx.lineTo(x + 100, baseY - 165);
-        ctx.lineTo(x + 135, baseY - 150);
-        ctx.lineTo(x + 165, baseY - 165);
-        ctx.lineTo(x + 240, baseY - 35);
-        ctx.lineTo(x + 285, baseY - 105);
-        ctx.lineTo(x + 320, baseY - 30);
-      } else {
-        // Rolling cartoon hills / circus tents / harbor skyline
-        ctx.quadraticCurveTo(x + 80, baseY - 145, x + 160, baseY - 45);
-        ctx.quadraticCurveTo(x + 240, baseY - 125, x + 320, baseY - 35);
+    if (farLayer) {
+      const chunks = farLayer.getOrderedChunks();
+      const span = farLayer.chunkWidth;
+      ctx.beginPath();
+      if (chunks.length > 0) {
+        const firstX = farLayer.localToScreenX(chunks[0].localX);
+        ctx.moveTo(firstX, baseY + 10);
+        for (let i = 0; i < chunks.length; i++) {
+          const x = farLayer.localToScreenX(chunks[i].localX);
+          if (cfg.slug === 'pharaoh_pillar') {
+            ctx.lineTo(x + 20, baseY - 24);
+            ctx.lineTo(x + 110, baseY - 170);
+            ctx.lineTo(x + 205, baseY - 22);
+            ctx.lineTo(x + 255, baseY - 115);
+            ctx.lineTo(x + span, baseY - 18);
+          } else if (cfg.slug === 'saloon_cactus') {
+            ctx.lineTo(x + 20, baseY - 20);
+            ctx.lineTo(x + 55, baseY - 140);
+            ctx.lineTo(x + 165, baseY - 140);
+            ctx.lineTo(x + 200, baseY - 28);
+            ctx.lineTo(x + 245, baseY - 95);
+            ctx.lineTo(x + 295, baseY - 95);
+            ctx.lineTo(x + span, baseY - 20);
+          } else if (cfg.slug === 'volcano_chef') {
+            ctx.lineTo(x + 30, baseY - 35);
+            ctx.lineTo(x + 100, baseY - 165);
+            ctx.lineTo(x + 135, baseY - 150);
+            ctx.lineTo(x + 165, baseY - 165);
+            ctx.lineTo(x + 240, baseY - 35);
+            ctx.lineTo(x + 285, baseY - 105);
+            ctx.lineTo(x + span, baseY - 30);
+          } else {
+            ctx.quadraticCurveTo(x + 80, baseY - 145, x + 160, baseY - 45);
+            ctx.quadraticCurveTo(x + 240, baseY - 125, x + span, baseY - 35);
+          }
+        }
+        const lastRight = farLayer.localToScreenX(chunks[chunks.length - 1].localX + span);
+        ctx.lineTo(lastRight, baseY + 10);
       }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
-    ctx.lineTo(VIRTUAL_WIDTH + farSpan, baseY + 10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
 
-    // Mid rolling dunes / hills (0.48x speed)
-    const midSpan = 260;
-    const midOffset = (scroll * 0.48) % midSpan;
+    // 2. Mid rolling dunes / hills (0.48x speed — chunk-recycled)
+    const midLayer = parallax.layers.get('mid');
     ctx.fillStyle = p.midLayer;
-    ctx.beginPath();
-    ctx.moveTo(-midSpan, baseY + 10);
-    for (let i = -1; i <= 6; i++) {
-      const x = i * midSpan - midOffset;
-      ctx.quadraticCurveTo(x + midSpan * 0.5, baseY - 82, x + midSpan, baseY - 18);
+    if (midLayer) {
+      const chunks = midLayer.getOrderedChunks();
+      const span = midLayer.chunkWidth;
+      ctx.beginPath();
+      if (chunks.length > 0) {
+        const firstX = midLayer.localToScreenX(chunks[0].localX);
+        ctx.moveTo(firstX, baseY + 10);
+        for (let i = 0; i < chunks.length; i++) {
+          const x = midLayer.localToScreenX(chunks[i].localX);
+          ctx.quadraticCurveTo(x + span * 0.5, baseY - 82, x + span, baseY - 18);
+        }
+        const lastRight = midLayer.localToScreenX(chunks[chunks.length - 1].localX + span);
+        ctx.lineTo(lastRight, baseY + 10);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
-    ctx.lineTo(VIRTUAL_WIDTH + midSpan, baseY + 10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
 
-    // Iconic mid-ground props (obelisks & palms for Pharaoh Pillar, cacti for Saloon, etc.)
-    const propSpan = 220;
-    const propOffset = (scroll * 0.65) % propSpan;
-    for (let i = -1; i <= 6; i++) {
-      const px = i * propSpan - propOffset;
-      this.drawMidProp(ctx, cfg, px, baseY - 14);
+    // 3. Iconic mid-ground props (0.65x speed — piece-per-chunk recycling with organic empty chunks!)
+    const propsLayer = parallax.layers.get('props');
+    if (propsLayer) {
+      const chunks = propsLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        if (ch.variant < 0) continue;
+        const px = propsLayer.localToScreenX(ch.localX) + 45 + ch.hash * 90;
+        if (px < -100 || px > VIRTUAL_WIDTH + 100) continue;
+        this.drawMidProp(ctx, cfg, px, baseY - 14);
+      }
     }
 
     ctx.restore();
@@ -6635,7 +6808,8 @@ export class CartoonRenderer {
   private drawPoseidonAtlantisBackground(
     ctx: CanvasRenderingContext2D,
     time: number,
-    poseidon: PoseidonRenderState | null
+    poseidon: PoseidonRenderState | null,
+    parallax: ParallaxRenderSnapshot
   ): void {
     const ink = '#080e14';
     const darkness = poseidon ? poseidon.abyssDarkness : 0;
@@ -6644,66 +6818,184 @@ export class CartoonRenderer {
     const lightningX = poseidon ? poseidon.lightningX : 480;
     const speedMult = poseidon ? poseidon.currentSpeedMult : 1.0;
 
-    // When the painted Atlantis arena image is loaded, render it full-bleed with live animated underwater VFX layered on top!
+    // When the painted Atlantis arena image is loaded, render it as a seamlessly scrolling far backdrop (0.08x)
+    // with chunk-recycled god rays (0.18x), mid sunken ruins (0.45x), and near water currents (0.78x)!
     if (this.poseidonBgImage) {
       const img = this.poseidonBgImage;
       const pad = 16;
       const targetW = VIRTUAL_WIDTH + pad * 2;
       const targetH = VIRTUAL_HEIGHT + pad * 2;
-      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-      const viewAspect = targetW / targetH;
-
-      let drawW = targetW;
-      let drawH = targetH;
-      if (imgAspect > viewAspect) {
-        drawH = targetH;
-        drawW = targetH * imgAspect;
-      } else {
-        drawW = targetW;
-        drawH = targetW / imgAspect;
-      }
-      const dx = -pad - (drawW - targetW) * 0.5;
-      const dy = -pad - (drawH - targetH) * 0.5;
 
       ctx.save();
-      ctx.drawImage(img, dx, dy, drawW, drawH);
 
-      // 1. Animated swaying diagonal God Rays (rgba(122, 229, 255, 0.08))
-      const rayAlpha = 0.08 + lightning * 0.08 - darkness * 0.015;
-      const rays: readonly { xTop: number; wTop: number; slant: number; wBot: number; sway: number }[] = [
-        { xTop: 315, wTop: 58, slant: -115, wBot: 130, sway: 0.52 },
-        { xTop: 435, wTop: 72, slant: -45, wBot: 155, sway: 0.68 },
-        { xTop: 540, wTop: 64, slant: 42, wBot: 145, sway: 0.6 },
-        { xTop: 645, wTop: 50, slant: 112, wBot: 120, sway: 0.46 },
-      ];
-      for (let i = 0; i < rays.length; i++) {
-        const r = rays[i];
-        const swayOff = Math.sin(time * r.sway * speedMult + i * 1.6) * 22;
-        const rayGrad = ctx.createLinearGradient(r.xTop, 0, r.xTop + r.slant, 470);
-        rayGrad.addColorStop(0, `rgba(122, 229, 255, ${rayAlpha * 1.35})`);
-        rayGrad.addColorStop(0.55, `rgba(122, 229, 255, ${rayAlpha})`);
-        rayGrad.addColorStop(1, 'rgba(122, 229, 255, 0)');
-        ctx.fillStyle = rayGrad;
-        ctx.beginPath();
-        ctx.moveTo(r.xTop - r.wTop * 0.5 + swayOff * 0.25, -16);
-        ctx.lineTo(r.xTop + r.wTop * 0.5 + swayOff * 0.25, -16);
-        ctx.lineTo(r.xTop + r.slant + r.wBot * 0.5 + swayOff, 475);
-        ctx.lineTo(r.xTop + r.slant - r.wBot * 0.5 + swayOff, 475);
-        ctx.closePath();
-        ctx.fill();
+      // 1. Far Backdrop Layer (scroll = 0.08, seamless chunk-recycled 960px strip!)
+      const backdropLayer = parallax.layers.get('backdrop');
+      if (this.poseidonBgSeamlessCanvas && backdropLayer) {
+        const strip = this.poseidonBgSeamlessCanvas;
+        const chunks = backdropLayer.getOrderedChunks();
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          const sx = backdropLayer.localToScreenX(ch.localX);
+          if (sx + backdropLayer.chunkWidth < -pad || sx > VIRTUAL_WIDTH + pad) continue;
+          ctx.drawImage(
+            strip,
+            ch.u,
+            0,
+            backdropLayer.chunkWidth,
+            strip.height,
+            sx,
+            -pad,
+            backdropLayer.chunkWidth + 0.75,
+            strip.height
+          );
+        }
+      } else {
+        const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+        const viewAspect = targetW / targetH;
+        let drawW = targetW;
+        let drawH = targetH;
+        if (imgAspect > viewAspect) {
+          drawH = targetH;
+          drawW = targetH * imgAspect;
+        } else {
+          drawW = targetW;
+          drawH = targetW / imgAspect;
+        }
+        const dx = -pad - (drawW - targetW) * 0.5;
+        const dy = -pad - (drawH - targetH) * 0.5;
+        ctx.drawImage(img, dx, dy, drawW, drawH);
       }
 
-      // 2. Bioluminescent Atlantean palace rune glow boost (especially radiant in Phase 2!)
+      // 2. God Rays Layer (scroll = 0.18, chunk-recycled swaying diagonal cyan light shafts)
+      const rayAlpha = 0.08 + lightning * 0.08 - darkness * 0.015;
+      const rayLayer = parallax.layers.get('god_rays');
+      if (rayLayer) {
+        const chunks = rayLayer.getOrderedChunks();
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          if (ch.variant < 0) continue;
+          const xTop = rayLayer.localToScreenX(ch.localX) + 55 + ch.hash * 110;
+          if (xTop < -220 || xTop > VIRTUAL_WIDTH + 220) continue;
+          const wTop = 48 + ch.variant * 14;
+          const slant = -80 + ch.variant * 68;
+          const wBot = 118 + ch.variant * 22;
+          const swayOff = Math.sin(time * (0.52 + ch.variant * 0.1) * speedMult + ch.index) * 20;
+
+          const rayGrad = ctx.createLinearGradient(xTop, 0, xTop + slant, 470);
+          rayGrad.addColorStop(0, `rgba(122, 229, 255, ${rayAlpha * 1.35})`);
+          rayGrad.addColorStop(0.55, `rgba(122, 229, 255, ${rayAlpha})`);
+          rayGrad.addColorStop(1, 'rgba(122, 229, 255, 0)');
+          ctx.fillStyle = rayGrad;
+          ctx.beginPath();
+          ctx.moveTo(xTop - wTop * 0.5 + swayOff * 0.25, -16);
+          ctx.lineTo(xTop + wTop * 0.5 + swayOff * 0.25, -16);
+          ctx.lineTo(xTop + slant + wBot * 0.5 + swayOff, 475);
+          ctx.lineTo(xTop + slant - wBot * 0.5 + swayOff, 475);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // 3. Midground Sunken Ruins & Distant Fish Silhouettes Layer (scroll = 0.45, piece-per-chunk with empty chunks!)
+      const midRuinsLayer = parallax.layers.get('mid_ruins');
+      if (midRuinsLayer) {
+        const floorY = VIRTUAL_HEIGHT - GROUND_HEIGHT + 16;
+        const chunks = midRuinsLayer.getOrderedChunks();
+        ctx.save();
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          if (ch.variant < 0) continue;
+          const sx = midRuinsLayer.localToScreenX(ch.localX) + 42 + ch.hash * 110;
+          if (sx < -140 || sx > VIRTUAL_WIDTH + 140) continue;
+
+          if (ch.variant === 0) {
+            // Shadowed broken Greek column silhouette rising softly from seabed
+            ctx.fillStyle = 'rgba(11, 34, 52, 0.42)';
+            ctx.strokeStyle = 'rgba(6, 16, 26, 0.5)';
+            ctx.lineWidth = 2;
+            const colH = 128 + ch.hash * 52;
+            ctx.beginPath();
+            ctx.moveTo(sx - 13, floorY);
+            ctx.lineTo(sx - 13, floorY - colH);
+            ctx.lineTo(sx - 2, floorY - colH + 12);
+            ctx.lineTo(sx + 13, floorY - colH - 6);
+            ctx.lineTo(sx + 13, floorY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else if (ch.variant === 1) {
+            // Distant sunken Atlantean arch silhouette
+            ctx.fillStyle = 'rgba(10, 30, 48, 0.36)';
+            ctx.beginPath();
+            ctx.moveTo(sx - 34, floorY);
+            ctx.lineTo(sx - 34, floorY - 102);
+            ctx.arc(sx, floorY - 102, 34, Math.PI, 0);
+            ctx.lineTo(sx + 34, floorY);
+            ctx.lineTo(sx + 20, floorY);
+            ctx.lineTo(sx + 20, floorY - 98);
+            ctx.arc(sx, floorY - 98, 20, 0, Math.PI, true);
+            ctx.lineTo(sx - 20, floorY);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            // Drifting mid-depth fish school silhouettes
+            ctx.fillStyle = 'rgba(8, 26, 44, 0.48)';
+            const fyBase = 125 + ch.hash * 155;
+            for (let f = 0; f < 5; f++) {
+              const fx = sx + f * 16 - 32;
+              const fy = fyBase + ((f % 3) - 1) * 10 + Math.sin(time * 2.4 + f + ch.index) * 3.5;
+              ctx.beginPath();
+              ctx.ellipse(fx, fy, 7, 2.8, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.beginPath();
+              ctx.moveTo(fx + 5.5, fy);
+              ctx.lineTo(fx + 10.5, fy - 3.2);
+              ctx.lineTo(fx + 10.5, fy + 3.2);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      // 4. Near Underwater Currents & Seafloor Kelp Depth Layer (scroll = 0.78, chunk-recycled)
+      const nearLayer = parallax.layers.get('near_currents');
+      if (nearLayer) {
+        const chunks = nearLayer.getOrderedChunks();
+        ctx.save();
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          if (ch.variant < 0) continue;
+          const sx = nearLayer.localToScreenX(ch.localX) + 35 + ch.hash * 110;
+          if (sx < -140 || sx > VIRTUAL_WIDTH + 140) continue;
+
+          // Subtle horizontal underwater current ribbon
+          const cy = 110 + ch.variant * 125 + ch.hash * 45;
+          ctx.strokeStyle = `rgba(122, 229, 255, ${0.1 + runeGlow * 0.08})`;
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sx - 44, cy);
+          ctx.quadraticCurveTo(sx, cy - 8 + Math.sin(time * 3 + ch.index) * 5, sx + 48, cy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 5. Bioluminescent Atlantean palace rune glow boost (Phase 2!)
       const runePulse = 0.72 + 0.28 * Math.sin(time * (darkness > 0.2 ? 5.2 : 2.6));
       if (runeGlow > 0.4) {
         const boost = (runeGlow - 0.35) * runePulse;
+        const shiftX = backdropLayer ? -(backdropLayer.layerLeft % VIRTUAL_WIDTH) : 0;
         const runeCenters: readonly [number, number, number][] = [
-          [348, 212, 34], // Sanctuary gable crest rune
-          [312, 294, 40], // Left doorway rune column
-          [388, 296, 40], // Right doorway rune column
-          [545, 294, 46], // Colonnade frieze runes
+          [348, 212, 34],
+          [312, 294, 40],
+          [388, 296, 40],
+          [545, 294, 46],
         ];
-        for (const [rx, ry, rr] of runeCenters) {
+        for (const [baseRx, ry, rr] of runeCenters) {
+          const rx = ((baseRx + shiftX) % VIRTUAL_WIDTH + VIRTUAL_WIDTH) % VIRTUAL_WIDTH;
           const rg = ctx.createRadialGradient(rx, ry, 2, rx, ry, rr);
           rg.addColorStop(0, `rgba(92, 252, 255, ${0.42 * boost})`);
           rg.addColorStop(0.6, `rgba(42, 215, 245, ${0.18 * boost})`);
@@ -6715,7 +7007,7 @@ export class CartoonRenderer {
         }
       }
 
-      // 3. Distant Phase 2 muffled underwater surface lightning bolt & diffuse flash
+      // 6. Distant Phase 2 muffled underwater surface lightning bolt & diffuse flash
       if (lightning > 0.02) {
         ctx.save();
         ctx.fillStyle = `rgba(168, 246, 255, ${lightning * 0.18})`;
@@ -6732,7 +7024,7 @@ export class CartoonRenderer {
         ctx.restore();
       }
 
-      // 4. Dark Volcanic Vent Bubble Streams + Drifting Bioluminescent Plankton
+      // 7. Dark Volcanic Vent Bubble Streams + Drifting Bioluminescent Plankton
       if (poseidon) {
         ctx.save();
         for (let i = 0; i < poseidon.ventBubbles.length; i++) {
@@ -6771,7 +7063,7 @@ export class CartoonRenderer {
         ctx.restore();
       }
 
-      // 5. Phase 2 Abyss Darkness Atmospheric Overlay
+      // 8. Phase 2 Abyss Darkness Atmospheric Overlay
       if (darkness > 0.01) {
         ctx.fillStyle = `rgba(3, 10, 22, ${0.38 * darkness})`;
         ctx.fillRect(-pad, -pad, targetW, targetH);
@@ -8559,6 +8851,122 @@ export class CartoonRenderer {
 
       ctx.restore();
     }
+  }
+
+  /**
+   * FOREGROUND OVERHANG PARALLAX LAYER (scroll = 1.35x, ahead = 3):
+   * Moves faster than the world in front of the action. Strictly uses pieces whose base is never seen
+   * (draping down from the top edge y = -16..52) so combat readability & HUD stay spotless!
+   */
+  private drawForegroundOverhangParallax(
+    ctx: CanvasRenderingContext2D,
+    cfg: BossConfig,
+    time: number,
+    parallax: ParallaxRenderSnapshot
+  ): void {
+    const fgLayer = parallax.layers.get('foreground');
+    if (!fgLayer) return;
+
+    const chunks = fgLayer.getOrderedChunks();
+    const ink = cfg.palette.ink;
+
+    ctx.save();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    for (let i = 0; i < chunks.length; i++) {
+      const ch = chunks[i];
+      if (ch.variant < 0) continue;
+
+      const sx = fgLayer.localToScreenX(ch.localX) + 55 + ch.hash * 140;
+      if (sx < -160 || sx > VIRTUAL_WIDTH + 160) continue;
+      const sway = Math.sin(time * 2.1 + ch.index * 1.7) * 5;
+
+      if (cfg.slug === 'poseidon') {
+        // Hanging dark underwater kelp fronds or rusted anchor chain links from top edge
+        ctx.globalAlpha = 0.72;
+        if (ch.variant === 0) {
+          // Hanging rusted chain links
+          ctx.fillStyle = '#1b2833';
+          for (let c = 0; c < 3; c++) {
+            ctx.beginPath();
+            ctx.ellipse(sx + sway * (c * 0.25), -4 + c * 17, 5.5, 10, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        } else {
+          // Swaying dark surface kelp fronds draping down from top edge
+          ctx.fillStyle = '#102b36';
+          for (let b = -1; b <= 1; b++) {
+            const bx = sx + b * 14;
+            const len = 34 + (b === 0 ? 18 : 6) + ch.hash * 10;
+            ctx.beginPath();
+            ctx.moveTo(bx - 5, -14);
+            ctx.quadraticCurveTo(bx - 7 + sway * 0.5, len * 0.45, bx + sway, len);
+            ctx.quadraticCurveTo(bx + 7 + sway * 0.5, len * 0.45, bx + 5, -14);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      } else if (cfg.slug === 'kitsune') {
+        // Overhanging moonlit sakura twigs & paper shide from top edge
+        ctx.globalAlpha = 0.76;
+        ctx.fillStyle = '#0e1320';
+        ctx.beginPath();
+        ctx.moveTo(sx - 44, -12);
+        ctx.quadraticCurveTo(sx - 6, 16, sx + 48 + sway * 0.4, 34);
+        ctx.quadraticCurveTo(sx + 6, 6, sx - 26, -12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Delicate silhouette sakura blossoms hanging along the twig
+        ctx.fillStyle = 'rgba(255, 174, 222, 0.72)';
+        for (let f = 0; f < 3; f++) {
+          ctx.beginPath();
+          ctx.arc(sx - 8 + f * 22 + sway * 0.3, 12 + f * 9, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (cfg.slug === 'pharaoh_pillar') {
+        // Weathered overhanging desert temple lintel edge & tattered royal silk pennant
+        ctx.globalAlpha = 0.68;
+        ctx.fillStyle = '#472410';
+        ctx.beginPath();
+        ctx.moveTo(sx - 38, -14);
+        ctx.lineTo(sx + 38, -14);
+        ctx.lineTo(sx + 28, 18);
+        ctx.lineTo(sx - 28, 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        if (ch.variant === 0) {
+          ctx.fillStyle = '#a83c20';
+          ctx.beginPath();
+          ctx.moveTo(sx - 8, 16);
+          ctx.lineTo(sx + 8, 16);
+          ctx.lineTo(sx + 10 + sway, 46);
+          ctx.lineTo(sx + sway * 0.8, 36);
+          ctx.lineTo(sx - 9 + sway, 48);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        // Themed top-edge overhang canopy silhouette (rafters / stalactites / drapes)
+        ctx.globalAlpha = 0.62;
+        ctx.fillStyle = cfg.palette.nearLayer;
+        ctx.beginPath();
+        ctx.moveTo(sx - 42, -14);
+        ctx.quadraticCurveTo(sx, 32 + ch.hash * 14, sx + 42, -14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
   }
 
   private drawSaloonCactusBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
