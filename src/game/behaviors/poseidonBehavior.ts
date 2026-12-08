@@ -212,7 +212,7 @@ export class PoseidonBehavior {
   private pendingRiptideLane: 0 | 1 | 2 = 1;
 
   // Attack scheduler
-  private attackCooldown = 0.45;
+  private attackCooldown = 0.9;
   private activeMove: PoseidonMoveKind | null = null;
   private moveTimer = 0;
   private moveActionTriggered = false;
@@ -462,7 +462,7 @@ export class PoseidonBehavior {
     this.slamImpactAlpha = 0;
     this.palmRingAlpha = 0;
 
-    this.attackCooldown = 0.45;
+    this.attackCooldown = 0.9;
     this.activeMove = null;
     this.moveTimer = 0;
     this.moveActionTriggered = false;
@@ -971,7 +971,7 @@ export class PoseidonBehavior {
         boss.maxHp = BOSS_PHASE2_HP;
         boss.hp = BOSS_PHASE2_HP;
       }
-      this.attackCooldown = 0.3;
+      this.attackCooldown = 0.6;
       this.rotationIndex = 0;
       cb.onAwakenComplete();
     }
@@ -1220,11 +1220,11 @@ export class PoseidonBehavior {
     this.coilTightness = 0;
     this.attackCooldown = quickFollowUp
       ? isP2
-        ? 0.26
-        : 0.42
+        ? 0.52
+        : 0.84
       : isP2
-        ? 0.34 + Math.random() * 0.16
-        : 0.58 + Math.random() * 0.2;
+        ? 0.68 + Math.random() * 0.32
+        : 1.16 + Math.random() * 0.4;
   }
 
   private hasActiveThrownTrident(): boolean {
