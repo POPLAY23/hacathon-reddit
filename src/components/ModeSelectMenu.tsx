@@ -108,9 +108,6 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
           <h1 className="mt-0.5 font-display text-xl sm:text-2xl leading-none text-[#ffe066] cartoon-text-shadow">
             {boss.name}
           </h1>
-          <p className="mt-0.5 text-[9px] sm:text-[10px] font-bold leading-tight text-[#5e3b1e] line-clamp-1">
-            {boss.title} · <span className="italic font-medium">{boss.tagline}</span>
-          </p>
 
           {/* DAY 5 PLAYER'S CHOICE BOSS SELECTOR */}
           {isChoiceDayActive && (
