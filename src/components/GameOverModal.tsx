@@ -165,67 +165,71 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const isEndless = result.mode === 'endless_fury';
 
   return (
-    <div className="touch-pan-y absolute inset-0 z-20 flex items-center justify-center bg-[#140c06]/82 p-3 backdrop-blur-[2px]">
-      <div className="touch-pan-y cartoon-card flex max-h-full w-full max-w-xl flex-col overflow-y-auto rounded-2xl bg-[#fff3d6] p-3.5 sm:p-5 text-[#1b110a]">
+    <div className="touch-pan-y absolute inset-0 z-20 flex items-center justify-center bg-[#140c06]/82 p-2 sm:p-3 backdrop-blur-[2px]">
+      <div className="touch-pan-y cartoon-card flex max-h-full w-full max-w-[330px] sm:max-w-lg flex-col overflow-y-auto rounded-2xl bg-[#fff3d6] p-2.5 sm:p-4 text-[#1b110a]">
         {/* Header */}
         <div className="text-center">
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <span className="inline-block rounded-full bg-[#1b110a] px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#ffe57f]">
-              {result.bossName} · {isEndless ? 'ENDLESS FURY' : 'BOSS HUNT'}
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            <span className="inline-block rounded-full bg-[#1b110a] px-2 py-0.5 text-[9px] sm:text-[11px] font-bold uppercase tracking-wider text-[#ffe57f]">
+              {result.bossName} · {isEndless ? 'ENDLESS' : 'BOSS HUNT'}
             </span>
             {currentStreak > 0 && (
-              <span className="inline-block rounded-full bg-[#ff7a29] px-2.5 py-0.5 text-[11px] font-bold text-white border border-[#1b110a]">
+              <span className="inline-block rounded-full bg-[#ff7a29] px-2 py-0.5 text-[9px] sm:text-[11px] font-bold text-white border border-[#1b110a]">
                 🔥 {currentStreak}-DAY STREAK
               </span>
             )}
           </div>
           <h2
-            className={`mt-1 font-display text-4xl sm:text-5xl leading-none cartoon-text-shadow ${
+            className={`mt-0.5 font-display text-2xl sm:text-4xl leading-none cartoon-text-shadow ${
               isVictory ? 'text-[#ffe55c]' : isEndless ? 'text-[#ff9c47]' : 'text-[#ff5947]'
             }`}
           >
             {isVictory ? 'A KNOCKOUT!' : isEndless ? 'FURY COMPLETE!' : 'DEFEATED!'}
           </h2>
           {isVictory && (
-            <p className="mt-0.5 text-xs font-bold text-[#6e3b17]">
-              You broke the curse and conquered today&apos;s mythological legend!
+            <p className="mt-0.5 text-[10px] sm:text-xs font-bold text-[#6e3b17] leading-tight">
+              You conquered today&apos;s mythological legend!
             </p>
           )}
         </div>
 
-        {/* Stat Strip */}
-        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-xl border-2 border-[#1b110a] bg-[#fffaf0] p-2">
-            <div className="text-[10px] font-bold uppercase text-[#8a5d3b]">
-              {isEndless ? 'Total Damage' : 'Damage Dealt'}
+        {/* Compact Stat Strip */}
+        <div className="mt-1.5 sm:mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+          <div className="rounded-lg border-2 border-[#1b110a] bg-[#fffaf0] px-1 py-1 sm:p-2">
+            <div className="text-[8px] sm:text-[10px] font-bold uppercase leading-none text-[#8a5d3b]">
+              Damage
             </div>
-            <div className="font-display text-2xl text-[#d93d32]">
+            <div className="mt-0.5 font-display text-lg sm:text-2xl leading-none text-[#d93d32] tabular-nums">
               {result.damageDealt.toLocaleString()}
             </div>
           </div>
-          <div className="rounded-xl border-2 border-[#1b110a] bg-[#fffaf0] p-2">
-            <div className="text-[10px] font-bold uppercase text-[#8a5d3b]">
+          <div className="rounded-lg border-2 border-[#1b110a] bg-[#fffaf0] px-1 py-1 sm:p-2">
+            <div className="text-[8px] sm:text-[10px] font-bold uppercase leading-none text-[#8a5d3b]">
               {isVictory ? 'Clear Time' : 'Survived'}
             </div>
-            <div className="font-display text-2xl text-[#1c638c]">
+            <div className="mt-0.5 font-display text-lg sm:text-2xl leading-none text-[#1c638c] tabular-nums">
               {result.durationSeconds.toFixed(2)}s
             </div>
           </div>
-          <div className="rounded-xl border-2 border-[#1b110a] bg-[#fffaf0] p-2">
-            <div className="text-[10px] font-bold uppercase text-[#8a5d3b]">Max Combo</div>
-            <div className="font-display text-2xl text-[#52a845]">{result.maxCombo}</div>
+          <div className="rounded-lg border-2 border-[#1b110a] bg-[#fffaf0] px-1 py-1 sm:p-2">
+            <div className="text-[8px] sm:text-[10px] font-bold uppercase leading-none text-[#8a5d3b]">
+              Max Combo
+            </div>
+            <div className="mt-0.5 font-display text-lg sm:text-2xl leading-none text-[#52a845] tabular-nums">
+              {result.maxCombo}
+            </div>
           </div>
         </div>
 
-        {/* Score Submission Status (Auto-posted for real Redditors; manual form ONLY in local preview) */}
+        {/* Score Submission Status */}
         {profile.authenticated ? (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border-2 border-[#1b110a] bg-[#e4f7df] px-3 py-2 text-xs font-bold text-[#1e5218]">
-            <div className="flex items-center gap-2 truncate">
+          <div className="mt-1.5 sm:mt-2 flex items-center justify-between gap-1.5 rounded-lg border-2 border-[#1b110a] bg-[#e4f7df] px-2 py-1 text-[10px] sm:text-xs font-bold text-[#1e5218]">
+            <div className="flex items-center gap-1.5 truncate">
               {profile.snoovatarUrl && (
                 <img
                   src={profile.snoovatarUrl}
                   alt={profile.displayName}
-                  className="h-6 w-6 rounded-full border border-[#1b110a] bg-white object-cover"
+                  className="h-4 w-4 sm:h-5 sm:w-5 rounded-full border border-[#1b110a] bg-white object-cover"
                 />
               )}
               <span className="truncate">
@@ -240,7 +244,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleManualSubmit} className="mt-3 flex flex-col sm:flex-row gap-2">
+          <form onSubmit={handleManualSubmit} className="mt-1.5 sm:mt-2 flex gap-1.5">
             <input
               type="text"
               value={nameInput}
@@ -248,31 +252,31 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               disabled={Boolean(submitState?.accepted)}
               placeholder="u/YourHandle"
               maxLength={24}
-              className="flex-1 rounded-xl border-2 border-[#1b110a] bg-white px-3 py-2 text-base sm:text-sm font-bold text-[#1b110a] focus:outline-none focus:ring-2 focus:ring-[#f5b038] disabled:opacity-65"
+              className="min-w-0 flex-1 rounded-lg border-2 border-[#1b110a] bg-white px-2 py-1 text-xs sm:text-sm font-bold text-[#1b110a] focus:outline-none focus:ring-2 focus:ring-[#f5b038] disabled:opacity-65"
             />
             <button
               type="submit"
               disabled={submitting || Boolean(submitState?.accepted)}
-              className={`cartoon-btn rounded-xl px-4 py-2 font-display text-lg tracking-wide ${
+              className={`cartoon-btn shrink-0 rounded-lg px-2.5 py-1 font-display text-sm sm:text-base tracking-wide ${
                 submitState?.accepted ? 'bg-[#52a845] text-white' : 'bg-[#ff4500] text-white'
               }`}
             >
               {submitState?.accepted
-                ? `POSTED (#${submitState.rank ?? '-'})`
+                ? `#${submitState.rank ?? '-'}`
                 : submitting
-                  ? 'POSTING...'
-                  : 'SAVE SCORE'}
+                  ? '...'
+                  : 'SAVE'}
             </button>
           </form>
         )}
 
         {/* Share to Reddit Comments + Copy Share Card */}
-        <div className="mt-2.5 grid grid-cols-2 gap-2">
+        <div className="mt-1.5 sm:mt-2 grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={handleShareToComments}
             disabled={shareStatus === 'posting' || shareStatus === 'posted' || !profile.authenticated}
-            className={`cartoon-btn rounded-xl px-3 py-2 font-display text-base sm:text-lg tracking-wide ${
+            className={`cartoon-btn rounded-lg px-2 py-1.5 font-display text-xs sm:text-base tracking-wide whitespace-nowrap ${
               shareStatus === 'posted'
                 ? 'bg-[#52a845] text-white'
                 : profile.authenticated
@@ -282,68 +286,68 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             title={profile.authenticated ? 'Post your result card to the comments' : 'Sign in on Reddit to post directly'}
           >
             {shareStatus === 'posted'
-              ? '✓ SHARED TO COMMENTS'
+              ? '✓ POSTED!'
               : shareStatus === 'posting'
                 ? 'POSTING...'
-                : '💬 POST TO COMMENTS'}
+                : '💬 POST COMMENT'}
           </button>
           <button
             type="button"
             onClick={handleCopyShareCard}
-            className="cartoon-btn rounded-xl bg-[#241810] px-3 py-2 font-display text-base sm:text-lg tracking-wide text-[#ffe57f]"
+            className="cartoon-btn rounded-lg bg-[#241810] px-2 py-1.5 font-display text-xs sm:text-base tracking-wide text-[#ffe57f] whitespace-nowrap"
           >
-            {shareStatus === 'copied' ? '✓ COPIED!' : '📋 COPY SHARE CARD'}
+            {shareStatus === 'copied' ? '✓ COPIED!' : '📋 COPY CARD'}
           </button>
         </div>
 
         {shareMessage && (
-          <div className="mt-1.5 text-center text-[11px] font-bold text-[#5e3b1e]">
+          <div className="mt-1 text-center text-[10px] font-bold text-[#5e3b1e]">
             {shareMessage}
           </div>
         )}
 
-        {/* Mini Top-5 Leaderboard Preview */}
-        <div className="mt-2.5 rounded-xl border-2 border-[#1b110a] bg-[#fffaf0] p-2.5">
-          <div className="flex items-center justify-between text-[11px] font-bold uppercase text-[#7a5838] mb-1">
+        {/* Compact Top-5 Leaderboard Preview */}
+        <div className="mt-1.5 sm:mt-2 rounded-lg border-2 border-[#1b110a] bg-[#fffaf0] p-1.5 sm:p-2">
+          <div className="flex items-center justify-between text-[9px] sm:text-[11px] font-bold uppercase text-[#7a5838] mb-0.5">
             <span>Today&apos;s Top 5 ({result.dateKey})</span>
             <button
               type="button"
               onClick={onOpenFullLeaderboard}
               className="underline text-[#d93d32] hover:text-[#a8271d]"
             >
-              View Full Board
+              Full Board
             </button>
           </div>
           {topEntries.length === 0 ? (
-            <div className="py-2 text-center text-xs font-semibold text-[#8a6542]">
-              Be the first Redditor on today&apos;s leaderboard!
+            <div className="py-1 text-center text-[10px] sm:text-xs font-semibold text-[#8a6542]">
+              Be the first Redditor on today&apos;s board!
             </div>
           ) : (
-            <div className="space-y-1 text-xs">
+            <div className="max-h-[78px] sm:max-h-[120px] overflow-y-auto space-y-0.5 text-[10px] sm:text-xs">
               {topEntries.map((entry, idx) => (
                 <div
                   key={entry.id}
-                  className={`flex items-center justify-between rounded-lg px-2 py-1 text-black ${
+                  className={`flex items-center justify-between rounded px-1.5 py-0.5 text-black ${
                     entry.isCurrentUser ? 'bg-[#ffe599] font-bold' : ''
                   }`}
                 >
-                  <div className="flex items-center gap-2 truncate">
-                    <span className="w-5 font-bold text-black">#{idx + 1}</span>
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="w-4 font-bold text-black">#{idx + 1}</span>
                     {entry.snoovatarUrl ? (
                       <img
                         src={entry.snoovatarUrl}
                         alt={entry.username}
-                        className="h-4 w-4 rounded-full border border-[#1b110a] object-cover"
+                        className="h-3.5 w-3.5 rounded-full border border-[#1b110a] object-cover"
                       />
                     ) : (
                       <span
-                        className="inline-block h-3 w-3 rounded-full border border-[#1b110a]"
+                        className="inline-block h-2.5 w-2.5 rounded-full border border-[#1b110a]"
                         style={{ backgroundColor: entry.avatarColor }}
                       />
                     )}
                     <span className="truncate font-semibold text-black">{entry.username}</span>
                   </div>
-                  <span className="font-bold tabular-nums text-black">
+                  <span className="shrink-0 pl-1 font-bold tabular-nums text-black">
                     {result.mode === 'boss_hunt'
                       ? entry.won && entry.clearTimeSeconds !== undefined
                         ? `${entry.clearTimeSeconds.toFixed(2)}s`
@@ -357,36 +361,36 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </div>
 
         {/* Return Hook: Tomorrow's Boss Countdown */}
-        <div className="mt-2.5 flex items-center justify-between rounded-xl border border-[#1b110a]/25 bg-[#f2dfb9] px-3 py-1.5 text-[11px] font-bold text-[#5e3b1e]">
-          <span>🗓️ Next Daily Boss arrives in</span>
-          <span className="rounded bg-[#1b110a] px-2 py-0.5 font-mono text-xs text-[#ffe57f]">
+        <div className="mt-1.5 flex items-center justify-between rounded-lg border border-[#1b110a]/25 bg-[#f2dfb9] px-2 py-1 text-[9px] sm:text-[11px] font-bold text-[#5e3b1e]">
+          <span>🗓️ Next Daily Boss</span>
+          <span className="rounded bg-[#1b110a] px-1.5 py-0.5 font-mono text-[10px] sm:text-xs text-[#ffe57f]">
             {schedule.countdownFormatted}
           </span>
         </div>
 
         {/* Action Buttons */}
-        <div className="mt-3 flex flex-col gap-2">
+        <div className="mt-1.5 sm:mt-2 flex flex-col gap-1.5">
           {onTryEndless && (
             <button
               type="button"
               onClick={onTryEndless}
-              className="cartoon-btn w-full rounded-xl bg-gradient-to-b from-[#f05848] to-[#c42c23] py-2 font-display text-xl tracking-wide text-white"
+              className="cartoon-btn w-full rounded-lg bg-gradient-to-b from-[#f05848] to-[#c42c23] py-1 sm:py-1.5 font-display text-sm sm:text-lg tracking-wide text-white"
             >
-              🔥 TRY ENDLESS FURY ON {result.bossName.toUpperCase()} →
+              🔥 TRY ENDLESS FURY →
             </button>
           )}
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={onPlayAgain}
-              className="cartoon-btn rounded-xl bg-[#f5b038] py-2 font-display text-xl text-[#1b110a]"
+              className="cartoon-btn rounded-lg bg-[#f5b038] py-1.5 sm:py-2 font-display text-base sm:text-xl text-[#1b110a]"
             >
               PLAY AGAIN
             </button>
             <button
               type="button"
               onClick={onExitMenu}
-              className="cartoon-btn rounded-xl bg-[#e8d5b5] py-2 font-display text-xl text-[#1b110a]"
+              className="cartoon-btn rounded-lg bg-[#e8d5b5] py-1.5 sm:py-2 font-display text-base sm:text-xl text-[#1b110a]"
             >
               MAIN MENU
             </button>
