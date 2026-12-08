@@ -1,11 +1,15 @@
 import { BossId, DailyScheduleInfo } from './types';
 
-export const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+export const CYCLE_LENGTH = 5;
+export const DAY_NAMES = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5'] as const;
 
-const ALL_BOSS_IDS: readonly BossId[] = [0, 1, 2, 3, 4, 5, 6];
+const ALL_BOSS_IDS: readonly BossId[] = [0, 1, 2, 3];
+const MS_PER_DAY = 86_400_000;
+// Fixed UTC epoch (2026-01-01) so every 5-day cycle is deterministic globally
+const CYCLE_EPOCH_UTC_DAY = Math.floor(Date.UTC(2026, 0, 1) / MS_PER_DAY);
 
 /**
- * Deterministic 32-bit FNV-1a string hash used to seed weekly PRNG.
+ * Deterministic 32-bit FNV-1a string hash used to seed cycle PRNG.
  */
 export function hashStringFnv1a(input: string): number {
   let hash = 0x811c9dc5;
@@ -30,13 +34,16 @@ export function mulberry32(seed: number): () => number {
 }
 
 /**
- * Computes UTC ISO-8601 week string (e.g. "2026-W48"), UTC date key ("YYYY-MM-DD"),
- * and day index where 0 = Monday .. 6 = Sunday.
+ * Computes deterministic UTC 5-day cycle metadata:
+ * - cycleNumber (1-based since 2026-01-01 UTC)
+ * - cycleKey (e.g. "2026-C69")
+ * - dayIndex: 0 = Day 1 .. 3 = Day 4 (rotated bosses), 4 = Day 5 (Player's Choice)
+ * - dateKey: "YYYY-MM-DD"
  */
-export function getUtcIsoWeekInfo(date: Date = new Date()): {
+export function getUtcCycleInfo(date: Date = new Date()): {
   isoWeek: string;
-  isoYear: number;
-  weekNumber: number;
+  cycleNumber: number;
+  cycleLabel: string;
   dayIndex: number;
   dateKey: string;
 } {
@@ -44,34 +51,26 @@ export function getUtcIsoWeekInfo(date: Date = new Date()): {
   const utcMonth = date.getUTCMonth();
   const utcDay = date.getUTCDate();
 
-  // ISO day index: Mon = 0 .. Sun = 6
-  const dayIndex = (date.getUTCDay() + 6) % 7;
+  const utcDayNumber = Math.floor(Date.UTC(utcYear, utcMonth, utcDay) / MS_PER_DAY);
+  const daysSinceEpoch = utcDayNumber - CYCLE_EPOCH_UTC_DAY;
+  const cycleNumber = Math.floor(daysSinceEpoch / CYCLE_LENGTH) + 1;
+  const dayIndex = ((daysSinceEpoch % CYCLE_LENGTH) + CYCLE_LENGTH) % CYCLE_LENGTH;
 
-  // Move to nearest Thursday in UTC to determine ISO week-year & week number
-  const thursday = new Date(Date.UTC(utcYear, utcMonth, utcDay + (3 - dayIndex)));
-  const isoYear = thursday.getUTCFullYear();
-
-  // ISO week 1 always contains January 4th
-  const jan4 = new Date(Date.UTC(isoYear, 0, 4));
-  const jan4DayIndex = (jan4.getUTCDay() + 6) % 7;
-  const week1Thursday = new Date(Date.UTC(isoYear, 0, 4 + (3 - jan4DayIndex)));
-
-  const diffDays = Math.round((thursday.getTime() - week1Thursday.getTime()) / 86400000);
-  const weekNumber = 1 + Math.floor(diffDays / 7);
-
-  const isoWeek = `${isoYear}-W${String(weekNumber).padStart(2, '0')}`;
+  const isoWeek = `${utcYear}-C${String(cycleNumber).padStart(2, '0')}`;
+  const cycleLabel = `Cycle ${cycleNumber}`;
   const dateKey = `${utcYear}-${String(utcMonth + 1).padStart(2, '0')}-${String(utcDay).padStart(2, '0')}`;
 
-  return { isoWeek, isoYear, weekNumber, dayIndex, dateKey };
+  return { isoWeek, cycleNumber, cycleLabel, dayIndex, dateKey };
 }
 
 /**
- * Deterministic Fisher-Yates shuffle of BossIds [0..6] seeded by the ISO week string.
- * Guarantees all 7 bosses appear exactly once per ISO week with zero repeats.
+ * Deterministic 5-day schedule seeded by the cycle key:
+ * - Days 1-4 (indices 0..3): Fisher-Yates shuffle of BossIds [0, 1, 2, 3] with zero repeats.
+ * - Day 5 (index 4): null (Player's Choice wildcard day!).
  */
-export function getWeeklyBossOrder(isoWeek: string): BossId[] {
+export function getCycleBossOrder(cycleKey: string): (BossId | null)[] {
   const ids: BossId[] = [...ALL_BOSS_IDS];
-  const seed = hashStringFnv1a(`daily-boss-blitz::${isoWeek}`);
+  const seed = hashStringFnv1a(`daily-boss-blitz::5day::${cycleKey}`);
   const rng = mulberry32(seed);
 
   for (let i = ids.length - 1; i > 0; i--) {
@@ -81,7 +80,7 @@ export function getWeeklyBossOrder(isoWeek: string): BossId[] {
     ids[j] = tmp;
   }
 
-  return ids;
+  return [...ids, null];
 }
 
 /**
@@ -112,20 +111,24 @@ export function formatCountdown(ms: number): string {
 }
 
 /**
- * Returns full daily schedule metadata for the current UTC date.
+ * Returns full daily schedule metadata for the current UTC date (5-day cycle).
  */
 export function getDailySchedule(date: Date = new Date()): DailyScheduleInfo {
-  const { isoWeek, dayIndex, dateKey } = getUtcIsoWeekInfo(date);
-  const weeklyOrder = getWeeklyBossOrder(isoWeek);
-  const todayBossId = weeklyOrder[dayIndex];
+  const { isoWeek, cycleNumber, cycleLabel, dayIndex, dateKey } = getUtcCycleInfo(date);
+  const cycleOrder = getCycleBossOrder(isoWeek);
+  const isPlayerChoiceDay = dayIndex === CYCLE_LENGTH - 1;
+  const todayBossId: BossId = (cycleOrder[dayIndex] ?? cycleOrder[0] ?? 0) as BossId;
   const msUntilNextUtcDay = getMsUntilNextUtcDay(date);
 
   return {
     isoWeek,
+    cycleNumber,
+    cycleLabel,
     dateKey,
     dayIndex,
     dayName: DAY_NAMES[dayIndex],
-    weeklyOrder,
+    isPlayerChoiceDay,
+    cycleOrder,
     todayBossId,
     msUntilNextUtcDay,
     countdownFormatted: formatCountdown(msUntilNextUtcDay),

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "boss-blitz",
+  "post": {
+    "dir": "dist",
+    "entrypoints": {
+      "default": {
+        "entry": "index.html",
+        "height": "tall",
+        "inline": true
+      }
+    }
+  },
+  "server": {
+    "dir": "dist-server",
+    "entry": "index.cjs"
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Create Daily Boss Blitz Post",
+        "description": "Create a new Daily Boss Blitz interactive game post",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/post-create"
+      }
+    ]
+  },
+  "triggers": {
+    "onAppInstall": "/internal/triggers/on-app-install"
+  },
+  "permissions": {
+    "reddit": {
+      "enable": true
+    }
+  },
+  "scripts": {
+    "build": "npm run build:devvit"
+  },
+  "dev": {
+    "subreddit": "boss_blitz_dev"
+  }
+}

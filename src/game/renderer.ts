@@ -1094,24 +1094,6 @@ export class CartoonRenderer {
       ctx.stroke();
     }
 
-    // Night stars for darker themes
-    if (cfg.slug === 'moon_jester' || cfg.slug === 'kraken_jazz') {
-      ctx.restore();
-      ctx.save();
-      ctx.fillStyle = '#fff9d6';
-      for (let i = 0; i < 18; i++) {
-        const sx = ((i * 197 + 43) % (VIRTUAL_WIDTH - 40)) + 20;
-        const sy = ((i * 89 + 21) % 210) + 18;
-        const twinkle = 0.5 + 0.5 * Math.sin(time * 3 + i * 1.7);
-        const r = 1.8 + twinkle * 2.2;
-        ctx.beginPath();
-        ctx.arc(sx, sy, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-      return;
-    }
-
     ctx.restore();
   }
 
@@ -1333,14 +1315,6 @@ export class CartoonRenderer {
             ctx.lineTo(x + 245, baseY - 95);
             ctx.lineTo(x + 295, baseY - 95);
             ctx.lineTo(x + span, baseY - 20);
-          } else if (cfg.slug === 'volcano_chef') {
-            ctx.lineTo(x + 30, baseY - 35);
-            ctx.lineTo(x + 100, baseY - 165);
-            ctx.lineTo(x + 135, baseY - 150);
-            ctx.lineTo(x + 165, baseY - 165);
-            ctx.lineTo(x + 240, baseY - 35);
-            ctx.lineTo(x + 285, baseY - 105);
-            ctx.lineTo(x + span, baseY - 30);
           } else {
             ctx.quadraticCurveTo(x + 80, baseY - 145, x + 160, baseY - 45);
             ctx.quadraticCurveTo(x + 240, baseY - 125, x + span, baseY - 35);
@@ -4762,15 +4736,6 @@ export class CartoonRenderer {
       case 'thor':
         this.drawThorBoss(ctx, boss, time, flash, thor);
         break;
-      case 'kraken_jazz':
-        this.drawKrakenJazzBoss(ctx, boss, time, flash);
-        break;
-      case 'volcano_chef':
-        this.drawVolcanoChefBoss(ctx, boss, time, flash);
-        break;
-      case 'moon_jester':
-        this.drawMoonJesterBoss(ctx, boss, time, flash);
-        break;
     }
 
     // Pulsing weak-point indicator ring so player clearly spots the crit zone (auto-scales with bossScale!)
@@ -4782,13 +4747,21 @@ export class CartoonRenderer {
     if (!boss.defeated && !inTransition) {
       const wp = cfg.weakPointOffset;
       const wpPulse = 0.5 + 0.5 * Math.sin(time * 9);
+      const drawR = wp.radius * (0.94 + wpPulse * 0.08);
       ctx.save();
       ctx.translate(wp.x, wp.y);
-      ctx.strokeStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
-      ctx.lineWidth = 3;
-      ctx.globalAlpha = 0.55 + wpPulse * 0.35;
+      // Translucent electric-blue head crit zone wash so the full weak-point area is unmistakably clear
+      ctx.fillStyle =
+        boss.weakPointFlashTimer > 0 ? 'rgba(255, 255, 255, 0.28)' : 'rgba(62, 224, 255, 0.13)';
       ctx.beginPath();
-      ctx.arc(0, 0, wp.radius * (0.85 + wpPulse * 0.14), 0, Math.PI * 2);
+      ctx.arc(0, 0, drawR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : '#4ee8ff';
+      ctx.lineWidth = 3.4;
+      ctx.globalAlpha = 0.62 + wpPulse * 0.34;
+      ctx.beginPath();
+      ctx.arc(0, 0, drawR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -5680,12 +5653,13 @@ export class CartoonRenderer {
 
     // 3. Flat-shaded crisp eye flash (bright cyan/magenta during ORB_LASER_STANCE or attacks — NO blurry radial gradients!)
     {
-      const wp = boss.config.weakPointOffset;
+      const eyeX = -124;
+      const eyeY = -104;
       const isCyanFrame = Math.floor(time * 24) % 2 === 0;
       if (isOrbStance || eyeFlash > 0.08) {
         const flashR = 9 + eyeFlash * 6;
         ctx.save();
-        ctx.translate(wp.x, wp.y);
+        ctx.translate(eyeX, eyeY);
         // Crisp 4-point flat vector eye gleam star
         ctx.fillStyle = isCyanFrame ? '#47f3ff' : '#ff4fd8';
         ctx.strokeStyle = '#000000';
@@ -5710,7 +5684,7 @@ export class CartoonRenderer {
         ctx.restore();
       } else if (isSpirit || attacking || isCharging) {
         ctx.save();
-        ctx.translate(wp.x, wp.y);
+        ctx.translate(eyeX, eyeY);
         ctx.fillStyle = isSpirit ? '#ff4fd8' : '#ffe45e';
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = 2;
@@ -11369,212 +11343,6 @@ export class CartoonRenderer {
       ctx.fill();
     }
     ctx.restore();
-  }
-
-  private drawKrakenJazzBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
-    const p = boss.config.palette;
-    const purple = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
-    const gold = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
-    const cream = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
-    const wp = boss.config.weakPointOffset;
-
-    // Undulating tentacles
-    ctx.fillStyle = purple;
-    for (let t = 0; t < 4; t++) {
-      const wave = Math.sin(time * 5 + t * 1.4) * 16;
-      ctx.beginPath();
-      ctx.moveTo(-36 + t * 24, 52);
-      ctx.quadraticCurveTo(-90 + t * 16, 94 + wave, -108 + t * 22, 138 - wave * 0.5);
-      ctx.lineWidth = 18;
-      ctx.strokeStyle = p.ink;
-      ctx.stroke();
-      ctx.lineWidth = 11;
-      ctx.strokeStyle = purple;
-      ctx.stroke();
-    }
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = p.ink;
-
-    // Bulbous octopus head
-    ctx.fillStyle = purple;
-    ctx.beginPath();
-    ctx.ellipse(6, -24, 88, 96, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Brass trumpet snout (flares wide on volley/roar!)
-    const hornFlare =
-      boss.pose === 'volley_strike' || boss.pose === 'roar' ? 16 : boss.pose === 'volley_windup' ? -6 : 0;
-    ctx.fillStyle = gold;
-    ctx.beginPath();
-    ctx.moveTo(-66, 8);
-    ctx.lineTo(-116 - hornFlare * 0.7, -12 - hornFlare);
-    ctx.lineTo(-116 - hornFlare * 0.7, 36 + hornFlare);
-    ctx.lineTo(-66, 24);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Dapper jazz top hat
-    ctx.fillStyle = '#1b1626';
-    ctx.beginPath();
-    ctx.roundRect(-48, -148, 98, 44, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = gold;
-    ctx.fillRect(-46, -114, 94, 12);
-    ctx.strokeRect(-46, -114, 94, 12);
-
-    // Golden Conductor Star WEAK POINT
-    ctx.fillStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
-    ctx.beginPath();
-    ctx.arc(wp.x, wp.y, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Tuxedo bow-tie
-    ctx.fillStyle = cream;
-    ctx.beginPath();
-    ctx.moveTo(-18, 66);
-    ctx.lineTo(-42, 52);
-    ctx.lineTo(-42, 80);
-    ctx.closePath();
-    ctx.moveTo(-18, 66);
-    ctx.lineTo(6, 52);
-    ctx.lineTo(6, 80);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  private drawVolcanoChefBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
-    const p = boss.config.palette;
-    const rock = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
-    const white = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
-    const lava = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
-    const wp = boss.config.weakPointOffset;
-
-    // Volcano cone body
-    ctx.fillStyle = rock;
-    ctx.beginPath();
-    ctx.moveTo(-94, 140);
-    ctx.lineTo(-56, -78);
-    ctx.lineTo(64, -78);
-    ctx.lineTo(106, 140);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing lava rivers running down
-    ctx.fillStyle = lava;
-    ctx.beginPath();
-    ctx.moveTo(-42, -78);
-    ctx.quadraticCurveTo(-24, -10, -48, 64);
-    ctx.lineTo(-22, 64);
-    ctx.quadraticCurveTo(-4, -10, -14, -78);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Giant puffy white Chef Toque hat (pops up like a boiling kettle lid on mortar/beam/roar!)
-    const hatPop =
-      boss.pose === 'mortar_launch' || boss.pose === 'beam_fire' || boss.pose === 'roar' ? -24 : 0;
-    const puff = Math.sin(time * (hatPop !== 0 ? 18 : 5)) * (hatPop !== 0 ? 7 : 4) + hatPop;
-    ctx.fillStyle = white;
-    ctx.beginPath();
-    ctx.arc(-32, -118 + puff, 32, 0, Math.PI * 2);
-    ctx.arc(4, -132 + puff, 38, 0, Math.PI * 2);
-    ctx.arc(42, -116 + puff, 30, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillRect(-52, -102 + hatPop, 110, 28);
-    ctx.strokeRect(-52, -102 + hatPop, 110, 28);
-
-    // Molten Core WEAK POINT
-    ctx.fillStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
-    ctx.beginPath();
-    ctx.arc(wp.x, wp.y, 23, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Fiery grinning mouth
-    ctx.fillStyle = '#fff066';
-    ctx.beginPath();
-    ctx.arc(-10, 24, 34, 0, Math.PI);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  private drawMoonJesterBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
-    const p = boss.config.palette;
-    const moon = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
-    const blue = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
-    const pink = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
-    const wp = boss.config.weakPointOffset;
-
-    // Giant Vintage Crescent Moon Silhouette!
-    ctx.fillStyle = moon;
-    ctx.beginPath();
-    ctx.arc(10, 0, 126, 0.55, Math.PI * 1.45, true);
-    ctx.quadraticCurveTo(-36, 0, 10 + Math.cos(0.55) * 126, Math.sin(0.55) * 126);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Jester bells hat
-    const sway = Math.sin(time * 5.5) * 8;
-    ctx.fillStyle = blue;
-    ctx.beginPath();
-    ctx.moveTo(-20, -114);
-    ctx.quadraticCurveTo(-78, -162 + sway, -94, -124 + sway);
-    ctx.quadraticCurveTo(-56, -122, -12, -98);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = pink;
-    ctx.beginPath();
-    ctx.arc(-96, -122 + sway, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing Star-Pendant WEAK POINT
-    ctx.fillStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
-    ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const a = (i * Math.PI) / 5 + time * 1.5;
-      const r = i % 2 === 0 ? 24 : 11;
-      const px = wp.x + Math.cos(a) * r;
-      const py = wp.y + Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Mischievous cartoon moon eye & grin
-    ctx.fillStyle = '#fffef0';
-    ctx.beginPath();
-    ctx.ellipse(-6, -34, 18, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = p.ink;
-    ctx.beginPath();
-    ctx.arc(-12, -34, 7, 0.3, Math.PI * 1.85);
-    ctx.lineTo(-12, -34);
-    ctx.closePath();
-    ctx.fill();
-
-    // Wide theatrical grin (stretches wide on attacks & roar!)
-    const grinR = boss.pose === 'roar' || boss.pose === 'volley_strike' || boss.pose === 'beam_fire' ? 40 : 32;
-    ctx.fillStyle = '#fffef0';
-    ctx.beginPath();
-    ctx.arc(-8, 22, grinR, 0.15, Math.PI - 0.15);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
   }
 
   private drawParticle(ctx: CanvasRenderingContext2D, pt: Particle, ink: string): void {

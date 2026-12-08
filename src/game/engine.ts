@@ -2671,6 +2671,11 @@ export class GameEngine {
           continue;
         }
 
+        // Let rightward headshots fly cleanly into the glowing head crit zone instead of being clipped by empty upper-left body box air!
+        if (proj.vx > 0 && proj.x < wpX && Math.abs(proj.y - wpY) <= wpR * 0.92) {
+          continue;
+        }
+
         // 3. Check collision against Boss Body (dynamically scaled!)
         if (
           this.circleIntersectsRect(
