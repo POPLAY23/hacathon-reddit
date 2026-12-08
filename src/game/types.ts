@@ -30,16 +30,13 @@ export interface PowerUpOrb {
 export type GameMode = 'boss_hunt' | 'endless_fury';
 export type GamePhase = 'ready' | 'playing' | 'paused' | 'victory' | 'defeat';
 
-export type BossId = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type BossId = 0 | 1 | 2 | 3;
 
 export type BossArchetype =
   | 'pharaoh_pillar'
   | 'kitsune'
   | 'poseidon'
-  | 'thor'
-  | 'kraken_jazz'
-  | 'volcano_chef'
-  | 'moon_jester';
+  | 'thor';
 
 export type AttackPatternType =
   | 'segmented_pillar'
@@ -891,10 +888,13 @@ export interface RunResult {
 
 export interface DailyScheduleInfo {
   isoWeek: string;
+  cycleNumber: number;
+  cycleLabel: string;
   dateKey: string;
-  dayIndex: number; // 0 = Mon .. 6 = Sun
+  dayIndex: number; // 0 = Day 1 .. 4 = Day 5 (Player's Choice)
   dayName: string;
-  weeklyOrder: BossId[];
+  isPlayerChoiceDay: boolean;
+  cycleOrder: (BossId | null)[]; // Length 5: indices 0..3 are shuffled BossIds, index 4 is null (Player's Choice)
   todayBossId: BossId;
   msUntilNextUtcDay: number;
   countdownFormatted: string;

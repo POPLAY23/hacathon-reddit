@@ -266,30 +266,6 @@ export const PARALLAX_PROFILES: Record<BossArchetype, readonly ParallaxLayerConf
     { id: 'ground', scroll: 1.0, chunkWidth: 160, ahead: 2, stripWidth: 640, variantCount: 1, seed: 347 },
     { id: 'foreground', scroll: 1.35, chunkWidth: 320, ahead: 3, stripWidth: 960, pieceDensity: 0.55, variantCount: 2, seed: 353 },
   ],
-  kraken_jazz: [
-    { id: 'clouds', scroll: 0.14, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.85, variantCount: 3, seed: 401 },
-    { id: 'far', scroll: 0.22, chunkWidth: 320, ahead: 2, stripWidth: 960, variantCount: 3, seed: 409 },
-    { id: 'mid', scroll: 0.48, chunkWidth: 240, ahead: 2, stripWidth: 960, variantCount: 2, seed: 419 },
-    { id: 'props', scroll: 0.65, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.78, variantCount: 3, seed: 431 },
-    { id: 'ground', scroll: 1.0, chunkWidth: 160, ahead: 2, stripWidth: 640, variantCount: 1, seed: 443 },
-    { id: 'foreground', scroll: 1.35, chunkWidth: 320, ahead: 3, stripWidth: 960, pieceDensity: 0.55, variantCount: 2, seed: 457 },
-  ],
-  volcano_chef: [
-    { id: 'clouds', scroll: 0.14, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.85, variantCount: 3, seed: 503 },
-    { id: 'far', scroll: 0.22, chunkWidth: 320, ahead: 2, stripWidth: 960, variantCount: 3, seed: 509 },
-    { id: 'mid', scroll: 0.48, chunkWidth: 240, ahead: 2, stripWidth: 960, variantCount: 2, seed: 521 },
-    { id: 'props', scroll: 0.65, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.78, variantCount: 3, seed: 541 },
-    { id: 'ground', scroll: 1.0, chunkWidth: 160, ahead: 2, stripWidth: 640, variantCount: 1, seed: 557 },
-    { id: 'foreground', scroll: 1.35, chunkWidth: 320, ahead: 3, stripWidth: 960, pieceDensity: 0.58, variantCount: 2, seed: 569 },
-  ],
-  moon_jester: [
-    { id: 'clouds', scroll: 0.14, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.85, variantCount: 3, seed: 601 },
-    { id: 'far', scroll: 0.22, chunkWidth: 320, ahead: 2, stripWidth: 960, variantCount: 3, seed: 607 },
-    { id: 'mid', scroll: 0.48, chunkWidth: 240, ahead: 2, stripWidth: 960, variantCount: 2, seed: 617 },
-    { id: 'props', scroll: 0.65, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.78, variantCount: 3, seed: 631 },
-    { id: 'ground', scroll: 1.0, chunkWidth: 160, ahead: 2, stripWidth: 640, variantCount: 1, seed: 643 },
-    { id: 'foreground', scroll: 1.35, chunkWidth: 320, ahead: 3, stripWidth: 960, pieceDensity: 0.6, variantCount: 2, seed: 659 },
-  ],
 };
 
 export interface ParallaxRenderSnapshot {

@@ -421,7 +421,7 @@ export class RetroAudio {
       { key: 'kitsuneTailRayFire', url: '/audio/kitsune-tail-ray-fire.mp3' },
       { key: 'kitsuneFireballVolley', url: '/audio/kitsune-fireball-volley.mp3' },
       { key: 'kitsuneMoonBlade', url: '/audio/kitsune-moon-blade.mp3' },
-      { key: 'kitsuneToriiDestroy', url: '/audio/kitsune-torii-destroy.mp3' },
+      { key: 'kitsuneToriiDestroy', url: '/sfx/kitsune/kitsune_wood_collapse.mp3' },
       { key: 'obstacleStoneDestroy', url: '/audio/obstacle-stone-destroy.mp3' },
       { key: 'kitsuneMoonLaunch', url: '/sfx/kitsune/kitsune_moon_launch.mp3' },
       { key: 'kitsuneOrbLaser', url: '/sfx/kitsune/kitsune_orb_laser.mp3' },
@@ -2484,9 +2484,9 @@ export class RetroAudio {
     this.playBladeSpinSpawn();
   }
 
-  /** Lacquered wooden Torii shrine gate obstacle shattering (kitsune-torii-destroy.mp3). */
+  /** Kitsune wooden shrine block shattering like a collapsing wooden building (kitsune_wood_collapse.mp3). */
   public playToriiDestroy(): void {
-    if (this.playDecodedSample('kitsuneToriiDestroy', 0.9, undefined, 0.05)) return;
+    if (this.playDecodedSample('kitsuneToriiDestroy', 0.95, undefined, 0.06)) return;
     this.playObeliskDestroy();
   }
 

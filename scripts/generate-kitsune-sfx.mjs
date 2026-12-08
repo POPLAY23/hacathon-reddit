@@ -67,6 +67,11 @@ const SFX_SPECS = [
     duration_seconds: 1.5,
     text: 'Powerful spirit energy shockwave and wind roar, fierce fox-like energy burst, boss phase transition SFX, no music, no instruments',
   },
+  {
+    filename: 'kitsune_wood_collapse.mp3',
+    duration_seconds: 1.0,
+    text: 'Heavy collapsing wooden building structure crashing down, massive splintering timber beams snapping and crunching with tumbling wooden debris and deep rumble, dramatic crisp game sound effect, no music, no voices',
+  },
 ];
 
 async function main() {

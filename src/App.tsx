@@ -56,6 +56,19 @@ const INITIAL_HUD: EngineStateSnapshot = {
 export const App: React.FC = () => {
   const [schedule, setSchedule] = useState<DailyScheduleInfo>(() => getDailySchedule());
   const [devBossOverride, setDevBossOverride] = useState<BossId | null>(null);
+  const [simulateDay5, setSimulateDay5] = useState(false);
+  const [day5ChosenBossId, setDay5ChosenBossId] = useState<BossId>(() => {
+    try {
+      const saved = localStorage.getItem(`dbb_day5_choice_${getDailySchedule().dateKey}`);
+      const parsed = saved !== null ? Number(saved) : NaN;
+      if (parsed === 0 || parsed === 1 || parsed === 2 || parsed === 3) {
+        return parsed;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 0;
+  });
   const [screen, setScreen] = useState<ScreenView>('menu');
   const [mode, setMode] = useState<GameMode>('boss_hunt');
   const [runNonce, setRunNonce] = useState(0);
@@ -74,7 +87,23 @@ export const App: React.FC = () => {
 
   const engineRef = useRef<GameEngine | null>(null);
 
-  const activeBossId: BossId = devBossOverride ?? schedule.todayBossId;
+  const isChoiceDayActive = simulateDay5 || (schedule.isPlayerChoiceDay && devBossOverride === null);
+  const activeBossId: BossId = isChoiceDayActive
+    ? day5ChosenBossId
+    : (devBossOverride ?? schedule.todayBossId);
+
+  const handleChooseDay5Boss = useCallback(
+    (bossId: BossId) => {
+      retroAudio.playUiClick();
+      setDay5ChosenBossId(bossId);
+      try {
+        localStorage.setItem(`dbb_day5_choice_${schedule.dateKey}`, String(bossId));
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [schedule.dateKey]
+  );
 
   // Tick UTC daily countdown every second
   useEffect(() => {
@@ -172,7 +201,9 @@ export const App: React.FC = () => {
           <ModeSelectMenu
             schedule={schedule}
             selectedBossId={activeBossId}
-            isDevOverride={devBossOverride !== null}
+            isDevOverride={devBossOverride !== null || simulateDay5}
+            isChoiceDayActive={isChoiceDayActive}
+            simulateDay5={simulateDay5}
             volume={volume}
             muted={muted}
             onStartMode={handleStartMode}
@@ -182,8 +213,15 @@ export const App: React.FC = () => {
             }}
             onVolumeChange={handleVolumeChange}
             onToggleMute={handleToggleMute}
+            onChooseDay5Boss={handleChooseDay5Boss}
+            onToggleSimulateDay5={() => {
+              retroAudio.playUiClick();
+              setDevBossOverride(null);
+              setSimulateDay5((v) => !v);
+            }}
             onSelectDevBoss={(bId) => {
               retroAudio.playUiClick();
+              setSimulateDay5(false);
               setDevBossOverride(bId);
             }}
           />
