@@ -78,6 +78,25 @@ const MIN_OPEN_GAP_WITH_RELIC = 96;
 const MIN_PILLAR_HORIZONTAL_SPACING = 150;
 const POWERUP_ORB_SPEED = 110;
 const POWERUP_ORB_BOB_AMP = 12;
+const MOBILE_WORLD_PACE_SCALE = 0.75;
+
+/**
+ * Returns 0.75 on mobile touch devices (coarse pointer or mobile UA) so obelisks,
+ * hazards, and boss attacks run 25% slower on phones/tablets, and 1.0 on PC.
+ */
+export function getWorldPaceScale(
+  coarsePointer?: boolean,
+  userAgent?: string
+): number {
+  const isCoarse =
+    coarsePointer ??
+    (typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches);
+  const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  return isCoarse || isMobileUa ? MOBILE_WORLD_PACE_SCALE : 1.0;
+}
 const POWERUP_ORB_BOB_FREQ = 4.2;
 const POWERUP_MAGNET_RADIUS = 95;
 const POWERUP_TYPES: readonly PowerUpType[] = ['SPREAD', 'SHIELD', 'OVERDRIVE', 'REPAIR'];
@@ -122,6 +141,7 @@ export class GameEngine {
 
   private phase: GamePhase = 'ready';
   private mode: GameMode = 'boss_hunt';
+  private worldPaceScale = getWorldPaceScale();
   private time = 0;
   private elapsedSeconds = 0;
   private scrollDistance = 0;
@@ -955,6 +975,7 @@ export class GameEngine {
     if (this.destroyed) return;
     retroAudio.unlock();
     this.mode = mode;
+    this.worldPaceScale = getWorldPaceScale();
     this.phase = 'playing';
     this.time = 0;
     this.elapsedSeconds = 0;
@@ -1312,9 +1333,10 @@ export class GameEngine {
       }
     }
 
-    // Compute difficulty speed multiplier
+    // Compute difficulty speed multiplier (25% slower world/boss/hazard pace on mobile only)
     const speedMult = this.getSpeedMultiplier();
-    this.scrollDistance += this.boss.config.baseScrollSpeed * speedMult * dt;
+    const worldDt = dt * this.worldPaceScale;
+    this.scrollDistance += this.boss.config.baseScrollSpeed * speedMult * worldDt;
     // Always update parallax strictly AFTER the camera moves this frame!
     this.updateParallaxAfterCamera();
 
@@ -1323,12 +1345,12 @@ export class GameEngine {
       this.phase === 'playing' && !this.boss.defeated && !this.isBossPhaseTransitionActive();
 
     this.updatePlayer(dt);
-    if (canContinueCombat()) this.updateBoss(dt, speedMult);
-    if (canContinueCombat()) this.updatePillars(dt);
-    if (canContinueCombat()) this.updatePowerUpOrbs(dt);
-    if (canContinueCombat()) this.updateBlades(dt);
-    if (canContinueCombat()) this.updateBeams(dt);
-    if (canContinueCombat()) this.updateProjectiles(dt);
+    if (canContinueCombat()) this.updateBoss(worldDt, speedMult);
+    if (canContinueCombat()) this.updatePillars(worldDt);
+    if (canContinueCombat()) this.updatePowerUpOrbs(worldDt);
+    if (canContinueCombat()) this.updateBlades(worldDt);
+    if (canContinueCombat()) this.updateBeams(worldDt);
+    if (canContinueCombat()) this.updateProjectiles(dt, worldDt);
     this.updateParticles(dt);
     this.updateFloatingTexts(dt);
 
@@ -2495,7 +2517,7 @@ export class GameEngine {
     }
   }
 
-  private updateProjectiles(dt: number): void {
+  private updateProjectiles(playerDt: number, enemyDt = playerDt): void {
     const p = this.player;
     const b = this.boss;
     const bossScale = this.getBossScale();
@@ -2510,15 +2532,16 @@ export class GameEngine {
     for (const proj of this.projectiles) {
       if (this.phase !== 'playing') break;
       if (!proj.active) continue;
-      proj.age += dt;
+      const stepDt = proj.fromPlayer ? playerDt : enemyDt;
+      proj.age += stepDt;
       if (proj.gravity !== 0) {
-        proj.vy += proj.gravity * dt;
+        proj.vy += proj.gravity * stepDt;
       }
-      proj.x += proj.vx * dt;
+      proj.x += proj.vx * stepDt;
       if (proj.sineAmp > 0) {
         proj.y = proj.baseY + Math.sin(proj.age * proj.sineFreq) * proj.sineAmp;
       } else {
-        proj.y += proj.vy * dt;
+        proj.y += proj.vy * stepDt;
       }
       proj.rotation = proj.fromPlayer ? Math.atan2(proj.vy, proj.vx) : proj.age * 6;
 
