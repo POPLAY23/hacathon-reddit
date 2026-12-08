@@ -1,0 +1,65 @@
+name: Deploy Daily Boss Blitz to Reddit
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump type for Devvit upload'
+        required: false
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: devvit-deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build, Upload & Install to r/DailyBossBlitz
+    runs-on: ubuntu-latest
+    env:
+      DEVVIT_AUTH_TOKEN: ${{ secrets.DEVVIT_AUTH_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify DEVVIT_AUTH_TOKEN secret is set
+        run: |
+          if [ -z "$DEVVIT_AUTH_TOKEN" ]; then
+            echo "::error::Missing DEVVIT_AUTH_TOKEN repository secret. Add the contents of ~/.devvit/token under GitHub Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check & build Devvit client + server
+        run: npm run build:devvit
+
+      - name: Verify Devvit CLI authentication
+        run: npx devvit whoami
+
+      - name: Upload new version to Reddit (boss-blitz)
+        env:
+          BUMP_TYPE: ${{ inputs.bump || 'patch' }}
+        run: npx devvit upload --bump "$BUMP_TYPE"
+
+      - name: Upgrade r/DailyBossBlitz to latest version
+        run: npx devvit install r/DailyBossBlitz
