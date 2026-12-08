@@ -3,6 +3,7 @@ import { GameCanvas } from './components/GameCanvas';
 import { GameOverModal } from './components/GameOverModal';
 import { HudOverlay } from './components/HudOverlay';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { MobileJoystick } from './components/MobileJoystick';
 import { ModeSelectMenu } from './components/ModeSelectMenu';
 import { retroAudio } from './game/audio';
 import { BOSS_CONFIGS } from './game/bosses';
@@ -87,6 +88,54 @@ export const App: React.FC = () => {
   });
 
   const engineRef = useRef<GameEngine | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const touchedRef = useRef(false);
+  const [showMobileControls, setShowMobileControls] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 900;
+  });
+
+  // Detect coarse touch devices, compact mobile viewports, or any real touch input
+  useEffect(() => {
+    const updateMobileMode = () => {
+      const coarse = window.matchMedia('(pointer: coarse)').matches;
+      setShowMobileControls(touchedRef.current || coarse || window.innerWidth < 900);
+    };
+    const onFirstTouch = () => {
+      touchedRef.current = true;
+      setShowMobileControls(true);
+    };
+    window.addEventListener('resize', updateMobileMode);
+    window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('resize', updateMobileMode);
+      window.removeEventListener('touchstart', onFirstTouch);
+    };
+  }, []);
+
+  // Block mobile browser scrolling / Reddit feed swipe everywhere during active gameplay
+  useEffect(() => {
+    const mainEl = mainRef.current;
+    if (!mainEl || screen !== 'playing') return;
+    const preventPlayScroll = (e: TouchEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest('input')) return;
+      e.preventDefault();
+    };
+    mainEl.addEventListener('touchmove', preventPlayScroll, { passive: false });
+    return () => {
+      mainEl.removeEventListener('touchmove', preventPlayScroll);
+    };
+  }, [screen]);
+
+  const handleJoystickChange = useCallback((joyX: number, joyY: number) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (joyX !== 0 || joyY !== 0) {
+      engine.input.pointerActive = false;
+    }
+    engine.input.joyX = joyX;
+    engine.input.joyY = joyY;
+  }, []);
 
   const isChoiceDayActive = simulateDay5 || (schedule.isPlayerChoiceDay && devBossOverride === null);
   const activeBossId: BossId = isChoiceDayActive
@@ -203,7 +252,12 @@ export const App: React.FC = () => {
   }, []);
 
   return (
-    <main className="flex h-screen w-screen items-center justify-center bg-[#140e0a] overflow-hidden">
+    <main
+      ref={mainRef}
+      className={`fixed inset-0 flex h-dvh w-screen items-center justify-center bg-[#140e0a] overflow-hidden select-none ${
+        screen === 'playing' ? 'touch-none' : ''
+      }`}
+    >
       {/* 16:9 Responsive Viewport Frame (scales to fill without stretching) */}
       <div
         className="relative aspect-video max-h-full overflow-hidden bg-[#24160e]"
@@ -283,6 +337,7 @@ export const App: React.FC = () => {
             hud={hud}
             volume={volume}
             muted={muted}
+            mobileLayout={showMobileControls}
             onVolumeChange={handleVolumeChange}
             onToggleMute={handleToggleMute}
             onPause={() => engineRef.current?.pause()}
@@ -320,6 +375,11 @@ export const App: React.FC = () => {
           }}
         />
       </div>
+
+      <MobileJoystick
+        active={screen === 'playing' && hud.phase === 'playing' && showMobileControls}
+        onChange={handleJoystickChange}
+      />
     </main>
   );
 };

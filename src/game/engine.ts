@@ -1453,7 +1453,12 @@ export class GameEngine {
 
     if (underwater) {
       // Gentle ±3px vertical buoyancy bob when idle, while keeping steering crisp for weaving through marble columns!
-      const isIdle = Math.abs(p.vx) < 22 && Math.abs(p.vy) < 22 && !this.input.pointerActive;
+      const isIdle =
+        Math.abs(p.vx) < 22 &&
+        Math.abs(p.vy) < 22 &&
+        !this.input.pointerActive &&
+        this.input.joyX === 0 &&
+        this.input.joyY === 0;
       const nextBuoyancy = Math.sin(this.time * Math.PI) * 3;
       if (isIdle) {
         p.y += nextBuoyancy - this.underwaterBuoyancyPrev;

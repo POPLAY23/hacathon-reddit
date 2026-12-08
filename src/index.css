@@ -4,6 +4,8 @@
   html,
   body,
   #root {
+    position: fixed;
+    inset: 0;
     width: 100%;
     height: 100%;
     margin: 0;
@@ -12,10 +14,10 @@
     font-family: 'Fredoka', ui-rounded, 'Comic Sans MS', system-ui, sans-serif;
     background-color: #1b1410;
     color: #fff6e0;
-    touch-action: none;
     overscroll-behavior: none;
     -webkit-user-select: none;
     user-select: none;
+    -webkit-touch-callout: none;
   }
 }
 

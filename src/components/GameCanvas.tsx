@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { retroAudio } from '../game/audio';
 import { GameEngine } from '../game/engine';
 import {
@@ -9,6 +9,7 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from '../game/types';
+import { computeJoystickVector } from './MobileJoystick';
 
 interface GameCanvasProps {
   active: boolean;
@@ -20,6 +21,8 @@ interface GameCanvasProps {
   onRunComplete: (result: RunResult) => void;
   onEngineReady: (engine: GameEngine | null) => void;
 }
+
+const CANVAS_JOY_MAX_R = 46;
 
 export const GameCanvas: React.FC<GameCanvasProps> = ({
   active,
@@ -38,16 +41,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const callbacksRef = useRef({ onHudUpdate, onRunComplete, onEngineReady });
   callbacksRef.current = { onHudUpdate, onRunComplete, onEngineReady };
 
-  // Mobile virtual joystick state (hold & tilt to move continuously without scrolling)
-  const joyTouchIdRef = useRef<number | null>(null);
-  const joyOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [joyUi, setJoyUi] = useState<{ active: boolean; ox: number; oy: number; kx: number; ky: number }>({
-    active: false,
-    ox: 0,
-    oy: 0,
-    kx: 0,
-    ky: 0,
-  });
+  // Ref-driven floating touch joystick when player drags directly on the canvas
+  const touchJoyPointerIdRef = useRef<number | null>(null);
+  const touchJoyOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const floatRingRef = useRef<HTMLDivElement | null>(null);
+  const floatKnobRef = useRef<HTMLDivElement | null>(null);
+
+  const hideFloatingJoy = () => {
+    touchJoyPointerIdRef.current = null;
+    if (floatRingRef.current) {
+      floatRingRef.current.style.opacity = '0';
+    }
+    if (floatKnobRef.current) {
+      floatKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+    }
+  };
 
   // Initialize engine once (StrictMode-safe cleanup destroys rAF & audio wind cleanly)
   useEffect(() => {
@@ -82,99 +90,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, [bossId, preview]);
 
-  // Clear stuck inputs & joystick whenever gameplay becomes inactive
+  // Clear stuck inputs & floating joystick whenever gameplay becomes inactive
   useEffect(() => {
     if (!active) {
-      joyTouchIdRef.current = null;
-      setJoyUi((prev) => (prev.active ? { ...prev, active: false, kx: 0, ky: 0 } : prev));
+      hideFloatingJoy();
       engineRef.current?.resetInput();
     }
   }, [active]);
 
-  // Non-passive touch listeners on canvas to prevent mobile page scrolling / pull-to-refresh while holding joystick
+  // Non-passive touchmove listener on canvas prevents browser scroll / pull-to-refresh while dragging
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const MAX_R = 46;
-    const DEADZONE = 0.08;
-
-    const findTouch = (list: TouchList, id: number): Touch | null => {
-      for (let i = 0; i < list.length; i++) {
-        if (list[i].identifier === id) return list[i];
+    const blockTouchScroll = (e: TouchEvent) => {
+      if (activeRef.current) {
+        e.preventDefault();
       }
-      return null;
     };
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (!activeRef.current) return;
-      e.preventDefault();
-      retroAudio.unlock();
-      const engine = engineRef.current;
-      if (!engine || joyTouchIdRef.current !== null || e.changedTouches.length === 0) return;
-
-      const t = e.changedTouches[0];
-      const rect = canvas.getBoundingClientRect();
-      const ox = t.clientX - rect.left;
-      const oy = t.clientY - rect.top;
-      joyTouchIdRef.current = t.identifier;
-      joyOriginRef.current = { x: t.clientX, y: t.clientY };
-      engine.input.pointerActive = false;
-      engine.input.joyX = 0;
-      engine.input.joyY = 0;
-      setJoyUi({ active: true, ox, oy, kx: 0, ky: 0 });
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (!activeRef.current) return;
-      e.preventDefault();
-      const engine = engineRef.current;
-      const id = joyTouchIdRef.current;
-      if (!engine || id === null) return;
-
-      const t = findTouch(e.touches, id);
-      if (!t) return;
-      const dx = t.clientX - joyOriginRef.current.x;
-      const dy = t.clientY - joyOriginRef.current.y;
-      const dist = Math.hypot(dx, dy);
-      const clamped = Math.min(MAX_R, dist);
-      const angle = dist > 0 ? Math.atan2(dy, dx) : 0;
-      const kx = Math.cos(angle) * clamped;
-      const ky = Math.sin(angle) * clamped;
-      const mag = clamped / MAX_R;
-
-      if (mag < DEADZONE) {
-        engine.input.joyX = 0;
-        engine.input.joyY = 0;
-      } else {
-        engine.input.joyX = kx / MAX_R;
-        engine.input.joyY = ky / MAX_R;
-      }
-      setJoyUi((prev) => (prev.active ? { ...prev, kx, ky } : prev));
-    };
-
-    const onTouchEnd = (e: TouchEvent) => {
-      const id = joyTouchIdRef.current;
-      if (id === null) return;
-      if (!findTouch(e.changedTouches, id)) return;
-      e.preventDefault();
-      joyTouchIdRef.current = null;
-      const engine = engineRef.current;
-      if (engine) {
-        engine.input.joyX = 0;
-        engine.input.joyY = 0;
-      }
-      setJoyUi((prev) => (prev.active ? { ...prev, active: false, kx: 0, ky: 0 } : prev));
-    };
-
-    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
-    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
-    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
-    canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    canvas.addEventListener('touchmove', blockTouchScroll, { passive: false });
     return () => {
-      canvas.removeEventListener('touchstart', onTouchStart);
-      canvas.removeEventListener('touchmove', onTouchMove);
-      canvas.removeEventListener('touchend', onTouchEnd);
-      canvas.removeEventListener('touchcancel', onTouchEnd);
+      canvas.removeEventListener('touchmove', blockTouchScroll);
     };
   }, []);
 
@@ -239,6 +174,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     };
 
     const handleBlur = () => {
+      hideFloatingJoy();
       engineRef.current?.resetInput();
     };
 
@@ -246,6 +182,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const engine = engineRef.current;
       if (!engine) return;
       if (document.visibilityState === 'hidden') {
+        hideFloatingJoy();
         engine.resetInput();
       } else {
         engine.resetFrameClock();
@@ -264,8 +201,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     };
   }, []);
 
-  // Pointer & Touch drag controls with comfortable thumb offset on touch screens
-  const updatePointerTarget = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  // Desktop mouse pointer-follow + touch floating joystick on canvas
+  const updateMousePointerTarget = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     const engine = engineRef.current;
     if (!canvas || !engine) return;
@@ -276,37 +213,86 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const scaleX = VIRTUAL_WIDTH / rect.width;
     const scaleY = VIRTUAL_HEIGHT / rect.height;
 
-    const rawX = (e.clientX - rect.left) * scaleX;
-    const rawY = (e.clientY - rect.top) * scaleY;
-
-    // Apply offset on touch so player's thumb never hides the player sprite
-    const offsetX = e.pointerType === 'touch' ? 56 : 0;
-    const offsetY = e.pointerType === 'touch' ? -24 : 0;
-
-    engine.input.pointerTargetX = rawX + offsetX;
-    engine.input.pointerTargetY = rawY + offsetY;
+    engine.input.pointerTargetX = (e.clientX - rect.left) * scaleX;
+    engine.input.pointerTargetY = (e.clientY - rect.top) * scaleY;
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!active || e.pointerType === 'touch') return;
+    if (!active) return;
     retroAudio.unlock();
     const engine = engineRef.current;
     if (!engine) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      if (touchJoyPointerIdRef.current !== null) return;
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable
+      }
+      touchJoyPointerIdRef.current = e.pointerId;
+      touchJoyOriginRef.current = { x: e.clientX, y: e.clientY };
+      engine.input.pointerActive = false;
+      engine.input.joyX = 0;
+      engine.input.joyY = 0;
+
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ring = floatRingRef.current;
+      const knob = floatKnobRef.current;
+      if (ring) {
+        ring.style.left = `${e.clientX - rect.left}px`;
+        ring.style.top = `${e.clientY - rect.top}px`;
+        ring.style.opacity = '1';
+      }
+      if (knob) {
+        knob.style.transform = 'translate3d(0px, 0px, 0)';
+      }
+      return;
+    }
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
     engine.input.pointerActive = true;
-    updatePointerTarget(e);
+    updateMousePointerTarget(e);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === 'touch') return;
     const engine = engineRef.current;
-    if (!engine || !engine.input.pointerActive) return;
-    updatePointerTarget(e);
+    if (!engine) return;
+
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      if (touchJoyPointerIdRef.current !== e.pointerId) return;
+      e.preventDefault();
+      const dx = e.clientX - touchJoyOriginRef.current.x;
+      const dy = e.clientY - touchJoyOriginRef.current.y;
+      const vec = computeJoystickVector(dx, dy, CANVAS_JOY_MAX_R);
+      engine.input.joyX = vec.joyX;
+      engine.input.joyY = vec.joyY;
+      if (floatKnobRef.current) {
+        floatKnobRef.current.style.transform = `translate3d(${vec.knobX}px, ${vec.knobY}px, 0)`;
+      }
+      return;
+    }
+
+    if (!engine.input.pointerActive) return;
+    updateMousePointerTarget(e);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === 'touch') return;
     const engine = engineRef.current;
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      if (touchJoyPointerIdRef.current !== e.pointerId) return;
+      hideFloatingJoy();
+      if (engine) {
+        engine.input.joyX = 0;
+        engine.input.joyY = 0;
+      }
+      return;
+    }
     if (!engine) return;
     engine.input.pointerActive = false;
   };
@@ -321,19 +307,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onContextMenu={(e) => e.preventDefault()}
         className="block h-full w-full cursor-crosshair touch-none select-none"
       />
-      {active && joyUi.active && (
+      {/* Floating touch joystick indicator (centered via flex so knob never double-offsets) */}
+      <div
+        ref={floatRingRef}
+        className="pointer-events-none absolute z-20 flex h-24 w-24 items-center justify-center rounded-full border-2 border-[#ffe57f]/80 bg-[#1b110a]/45 transition-opacity duration-75"
+        style={{ left: 0, top: 0, transform: 'translate(-50%, -50%)', opacity: 0 }}
+      >
         <div
-          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ffe57f]/80 bg-[#1b110a]/45"
-          style={{ left: joyUi.ox, top: joyUi.oy, width: 96, height: 96 }}
-        >
-          <div
-            className="absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#1b110a] bg-[#ffe066]/90 shadow-md"
-            style={{ transform: `translate(calc(-50% + ${joyUi.kx}px), calc(-50% + ${joyUi.ky}px))` }}
-          />
-        </div>
-      )}
+          ref={floatKnobRef}
+          className="h-10 w-10 rounded-full border-2 border-[#1b110a] bg-[#ffe066]/90 shadow-md will-change-transform"
+          style={{ transform: 'translate3d(0px, 0px, 0)' }}
+        />
+      </div>
     </div>
   );
 };

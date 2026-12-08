@@ -6,6 +6,7 @@ interface HudOverlayProps {
   hud: EngineStateSnapshot;
   volume: number;
   muted: boolean;
+  mobileLayout?: boolean;
   onVolumeChange: (nextVolume: number) => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -19,6 +20,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
   volume,
   muted,
+  mobileLayout = false,
   onVolumeChange,
   onToggleMute,
   onPause,
@@ -271,29 +273,34 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       </div>
 
-      {/* BOTTOM BAR: Interactive Super Trigger Button (great for touch & desktop cue) */}
-      <div className="flex items-end justify-between">
+      {/* BOTTOM BAR: Interactive Super Trigger Button (right-aligned on mobile so left thumb has the joystick) */}
+      <div className={`flex items-end ${mobileLayout ? 'justify-end' : 'justify-between'}`}>
         <div className="pointer-events-auto">
           <button
             type="button"
             disabled={!superReady}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={onTriggerSuper}
-            className={`cartoon-btn flex items-center gap-2 rounded-xl px-3.5 py-2 font-display text-sm sm:text-base tracking-wider ${
+            className={`cartoon-btn touch-manipulation flex items-center gap-2 rounded-xl px-3.5 py-2 font-display text-sm sm:text-base tracking-wider ${
               superReady
                 ? 'animate-bounce bg-gradient-to-b from-[#fff066] to-[#ff9f2e] text-[#1b110a] cursor-pointer'
                 : 'bg-[#2b1f18]/80 text-[#a89078] opacity-75 cursor-not-allowed'
             }`}
           >
             <span>⚡ SUPER BLAST</span>
-            <span className="hidden sm:inline rounded bg-[#1b110a]/20 px-1.5 py-0.5 font-sans text-[10px] font-bold">
-              SHIFT / E
-            </span>
+            {!mobileLayout && (
+              <span className="hidden sm:inline rounded bg-[#1b110a]/20 px-1.5 py-0.5 font-sans text-[10px] font-bold">
+                SHIFT / E
+              </span>
+            )}
           </button>
         </div>
 
-        <div className="hidden sm:block rounded-lg bg-[#1b110a]/70 px-2.5 py-1 text-[11px] font-medium text-[#ffecc7]/85 border border-[#ffecc7]/20">
-          Move: WASD / Arrows / Drag · Auto-Fire ON · Aim Glowing Weak Point!
-        </div>
+        {!mobileLayout && (
+          <div className="hidden sm:block rounded-lg bg-[#1b110a]/70 px-2.5 py-1 text-[11px] font-medium text-[#ffecc7]/85 border border-[#ffecc7]/20">
+            Move: WASD / Arrows / Drag · Auto-Fire ON · Aim Glowing Weak Point!
+          </div>
+        )}
       </div>
 
       {/* PAUSE MODAL */}
