@@ -59,7 +59,9 @@ type SampleKey =
   | 'thorGlassShatter'
   | 'thorSnowyWind'
   | 'thorPhase2Storm'
-  | 'thorHardThunder';
+  | 'thorHardThunder'
+  | 'raSunFlare'
+  | 'raLittleSun';
 
 const VOLUME_STORAGE_KEY = 'dbb_volume';
 const MUTED_STORAGE_KEY = 'dbb_muted';
@@ -462,6 +464,8 @@ export class RetroAudio {
       { key: 'thorSnowyWind', url: '/sfx/thor/thor_snowy_wind.mp3' },
       { key: 'thorPhase2Storm', url: '/sfx/thor/thor_phase2_storm.mp3' },
       { key: 'thorHardThunder', url: '/sfx/thor/thor_hard_thunder.mp3' },
+      { key: 'raSunFlare', url: '/audio/ra-sun-flare.mp3' },
+      { key: 'raLittleSun', url: '/audio/ra-little-sun.mp3' },
     ];
 
     for (const entry of entries) {
@@ -1030,6 +1034,7 @@ export class RetroAudio {
 
   /** Metallic whoosh/whirring spin (AM bandpass noise + sharp air-slice, no musical ring). */
   public playBladeSpinSpawn(): void {
+    if (this.playDecodedSample('raLittleSun', 0.86, undefined, 0.05)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
@@ -1093,6 +1098,7 @@ export class RetroAudio {
 
   /** Sharp metallic Khopesh swipe followed by rapid scarab buzzing/chittering launch pops. */
   public playKhopeshSlash(projectileCount = 3): void {
+    if (this.playDecodedSample('raSunFlare', 0.88, undefined, 0.05)) return;
     const audio = this.getReadyBus();
     if (!audio) return;
     const { ctx, bus } = audio;
