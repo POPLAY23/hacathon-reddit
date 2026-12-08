@@ -483,14 +483,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       onPointerCancel={handlePointerUp}
       onLostPointerCapture={handlePointerUp}
       onContextMenu={(e) => e.preventDefault()}
-      className="relative h-full w-full overflow-hidden touch-none select-none"
+      className={`relative h-full w-full overflow-hidden select-none ${active ? 'touch-none' : 'touch-pan-y'}`}
     >
       {/* Full-bleed 100% viewport game canvas — zero brown bars on mobile or PC! */}
       <canvas
         ref={canvasRef}
         width={VIRTUAL_WIDTH}
         height={VIRTUAL_HEIGHT}
-        className="block h-full w-full cursor-crosshair touch-none select-none"
+        className={`block h-full w-full cursor-crosshair select-none ${active ? 'touch-none' : 'touch-pan-y'}`}
       />
 
       {/* Sleek Translucent Mobile Virtual Analog Joystick (bottom-left on touch/mobile viewports during gameplay) */}
