@@ -224,6 +224,7 @@ export const App: React.FC = () => {
           bossId={activeBossId}
           dateKey={schedule.dateKey}
           initialMode={mode}
+          username={username}
           onClose={() => {
             retroAudio.playUiClick();
             setLeaderboardOpen(false);

@@ -813,10 +813,27 @@ export interface ValidationResult {
   maxAllowedDps: number;
 }
 
+export type LeaderboardScope = 'daily' | 'all_time';
+
+export interface PlayerProfile {
+  username: string;
+  totalRuns: number;
+  totalWins: number;
+  totalDamage: number;
+  bossesBeaten: BossId[];
+  currentStreak: number;
+  bestStreak: number;
+  lastWinDateKey: string | null;
+  bestEndlessDamage: number;
+  fastestClearSeconds: number | null;
+  updatedAt: number;
+}
+
 export interface SubmitScoreResponse {
   accepted: boolean;
   reason?: string;
   rank: number | null;
   entry?: LeaderboardEntry;
+  profile?: PlayerProfile;
   validation: ValidationResult;
 }

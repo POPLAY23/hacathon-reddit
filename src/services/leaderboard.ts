@@ -5,7 +5,9 @@ import {
   DailyScheduleInfo,
   GameMode,
   LeaderboardEntry,
+  LeaderboardScope,
   MAX_THEORETICAL_DPS,
+  PlayerProfile,
   SubmitScorePayload,
   SubmitScoreResponse,
   ValidationResult,
@@ -18,13 +20,16 @@ export interface DailyApiResponse {
 }
 
 export interface LeaderboardQuery {
+  scope?: LeaderboardScope;
   mode: GameMode;
   bossId: BossId;
   dateKey?: string;
   limit?: number;
+  username?: string;
 }
 
 export interface LeaderboardApiResponse {
+  scope: LeaderboardScope;
   mode: GameMode;
   bossId: BossId;
   dateKey: string;
@@ -33,14 +38,16 @@ export interface LeaderboardApiResponse {
 }
 
 /**
- * Clean service contract matching a Devvit Express + Redis backend:
+ * Clean service contract matching our Devvit Redis backend (`src/server/apiHandler.ts`):
  *  - GET  /api/daily
- *  - GET  /api/leaderboard?mode=...&bossId=...&dateKey=...
+ *  - GET  /api/leaderboard?scope=daily|all_time&mode=...&bossId=...&dateKey=...
+ *  - GET  /api/profile?username=...
  *  - POST /api/score
  */
 export interface LeaderboardService {
   getDaily(): Promise<DailyApiResponse>;
   getLeaderboard(query: LeaderboardQuery): Promise<LeaderboardApiResponse>;
+  getProfile(username: string): Promise<PlayerProfile>;
   submitScore(payload: SubmitScorePayload): Promise<SubmitScoreResponse>;
 }
 
@@ -178,12 +185,19 @@ function generateSeededEntries(mode: GameMode, bossId: BossId, dateKey: string):
  * validation semantics to a Devvit Express + Redis service.
  */
 export class LocalMockLeaderboardService implements LeaderboardService {
-  private getBucketKey(dateKey: string, bossId: BossId, mode: GameMode): string {
-    return `${STORAGE_KEY_PREFIX}:${dateKey}:${bossId}:${mode}`;
+  private getBucketKey(scope: LeaderboardScope, dateKey: string, bossId: BossId, mode: GameMode): string {
+    return scope === 'all_time'
+      ? `${STORAGE_KEY_PREFIX}:all:${bossId}:${mode}`
+      : `${STORAGE_KEY_PREFIX}:${dateKey}:${bossId}:${mode}`;
   }
 
-  private readBucket(dateKey: string, bossId: BossId, mode: GameMode): LeaderboardEntry[] {
-    const key = this.getBucketKey(dateKey, bossId, mode);
+  private getProfileKey(username: string): string {
+    const clean = username.trim().startsWith('u/') ? username.trim() : `u/${username.trim() || 'RedditorPilot'}`;
+    return `${STORAGE_KEY_PREFIX}:profile:${clean.toLowerCase()}`;
+  }
+
+  private readBucket(scope: LeaderboardScope, dateKey: string, bossId: BossId, mode: GameMode): LeaderboardEntry[] {
+    const key = this.getBucketKey(scope, dateKey, bossId, mode);
     try {
       const raw = localStorage.getItem(key);
       if (raw) {
@@ -196,13 +210,19 @@ export class LocalMockLeaderboardService implements LeaderboardService {
       // Fall through to deterministic seed
     }
 
-    const seeded = generateSeededEntries(mode, bossId, dateKey);
-    this.writeBucket(dateKey, bossId, mode, seeded);
+    const seeded = generateSeededEntries(mode, bossId, scope === 'all_time' ? 'all-time' : dateKey);
+    this.writeBucket(scope, dateKey, bossId, mode, seeded);
     return seeded;
   }
 
-  private writeBucket(dateKey: string, bossId: BossId, mode: GameMode, entries: LeaderboardEntry[]): void {
-    const key = this.getBucketKey(dateKey, bossId, mode);
+  private writeBucket(
+    scope: LeaderboardScope,
+    dateKey: string,
+    bossId: BossId,
+    mode: GameMode,
+    entries: LeaderboardEntry[]
+  ): void {
+    const key = this.getBucketKey(scope, dateKey, bossId, mode);
     try {
       localStorage.setItem(key, JSON.stringify(entries.slice(0, 50)));
     } catch {
@@ -221,15 +241,40 @@ export class LocalMockLeaderboardService implements LeaderboardService {
   }
 
   public async getLeaderboard(query: LeaderboardQuery): Promise<LeaderboardApiResponse> {
+    const scope: LeaderboardScope = query.scope ?? 'daily';
     const dateKey = query.dateKey ?? getDailySchedule().dateKey;
     const limit = query.limit ?? 15;
-    const entries = this.readBucket(dateKey, query.bossId, query.mode).slice(0, limit);
+    const entries = this.readBucket(scope, dateKey, query.bossId, query.mode).slice(0, limit);
     return {
+      scope,
       mode: query.mode,
       bossId: query.bossId,
       dateKey,
       entries,
       source: 'local-mock',
+    };
+  }
+
+  public async getProfile(username: string): Promise<PlayerProfile> {
+    const clean = username.trim().startsWith('u/') ? username.trim() : `u/${username.trim() || 'RedditorPilot'}`;
+    try {
+      const raw = localStorage.getItem(this.getProfileKey(clean));
+      if (raw) return JSON.parse(raw) as PlayerProfile;
+    } catch {
+      // Ignore storage errors
+    }
+    return {
+      username: clean,
+      totalRuns: 0,
+      totalWins: 0,
+      totalDamage: 0,
+      bossesBeaten: [],
+      currentStreak: 0,
+      bestStreak: 0,
+      lastWinDateKey: null,
+      bestEndlessDamage: 0,
+      fastestClearSeconds: null,
+      updatedAt: Date.now(),
     };
   }
 
@@ -251,7 +296,7 @@ export class LocalMockLeaderboardService implements LeaderboardService {
     const entry: LeaderboardEntry = {
       id: `user-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       username: cleanName,
-      avatarColor: '#ff4500', // Reddit orange-red highlight for current user
+      avatarColor: '#ff4500',
       mode: payload.mode,
       bossId: payload.bossId,
       dateKey: payload.dateKey,
@@ -263,23 +308,69 @@ export class LocalMockLeaderboardService implements LeaderboardService {
       isCurrentUser: true,
     };
 
-    const existing = this.readBucket(payload.dateKey, payload.bossId, payload.mode);
-    const updated = sortEntries([...existing, entry], payload.mode);
-    this.writeBucket(payload.dateKey, payload.bossId, payload.mode, updated);
+    const existingDaily = this.readBucket('daily', payload.dateKey, payload.bossId, payload.mode);
+    const updatedDaily = sortEntries([...existingDaily, entry], payload.mode);
+    this.writeBucket('daily', payload.dateKey, payload.bossId, payload.mode, updatedDaily);
 
-    const rank = updated.findIndex((e) => e.id === entry.id) + 1;
+    const existingAll = this.readBucket('all_time', payload.dateKey, payload.bossId, payload.mode);
+    const updatedAll = sortEntries([...existingAll, entry], payload.mode);
+    this.writeBucket('all_time', payload.dateKey, payload.bossId, payload.mode, updatedAll);
+
+    // Update local player profile parity with Devvit Redis
+    const prev = await this.getProfile(cleanName);
+    const bossesBeaten = payload.won && !prev.bossesBeaten.includes(payload.bossId)
+      ? [...prev.bossesBeaten, payload.bossId].sort((a, b) => a - b)
+      : prev.bossesBeaten;
+    const clear = payload.clearTimeSeconds ?? payload.durationSeconds;
+    const prevMs = prev.lastWinDateKey ? Date.parse(`${prev.lastWinDateKey}T00:00:00Z`) : NaN;
+    const nextMs = Date.parse(`${payload.dateKey}T00:00:00Z`);
+    const currentStreak = payload.won
+      ? prev.lastWinDateKey === payload.dateKey
+        ? Math.max(1, prev.currentStreak)
+        : nextMs - prevMs === 86_400_000
+          ? prev.currentStreak + 1
+          : 1
+      : prev.currentStreak;
+    const profile: PlayerProfile = {
+      username: cleanName,
+      totalRuns: prev.totalRuns + 1,
+      totalWins: prev.totalWins + (payload.won ? 1 : 0),
+      totalDamage: prev.totalDamage + Math.round(payload.damageDealt),
+      bossesBeaten,
+      currentStreak,
+      bestStreak: Math.max(prev.bestStreak, currentStreak),
+      lastWinDateKey: payload.won ? payload.dateKey : prev.lastWinDateKey,
+      bestEndlessDamage:
+        payload.mode === 'endless_fury'
+          ? Math.max(prev.bestEndlessDamage, Math.round(payload.damageDealt))
+          : prev.bestEndlessDamage,
+      fastestClearSeconds:
+        payload.won && payload.mode === 'boss_hunt'
+          ? prev.fastestClearSeconds === null
+            ? Number(clear.toFixed(2))
+            : Math.min(prev.fastestClearSeconds, Number(clear.toFixed(2)))
+          : prev.fastestClearSeconds,
+      updatedAt: Date.now(),
+    };
+    try {
+      localStorage.setItem(this.getProfileKey(cleanName), JSON.stringify(profile));
+    } catch {
+      // Ignore quota errors
+    }
+
+    const rank = updatedDaily.findIndex((e) => e.id === entry.id) + 1;
     return {
       accepted: true,
       rank: rank > 0 ? rank : null,
       entry,
+      profile,
       validation,
     };
   }
 }
 
 /**
- * Drop-in Devvit Web Express + Redis client ready for hackathon backend wiring.
- * Swap `leaderboardService` export below once your Devvit server endpoints are deployed.
+ * Devvit Web Redis API client talking to `/api/*` (`src/server/apiHandler.ts`).
  */
 export class DevvitApiLeaderboardService implements LeaderboardService {
   constructor(private readonly baseUrl = '') {}
@@ -292,14 +383,24 @@ export class DevvitApiLeaderboardService implements LeaderboardService {
 
   public async getLeaderboard(query: LeaderboardQuery): Promise<LeaderboardApiResponse> {
     const params = new URLSearchParams({
+      scope: query.scope ?? 'daily',
       mode: query.mode,
       bossId: String(query.bossId),
       ...(query.dateKey ? { dateKey: query.dateKey } : {}),
       ...(query.limit ? { limit: String(query.limit) } : {}),
+      ...(query.username ? { username: query.username } : {}),
     });
     const res = await fetch(`${this.baseUrl}/api/leaderboard?${params.toString()}`);
     if (!res.ok) throw new Error(`GET /api/leaderboard failed (${res.status})`);
     return (await res.json()) as LeaderboardApiResponse;
+  }
+
+  public async getProfile(username: string): Promise<PlayerProfile> {
+    const params = new URLSearchParams({ username });
+    const res = await fetch(`${this.baseUrl}/api/profile?${params.toString()}`);
+    if (!res.ok) throw new Error(`GET /api/profile failed (${res.status})`);
+    const data = (await res.json()) as { profile: PlayerProfile };
+    return data.profile;
   }
 
   public async submitScore(payload: SubmitScorePayload): Promise<SubmitScoreResponse> {
@@ -313,4 +414,40 @@ export class DevvitApiLeaderboardService implements LeaderboardService {
   }
 }
 
-export const leaderboardService: LeaderboardService = new LocalMockLeaderboardService();
+/**
+ * Uses Devvit Redis `/api/*` when running inside Reddit Devvit, and falls back
+ * transparently to LocalMockLeaderboardService during local Vite dev.
+ */
+class HybridLeaderboardService implements LeaderboardService {
+  private readonly remote = new DevvitApiLeaderboardService();
+  private readonly local = new LocalMockLeaderboardService();
+  private remoteUnavailable = false;
+
+  private async tryRemote<T>(fn: () => Promise<T>, fallback: () => Promise<T>): Promise<T> {
+    if (this.remoteUnavailable) return fallback();
+    try {
+      return await fn();
+    } catch {
+      this.remoteUnavailable = true;
+      return fallback();
+    }
+  }
+
+  public getDaily(): Promise<DailyApiResponse> {
+    return this.tryRemote(() => this.remote.getDaily(), () => this.local.getDaily());
+  }
+
+  public getLeaderboard(query: LeaderboardQuery): Promise<LeaderboardApiResponse> {
+    return this.tryRemote(() => this.remote.getLeaderboard(query), () => this.local.getLeaderboard(query));
+  }
+
+  public getProfile(username: string): Promise<PlayerProfile> {
+    return this.tryRemote(() => this.remote.getProfile(username), () => this.local.getProfile(username));
+  }
+
+  public submitScore(payload: SubmitScorePayload): Promise<SubmitScoreResponse> {
+    return this.tryRemote(() => this.remote.submitScore(payload), () => this.local.submitScore(payload));
+  }
+}
+
+export const leaderboardService: LeaderboardService = new HybridLeaderboardService();

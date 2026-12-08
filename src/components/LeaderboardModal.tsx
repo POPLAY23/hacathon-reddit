@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { getBossConfig } from '../game/bosses';
-import { BossId, GameMode, LeaderboardEntry } from '../game/types';
+import { BossId, GameMode, LeaderboardEntry, LeaderboardScope, PlayerProfile } from '../game/types';
 import { leaderboardService } from '../services/leaderboard';
 
 interface LeaderboardModalProps {
@@ -8,6 +8,7 @@ interface LeaderboardModalProps {
   bossId: BossId;
   dateKey: string;
   initialMode: GameMode;
+  username: string;
   onClose: () => void;
 }
 
@@ -16,10 +17,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   bossId,
   dateKey,
   initialMode,
+  username,
   onClose,
 }) => {
+  const [scope, setScope] = useState<LeaderboardScope>('daily');
   const [tab, setTab] = useState<GameMode>(initialMode);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [source, setSource] = useState<'local-mock' | 'devvit-redis'>('local-mock');
+  const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -30,10 +35,16 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     if (!open) return;
     let cancelled = false;
     setLoading(true);
-    leaderboardService
-      .getLeaderboard({ mode: tab, bossId, dateKey, limit: 12 })
-      .then((res) => {
-        if (!cancelled) setEntries(res.entries);
+    Promise.all([
+      leaderboardService.getLeaderboard({ scope, mode: tab, bossId, dateKey, limit: 12, username }),
+      leaderboardService.getProfile(username),
+    ])
+      .then(([res, prof]) => {
+        if (!cancelled) {
+          setEntries(res.entries);
+          setSource(res.source);
+          setProfile(prof);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -41,7 +52,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, tab, bossId, dateKey]);
+  }, [open, scope, tab, bossId, dateKey, username]);
 
   if (!open) return null;
 
@@ -53,7 +64,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         <div className="flex items-start justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#9c441c]">
-              DAILY RANKINGS · {dateKey} UTC
+              {scope === 'daily' ? `DAILY RANKINGS · ${dateKey} UTC` : 'ALL-TIME HALL OF FAME'}
             </span>
             <h2 className="font-display text-3xl leading-none text-[#e0483e]">
               {boss.name} BOARD
@@ -67,6 +78,54 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             ✕
           </button>
         </div>
+
+        {/* Scope Toggle (Daily vs All-Time) */}
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setScope('daily')}
+            className={`rounded-lg border-2 border-[#1b110a] py-1 text-xs font-bold uppercase tracking-wide ${
+              scope === 'daily' ? 'bg-[#1b110a] text-[#ffe58f]' : 'bg-[#f5e6c8] text-[#5c3d22]'
+            }`}
+          >
+            TODAY ({dateKey})
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope('all_time')}
+            className={`rounded-lg border-2 border-[#1b110a] py-1 text-xs font-bold uppercase tracking-wide ${
+              scope === 'all_time' ? 'bg-[#1b110a] text-[#ffe58f]' : 'bg-[#f5e6c8] text-[#5c3d22]'
+            }`}
+          >
+            ALL-TIME
+          </button>
+        </div>
+
+        {/* Pilot Profile Stats Strip */}
+        {profile && (
+          <div className="mt-2 grid grid-cols-4 gap-1.5 rounded-xl border-2 border-[#1b110a] bg-[#f7e7c6] px-2.5 py-1.5 text-center text-[11px]">
+            <div>
+              <div className="font-bold text-[#9c441c]">WINS / RUNS</div>
+              <div className="font-display text-sm text-[#1b110a]">
+                {profile.totalWins}/{profile.totalRuns}
+              </div>
+            </div>
+            <div>
+              <div className="font-bold text-[#9c441c]">BOSSES</div>
+              <div className="font-display text-sm text-[#1b110a]">{profile.bossesBeaten.length}/7</div>
+            </div>
+            <div>
+              <div className="font-bold text-[#9c441c]">BEST STREAK</div>
+              <div className="font-display text-sm text-[#1b110a]">{profile.bestStreak}d</div>
+            </div>
+            <div>
+              <div className="font-bold text-[#9c441c]">BEST ENDLESS</div>
+              <div className="font-display text-sm text-[#1b110a]">
+                {profile.bestEndlessDamage.toLocaleString()}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Mode Tabs */}
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -158,7 +217,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
         <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#7a5838]">
           <span>Anti-cheat DPS verification active</span>
-          <span className="font-semibold">Devvit Redis API Ready</span>
+          <span className="font-semibold">
+            {source === 'devvit-redis' ? 'Devvit Redis Live' : 'Local Dev Storage'}
+          </span>
         </div>
       </div>
     </div>
