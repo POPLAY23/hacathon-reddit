@@ -13,8 +13,8 @@ import {
   VIRTUAL_WIDTH,
 } from '../types';
 
-export const PHARAOH_BG_SUN_X = 240;
-export const PHARAOH_BG_SUN_Y = 132;
+export const PHARAOH_BG_SUN_X = 480;
+export const PHARAOH_BG_SUN_Y = 128;
 export const PHARAOH_PHASE1_SCALE = 0.82;
 export const PHARAOH_PHASE2_SCALE = 1.15;
 export const PHARAOH_ENDLESS_PHASE2_DAMAGE = 5000;

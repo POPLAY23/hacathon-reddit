@@ -1,4 +1,4 @@
-import { ParallaxRenderSnapshot } from './parallax';
+import { ParallaxRenderSnapshot, posMod } from './parallax';
 import {
   BeamHazard,
   BossConfig,
@@ -188,6 +188,8 @@ export class CartoonRenderer {
     roar: null,
   };
   private pharaohArmSprites: (HTMLImageElement | null)[] = [null, null, null];
+  private pharaohBgImage: HTMLImageElement | null = null;
+  private pharaohBgSeamlessCanvas: HTMLCanvasElement | null = null;
   private kitsuneBodySprite: HTMLImageElement | null = null;
   private kitsuneBodyFlashCanvas: HTMLCanvasElement | null = null;
   private kitsunePhase1Sprite: HTMLImageElement | null = null;
@@ -268,6 +270,7 @@ export class CartoonRenderer {
 
     if (bossId === 0) {
       required.push(
+        this.pharaohBgImage,
         this.pharaohPoseSprites.idle,
         this.pharaohPoseSprites.volley,
         this.pharaohPoseSprites.beam,
@@ -560,6 +563,13 @@ export class CartoonRenderer {
   private loadPharaohSprites(): void {
     if (typeof Image === 'undefined') return;
 
+    const bgImg = new Image();
+    bgImg.src = '/backgrounds/ra-bg.jpg';
+    bgImg.onload = () => {
+      this.pharaohBgImage = bgImg;
+      this.pharaohBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
+    };
+
     const poses: PharaohSpritePose[] = ['idle', 'volley', 'beam', 'summon', 'roar'];
     for (const pose of poses) {
       const img = new Image();
@@ -621,13 +631,15 @@ export class CartoonRenderer {
 
     // 2. If the boss has a custom background painting, softly fill the full viewport behind the arena
     const bgImg =
-      cfg.slug === 'poseidon'
-        ? this.poseidonBgImage
-        : cfg.slug === 'thor'
-          ? this.thorBgImage
-          : cfg.slug === 'kitsune'
-            ? this.kitsuneBgImage
-            : null;
+      cfg.slug === 'pharaoh_pillar'
+        ? this.pharaohBgImage
+        : cfg.slug === 'poseidon'
+          ? this.poseidonBgImage
+          : cfg.slug === 'thor'
+            ? this.thorBgImage
+            : cfg.slug === 'kitsune'
+              ? this.kitsuneBgImage
+              : null;
     if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
       const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
       const viewAspect = cssW / Math.max(1, cssH);
@@ -730,7 +742,15 @@ export class CartoonRenderer {
     ctx.translate(state.shakeX, state.shakeY);
 
     // 1. Sky & Parallax World (all layers updated strictly AFTER camera movement!)
-    if (boss.config.slug === 'kitsune' && this.kitsuneBgImage) {
+    if (boss.config.slug === 'pharaoh_pillar' && this.pharaohBgImage) {
+      this.drawPharaohCustomBackground(
+        ctx,
+        state.time,
+        state.scrollDistance,
+        state.pharaoh,
+        state.parallax
+      );
+    } else if (boss.config.slug === 'kitsune' && this.kitsuneBgImage) {
       this.drawKitsuneCustomBackground(
         ctx,
         state.time,
@@ -750,7 +770,7 @@ export class CartoonRenderer {
 
     // 1.5. Pharaoh Solar Absorption OR Kitsune Lantern-to-Moon energy beams
     if (state.pharaoh && state.pharaoh.absorptionBeamIntensity > 0.01) {
-      this.drawSolarAbsorptionBeams(ctx, boss, state.pharaoh, state.time);
+      this.drawSolarAbsorptionBeams(ctx, boss, state.pharaoh, state.time, state.parallax);
     }
     if (state.kitsune && state.kitsune.lanternBeamIntensity > 0.01) {
       this.drawKitsuneLanternMoonBeam(ctx, state.kitsune, state.time);
@@ -846,7 +866,7 @@ export class CartoonRenderer {
         this.drawPoseidonSeafloorForeground(ctx, state.time, state.poseidon);
       }
     } else {
-      this.drawForegroundGround(ctx, boss.config, state.scrollDistance);
+      this.drawForegroundGround(ctx, boss.config, state.scrollDistance, state.pharaoh);
     }
 
     // 10. Particles
@@ -880,6 +900,284 @@ export class CartoonRenderer {
     }
 
     this.drawVintageFrame(ctx, state.time);
+  }
+
+  private getPharaohBackdropSunScreenPos(parallax: ParallaxRenderSnapshot): { x: number; y: number } {
+    const backdropLayer = parallax.layers.get('backdrop');
+    if (this.pharaohBgSeamlessCanvas && backdropLayer) {
+      // Eye of Horus sits centered in the 1100px cover-scaled source strip (x=550, y~128 on canvas)
+      return {
+        x: posMod(550 - backdropLayer.layerLeft, VIRTUAL_WIDTH),
+        y: 128,
+      };
+    }
+    return { x: 480, y: 128 };
+  }
+
+  private drawPharaohCustomBackground(
+    ctx: CanvasRenderingContext2D,
+    time: number,
+    scrollDistance: number,
+    pharaoh: PharaohRenderState | null,
+    parallax: ParallaxRenderSnapshot
+  ): void {
+    const img = this.pharaohBgImage;
+    if (!img) return;
+
+    const pad = 16;
+    const targetW = VIRTUAL_WIDTH + pad * 2;
+    const targetH = VIRTUAL_HEIGHT + pad * 2;
+    const dusk = pharaoh ? pharaoh.skyDuskFactor : 0;
+    const bgSunScale = pharaoh ? pharaoh.bgSunScale : 1;
+    const bgSunRaysAlpha = pharaoh ? pharaoh.bgSunRaysAlpha : 1;
+    const eclipseRingAlpha = pharaoh ? pharaoh.bgEclipseRingAlpha : 0;
+
+    // 1. Far Painted Egyptian Temple Backdrop (scroll = 0.08, seamless chunk-recycled 960px strip!)
+    const backdropLayer = parallax.layers.get('backdrop');
+    if (this.pharaohBgSeamlessCanvas && backdropLayer) {
+      const strip = this.pharaohBgSeamlessCanvas;
+      const chunks = backdropLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        const sx = backdropLayer.localToScreenX(ch.localX);
+        if (sx + backdropLayer.chunkWidth < -pad || sx > VIRTUAL_WIDTH + pad) continue;
+        ctx.drawImage(
+          strip,
+          ch.u,
+          0,
+          backdropLayer.chunkWidth,
+          strip.height,
+          sx,
+          -pad,
+          backdropLayer.chunkWidth + 0.75,
+          strip.height
+        );
+      }
+    } else {
+      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const viewAspect = targetW / targetH;
+      let drawW = targetW;
+      let drawH = targetH;
+      if (imgAspect > viewAspect) {
+        drawH = targetH;
+        drawW = targetH * imgAspect;
+      } else {
+        drawW = targetW;
+        drawH = targetW / imgAspect;
+      }
+      const dx = -pad - (drawW - targetW) * 0.5;
+      const dy = -pad - (drawH - targetH) * 0.5;
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+    }
+
+    // 2. Solar Corona Pulse (Phase 1) & Solar Absorption Eclipse Dusk Shift (Phase 2)
+    const sunPos = this.getPharaohBackdropSunScreenPos(parallax);
+    if (bgSunScale > 0.05) {
+      ctx.save();
+      const pulse = 0.5 + 0.5 * Math.sin(time * 2.6);
+      const glowR = (92 + pulse * 18) * (0.45 + 0.55 * bgSunScale);
+      const sunGlow = ctx.createRadialGradient(sunPos.x, sunPos.y, 12, sunPos.x, sunPos.y, glowR);
+      sunGlow.addColorStop(0, `rgba(255, 245, 185, ${(0.24 + pulse * 0.1) * bgSunScale})`);
+      sunGlow.addColorStop(0.55, `rgba(255, 198, 84, ${0.12 * bgSunScale})`);
+      sunGlow.addColorStop(1, 'rgba(255, 160, 48, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.beginPath();
+      ctx.arc(sunPos.x, sunPos.y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (dusk > 0.01) {
+      ctx.save();
+      const duskGrad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
+      duskGrad.addColorStop(0, `rgba(48, 14, 34, ${0.58 * dusk})`);
+      duskGrad.addColorStop(0.5, `rgba(136, 36, 28, ${0.38 * dusk})`);
+      duskGrad.addColorStop(1, `rgba(82, 28, 18, ${0.26 * dusk})`);
+      ctx.fillStyle = duskGrad;
+      ctx.fillRect(-pad, -pad, targetW, targetH);
+
+      // Faint twilight stars emerging across the darkened upper sky
+      if (dusk > 0.35) {
+        const starAlpha = (dusk - 0.35) * 0.85;
+        ctx.fillStyle = `rgba(255, 240, 195, ${starAlpha})`;
+        for (let i = 0; i < 16; i++) {
+          const sx = ((i * 211 + 57) % (VIRTUAL_WIDTH - 40)) + 20;
+          const sy = ((i * 73 + 18) % 165) + 14;
+          const twinkle = 0.5 + 0.5 * Math.sin(time * 2.8 + i * 1.9);
+          ctx.beginPath();
+          ctx.arc(sx, sy, 1.3 + twinkle * 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Eclipse shadow & glowing corona ring over the drained Eye of Horus sun
+    if (eclipseRingAlpha > 0.01) {
+      ctx.save();
+      ctx.translate(sunPos.x, sunPos.y);
+      ctx.globalAlpha = Math.min(1, eclipseRingAlpha * 1.9);
+      ctx.beginPath();
+      ctx.arc(0, 0, 42, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(32, 10, 24, 0.82)';
+      ctx.fill();
+      ctx.lineWidth = 3.6;
+      ctx.strokeStyle = '#ff9c42';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 50 + Math.sin(time * 2.5) * 2, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 210, 120, 0.58)';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Diagonal Golden Desert Sun Shafts (scroll = 0.18, chunk-recycled; dims during Phase 2 absorption)
+    const rayLayer = parallax.layers.get('sun_rays');
+    if (rayLayer && bgSunRaysAlpha > 0.02) {
+      ctx.save();
+      const baseAlpha = 0.085 * bgSunRaysAlpha * (1 - dusk * 0.45);
+      const chunks = rayLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        if (ch.variant < 0) continue;
+        const xTop = rayLayer.localToScreenX(ch.localX) + 52 + ch.hash * 110;
+        if (xTop < -220 || xTop > VIRTUAL_WIDTH + 220) continue;
+        const wTop = 44 + ch.variant * 14;
+        const slant = -72 + ch.variant * 54;
+        const wBot = 112 + ch.variant * 20;
+        const shimmer = 0.8 + 0.2 * Math.sin(time * 1.4 + ch.index * 1.3);
+
+        const rayGrad = ctx.createLinearGradient(xTop, 0, xTop + slant, 470);
+        rayGrad.addColorStop(0, `rgba(255, 234, 158, ${(baseAlpha * 1.35 * shimmer).toFixed(4)})`);
+        rayGrad.addColorStop(0.55, `rgba(255, 208, 112, ${(baseAlpha * shimmer).toFixed(4)})`);
+        rayGrad.addColorStop(1, 'rgba(255, 185, 86, 0)');
+        ctx.fillStyle = rayGrad;
+        ctx.beginPath();
+        ctx.moveTo(xTop - wTop * 0.5, -16);
+        ctx.lineTo(xTop + wTop * 0.5, -16);
+        ctx.lineTo(xTop + slant + wBot * 0.5, 480);
+        ctx.lineTo(xTop + slant - wBot * 0.5, 480);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 4. Midground Temple Silhouettes (scroll = 0.46, chunk-recycled sandstone ruins & flaming braziers)
+    const midLayer = parallax.layers.get('mid');
+    if (midLayer) {
+      const floorY = VIRTUAL_HEIGHT - GROUND_HEIGHT + 8;
+      const fillCol = dusk > 0.01 ? 'rgba(66, 26, 22, 0.40)' : 'rgba(92, 52, 24, 0.36)';
+      const strokeCol = dusk > 0.01 ? 'rgba(34, 12, 16, 0.50)' : 'rgba(46, 24, 12, 0.46)';
+      ctx.save();
+      const chunks = midLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        if (ch.variant < 0) continue;
+        const sx = midLayer.localToScreenX(ch.localX) + 40 + ch.hash * 115;
+        if (sx < -120 || sx > VIRTUAL_WIDTH + 120) continue;
+
+        ctx.fillStyle = fillCol;
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = 2;
+
+        if (ch.variant === 0) {
+          // Ruined tapered obelisk silhouette
+          const obH = 92 + ch.hash * 34;
+          ctx.beginPath();
+          ctx.moveTo(sx - 13, floorY);
+          ctx.lineTo(sx - 8, floorY - obH);
+          ctx.lineTo(sx, floorY - obH - 16);
+          ctx.lineTo(sx + 8, floorY - obH);
+          ctx.lineTo(sx + 13, floorY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (ch.variant === 1) {
+          // Broken lotus temple column silhouette
+          const colH = 78 + ch.hash * 30;
+          ctx.beginPath();
+          ctx.moveTo(sx - 14, floorY);
+          ctx.lineTo(sx - 11, floorY - colH);
+          ctx.lineTo(sx - 18, floorY - colH - 12);
+          ctx.lineTo(sx + 18, floorY - colH - 12);
+          ctx.lineTo(sx + 11, floorY - colH);
+          ctx.lineTo(sx + 14, floorY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // Stone brazier plinth silhouette with flickering desert fire glow
+          ctx.fillRect(sx - 15, floorY - 36, 30, 36);
+          ctx.strokeRect(sx - 15, floorY - 36, 30, 36);
+          ctx.beginPath();
+          ctx.moveTo(sx - 20, floorY - 46);
+          ctx.quadraticCurveTo(sx, floorY - 30, sx + 20, floorY - 46);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          const flicker = 0.78 + 0.22 * Math.sin(time * 9.5 + ch.index * 2.1);
+          const fg = ctx.createRadialGradient(sx, floorY - 54, 2, sx, floorY - 54, 26 * flicker);
+          fg.addColorStop(0, `rgba(255, 224, 118, ${0.52 * flicker})`);
+          fg.addColorStop(0.55, `rgba(255, 134, 42, ${0.26 * flicker})`);
+          fg.addColorStop(1, 'rgba(255, 96, 20, 0)');
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.arc(sx, floorY - 54, 26 * flicker, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 5. Near Desert Sand Wind Ribbons (scroll = 0.72, chunk-recycled) + Floating Sunlit Dust Motes
+    const propsLayer = parallax.layers.get('props');
+    if (propsLayer) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      const chunks = propsLayer.getOrderedChunks();
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        if (ch.variant < 0) continue;
+        const sx = propsLayer.localToScreenX(ch.localX) + 36 + ch.hash * 110;
+        if (sx < -140 || sx > VIRTUAL_WIDTH + 140) continue;
+        const sy = 155 + ch.variant * 108 + ch.hash * 38;
+        ctx.strokeStyle =
+          dusk > 0.3
+            ? `rgba(255, 198, 128, ${(0.12 + 0.04 * Math.sin(time * 2 + ch.index)).toFixed(3)})`
+            : `rgba(255, 236, 186, ${(0.16 + 0.05 * Math.sin(time * 2 + ch.index)).toFixed(3)})`;
+        ctx.lineWidth = 2 + (ch.variant % 2);
+        ctx.beginPath();
+        ctx.moveTo(sx - 52, sy);
+        ctx.quadraticCurveTo(sx, sy - 9 + Math.sin(time * 3.1 + ch.index) * 5, sx + 56, sy + 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Drifting sunlit golden desert dust & warm temple embers
+    ctx.save();
+    for (let i = 0; i < 18; i++) {
+      const speed = 30 + (i % 5) * 14;
+      const px =
+        VIRTUAL_WIDTH + 24 - ((scrollDistance * 0.22 + time * speed + i * 91) % (VIRTUAL_WIDTH + 64));
+      const py =
+        42 +
+        ((i * 67) % (VIRTUAL_HEIGHT - GROUND_HEIGHT - 56)) +
+        Math.sin(time * (1.8 + (i % 3) * 0.5) + i * 1.4) * 12;
+      const r = 1.4 + (i % 3) * 0.9;
+      ctx.fillStyle =
+        dusk > 0.3 && i % 3 === 0
+          ? 'rgba(255, 146, 68, 0.72)'
+          : 'rgba(255, 236, 172, 0.58)';
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawKitsuneCustomBackground(
@@ -1722,7 +2020,16 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawForegroundGround(ctx: CanvasRenderingContext2D, cfg: BossConfig, scroll: number): void {
+  private drawForegroundGround(
+    ctx: CanvasRenderingContext2D,
+    cfg: BossConfig,
+    scroll: number,
+    pharaoh: PharaohRenderState | null = null
+  ): void {
+    if (cfg.slug === 'pharaoh_pillar' && this.pharaohBgImage) {
+      this.drawPharaohTempleGround(ctx, cfg.palette.ink, scroll, pharaoh);
+      return;
+    }
     if (cfg.slug === 'kitsune') {
       this.drawKitsuneRockyCliffGround(ctx, cfg.palette.ink, scroll);
       return;
@@ -1759,6 +2066,108 @@ export class CartoonRenderer {
 
     // Thick cartoon top border
     ctx.strokeStyle = p.ink;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-16, y);
+    ctx.lineTo(VIRTUAL_WIDTH + 16, y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * RA FOREGROUND: Scrolling weathered Egyptian temple sandstone flagstones & windblown sand drifts.
+   */
+  private drawPharaohTempleGround(
+    ctx: CanvasRenderingContext2D,
+    ink: string,
+    scroll: number,
+    pharaoh: PharaohRenderState | null
+  ): void {
+    const y = VIRTUAL_HEIGHT - GROUND_HEIGHT;
+    const dusk = pharaoh ? pharaoh.skyDuskFactor : 0;
+    const tileW = 96;
+    const offset = posMod(scroll, tileW);
+
+    const topCol = dusk > 0.01 ? lerpHexColor('#d7a361', '#a15a3b', dusk * 0.7) : '#d7a361';
+    const midCol = dusk > 0.01 ? lerpHexColor('#b87f44', '#7a3f2a', dusk * 0.7) : '#b87f44';
+    const botCol = dusk > 0.01 ? lerpHexColor('#7a4b24', '#4a2119', dusk * 0.7) : '#7a4b24';
+    const sandCol = dusk > 0.01 ? lerpHexColor('#efc67f', '#cc7a4c', dusk * 0.65) : '#efc67f';
+
+    ctx.save();
+    // Base sandstone floor gradient
+    const gGrad = ctx.createLinearGradient(0, y, 0, VIRTUAL_HEIGHT);
+    gGrad.addColorStop(0, topCol);
+    gGrad.addColorStop(0.55, midCol);
+    gGrad.addColorStop(1, botCol);
+    ctx.fillStyle = gGrad;
+    ctx.fillRect(-16, y, VIRTUAL_WIDTH + 32, GROUND_HEIGHT + 20);
+
+    // Carved temple cornice trim strip along the top edge
+    ctx.fillStyle = dusk > 0.01 ? lerpHexColor('#e8be76', '#b86e44', dusk * 0.65) : '#e8be76';
+    ctx.fillRect(-16, y + 2, VIRTUAL_WIDTH + 32, 9);
+
+    // Scrolling sandstone flagstone seams & subtle weathered cracks
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    for (let i = -1; i < VIRTUAL_WIDTH / tileW + 2; i++) {
+      const tx = i * tileW - offset;
+      // Top cornice joint
+      ctx.beginPath();
+      ctx.moveTo(tx, y + 2);
+      ctx.lineTo(tx, y + 11);
+      ctx.stroke();
+
+      // Main perspective-angled flagstone seam
+      ctx.beginPath();
+      ctx.moveTo(tx + 24, y + 11);
+      ctx.lineTo(tx + 10, VIRTUAL_HEIGHT + 4);
+      ctx.stroke();
+
+      // Secondary offset stone block seam
+      ctx.beginPath();
+      ctx.moveTo(tx + 68, y + 26);
+      ctx.lineTo(tx + 60, VIRTUAL_HEIGHT + 4);
+      ctx.stroke();
+
+      // Sunlit bevel highlight on each flagstone edge
+      ctx.strokeStyle = 'rgba(255, 240, 198, 0.32)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(tx + 27, y + 13);
+      ctx.lineTo(tx + 92, y + 13);
+      ctx.stroke();
+
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+    }
+
+    // Horizontal course mortar line
+    ctx.beginPath();
+    ctx.moveTo(-16, y + 11);
+    ctx.lineTo(VIRTUAL_WIDTH + 16, y + 11);
+    ctx.moveTo(-16, y + 26);
+    ctx.lineTo(VIRTUAL_WIDTH + 16, y + 26);
+    ctx.stroke();
+
+    // Soft windblown golden sand drifts hugging the bottom of the temple floor
+    const sandSpan = 240;
+    const sandOff = posMod(scroll, sandSpan);
+    ctx.fillStyle = sandCol;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.moveTo(-sandSpan, VIRTUAL_HEIGHT + 12);
+    for (let i = -1; i <= 5; i++) {
+      const sx = i * sandSpan - sandOff;
+      ctx.quadraticCurveTo(sx + 60, VIRTUAL_HEIGHT - 16, sx + 120, VIRTUAL_HEIGHT - 6);
+      ctx.quadraticCurveTo(sx + 180, VIRTUAL_HEIGHT - 20, sx + sandSpan, VIRTUAL_HEIGHT - 7);
+    }
+    ctx.lineTo(VIRTUAL_WIDTH + sandSpan, VIRTUAL_HEIGHT + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Thick cartoon top floor ink border
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(-16, y);
@@ -4687,10 +5096,14 @@ export class CartoonRenderer {
     ctx: CanvasRenderingContext2D,
     boss: BossState,
     pharaoh: PharaohRenderState,
-    time: number
+    time: number,
+    parallax: ParallaxRenderSnapshot
   ): void {
-    const startX = 240;
-    const startY = 132;
+    const sunPos = this.pharaohBgImage
+      ? this.getPharaohBackdropSunScreenPos(parallax)
+      : { x: 240, y: 132 };
+    const startX = sunPos.x;
+    const startY = sunPos.y;
     const endX = boss.x + pharaoh.personalSunOffsetX;
     const endY = boss.y + pharaoh.personalSunOffsetY;
     const intensity = pharaoh.absorptionBeamIntensity;
@@ -9870,18 +10283,25 @@ export class CartoonRenderer {
           ctx.fill();
         }
       } else if (cfg.slug === 'pharaoh_pillar') {
-        // Weathered overhanging desert temple lintel edge & tattered royal silk pennant
-        ctx.globalAlpha = 0.68;
-        ctx.fillStyle = '#472410';
+        // Weathered overhanging Egyptian temple sandstone lintel & broken column stub with royal silk pennant
+        ctx.globalAlpha = 0.76;
+        ctx.fillStyle = '#6c4223';
         ctx.beginPath();
-        ctx.moveTo(sx - 38, -14);
-        ctx.lineTo(sx + 38, -14);
-        ctx.lineTo(sx + 28, 18);
-        ctx.lineTo(sx - 28, 18);
+        ctx.moveTo(sx - 40, -14);
+        ctx.lineTo(sx + 40, -14);
+        ctx.lineTo(sx + 32, 16);
+        ctx.lineTo(sx - 32, 16);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+
+        // Carved golden trim band on overhang block
+        ctx.fillStyle = '#c88b43';
+        ctx.fillRect(sx - 28, 7, 56, 6);
+        ctx.strokeRect(sx - 28, 7, 56, 6);
+
         if (ch.variant === 0) {
+          // Tattered crimson-gold royal temple pennant fluttering in desert wind
           ctx.fillStyle = '#a83c20';
           ctx.beginPath();
           ctx.moveTo(sx - 8, 16);
@@ -9889,6 +10309,18 @@ export class CartoonRenderer {
           ctx.lineTo(sx + 10 + sway, 46);
           ctx.lineTo(sx + sway * 0.8, 36);
           ctx.lineTo(sx - 9 + sway, 48);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (ch.variant === 1) {
+          // Hanging broken stone column cap (echoes the hanging columns in Ra's temple backdrop)
+          ctx.fillStyle = '#8b5a2f';
+          ctx.beginPath();
+          ctx.moveTo(sx - 18, 14);
+          ctx.lineTo(sx + 18, 14);
+          ctx.lineTo(sx + 15, 34);
+          ctx.lineTo(sx + 2, 29);
+          ctx.lineTo(sx - 14, 37);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();

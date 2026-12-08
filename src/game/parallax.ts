@@ -237,10 +237,12 @@ export class ParallaxLayer {
  */
 export const PARALLAX_PROFILES: Record<BossArchetype, readonly ParallaxLayerConfig[]> = {
   pharaoh_pillar: [
+    { id: 'backdrop', scroll: 0.08, chunkWidth: 320, ahead: 2, stripWidth: 960, variantCount: 1, seed: 7 },
     { id: 'clouds', scroll: 0.14, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.85, variantCount: 3, seed: 11 },
+    { id: 'sun_rays', scroll: 0.18, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.85, variantCount: 3, seed: 19 },
     { id: 'far', scroll: 0.22, chunkWidth: 320, ahead: 2, stripWidth: 960, variantCount: 3, seed: 23 },
-    { id: 'mid', scroll: 0.48, chunkWidth: 240, ahead: 2, stripWidth: 960, variantCount: 2, seed: 37 },
-    { id: 'props', scroll: 0.65, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.82, variantCount: 3, seed: 53 },
+    { id: 'mid', scroll: 0.46, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.68, variantCount: 3, seed: 37 },
+    { id: 'props', scroll: 0.72, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.76, variantCount: 3, seed: 53 },
     { id: 'ground', scroll: 1.0, chunkWidth: 160, ahead: 2, stripWidth: 640, variantCount: 1, seed: 71 },
     { id: 'foreground', scroll: 1.35, chunkWidth: 320, ahead: 3, stripWidth: 960, pieceDensity: 0.58, variantCount: 3, seed: 89 },
   ],
