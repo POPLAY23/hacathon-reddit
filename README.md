@@ -25,7 +25,7 @@
 
 Every UTC day features a globally synchronized boss across a **5-day cycle**:
 - **Days 1–4:** Deterministic shuffle of all **4 two-phase bosses** with zero repeats per cycle.
-- **Day 5 (Wildcard):** **Player's Choice Day** — pick any of the 4 mythological legends for a rematch and compete across all 4 boss leaderboards!
+- **Day 5 (Wildcard):** **Player's Choice Day** — pick any of the 4 mythological legends for a rematch and compete across all 4 boss leaderboards! *(During the hackathon showcase window through Dec 16 UTC, Open Choice Day is active so judges and players can try all 4 bosses immediately; automatic 5-day rotation resumes on Dec 16 UTC.)*
 
 ### The 4 Mythological Bosses (15,000 Total HP · 2 Phases Each)
 1. **Ra** *(Egyptian — Sunlit Dune Ruins)*: Sand obelisks, combined Sun Flare & spinning Little Sun attacks, homing Rocket Hands, and a Solar Awakening Phase 2 (`5,000 HP → 10,000 HP`) that absorbs the Eye of Horus sun from the temple sky.

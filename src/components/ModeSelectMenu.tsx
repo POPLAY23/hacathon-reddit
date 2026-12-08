@@ -109,22 +109,11 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                 {boss.name}
               </h1>
 
-              {/* Open Choice / Cycle Countdown + Streak directly under boss name */}
+              {/* Open Choice / Cycle Countdown directly under boss name */}
               <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-md bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.58rem,1.25vmin,0.82rem)] font-bold text-[#ffe082] border border-[#ffe082]/35">
-                {profile.currentStreak > 0 && (
-                  <span className="text-[#ff9c47]">🔥 {profile.currentStreak}d</span>
-                )}
-                {profile.slainToday && (
-                  <span className="rounded bg-[#52a845] px-1 text-[8px] text-white">✓</span>
-                )}
                 <span>
                   {schedule.cycleLabel} · {schedule.countdownFormatted}
                 </span>
-                {profile.communitySlaysToday > 0 && (
-                  <span className="text-[#6bf0ff]">
-                    ⚔️ {profile.communitySlaysToday.toLocaleString()}
-                  </span>
-                )}
               </div>
             </div>
 
