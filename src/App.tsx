@@ -29,7 +29,7 @@ const INITIAL_HUD: EngineStateSnapshot = {
   phase: 'ready',
   mode: 'boss_hunt',
   bossId: 0,
-  bossName: 'Pharaoh Pillar',
+  bossName: 'Ra',
   bossTitle: 'Sovereign of Shifting Sands',
   hp: PLAYER_MAX_HP,
   maxHp: PLAYER_MAX_HP,
