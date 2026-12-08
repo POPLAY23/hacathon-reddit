@@ -40,17 +40,21 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
   const boss = getBossConfig(selectedBossId);
   const effectiveDayIndex = simulateDay5 ? 4 : schedule.dayIndex;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const settingsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!settingsOpen) return;
+    if (!settingsOpen && !helpOpen) return;
     const handlePointerDown = (e: PointerEvent) => {
-      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+      if (settingsOpen && settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
         setSettingsOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSettingsOpen(false);
+      if (e.key === 'Escape') {
+        setSettingsOpen(false);
+        setHelpOpen(false);
+      }
     };
     window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -58,7 +62,7 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [settingsOpen]);
+  }, [settingsOpen, helpOpen]);
 
   const effectiveVolume = muted ? 0 : volume;
 
@@ -127,11 +131,14 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
               </div>
             </div>
 
-            {/* SETTINGS MENU BUTTON TO THE RIGHT OF DAILY BOSS BLITZ */}
-            <div ref={settingsRef} className="relative shrink-0 flex items-start">
+            {/* SETTINGS & HOW-TO-PLAY BUTTONS TO THE RIGHT OF BOSS BOX */}
+            <div ref={settingsRef} className="relative shrink-0 flex flex-col items-center gap-[clamp(0.25rem,0.7vmin,0.5rem)]">
               <button
                 type="button"
-                onClick={() => setSettingsOpen((prev) => !prev)}
+                onClick={() => {
+                  setHelpOpen(false);
+                  setSettingsOpen((prev) => !prev);
+                }}
                 aria-label="Open settings"
                 aria-expanded={settingsOpen}
                 className={`cartoon-btn flex h-[clamp(2.25rem,5.5vmin,3.25rem)] w-[clamp(2.25rem,5.5vmin,3.25rem)] items-center justify-center rounded-xl text-[clamp(1rem,2.6vmin,1.5rem)] transition ${
@@ -139,6 +146,19 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                 }`}
               >
                 ⚙️
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setHelpOpen(true);
+                }}
+                aria-label="How to play"
+                title="How to Play"
+                className="cartoon-btn flex h-[clamp(2rem,4.8vmin,2.75rem)] w-[clamp(2.25rem,5.5vmin,3.25rem)] items-center justify-center rounded-xl bg-[#241810]/90 font-display text-[clamp(0.95rem,2.3vmin,1.35rem)] text-[#ffe57f] hover:bg-[#3a2619]"
+              >
+                ?
               </button>
 
               {settingsOpen && (
@@ -306,21 +326,77 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
         </div>
       </div>
 
-      {/* Optional signed-in Reddit badge at bottom-right out of the boss's way */}
+      {/* Signed-in Reddit identity badge (visible on all viewports, tucked neatly bottom-right) */}
       {profile.authenticated && (
-        <div className="hidden lg:flex fixed right-3 bottom-3 items-center gap-2 rounded-lg bg-[#1b110a]/80 px-2.5 py-1 text-[11px] text-[#ffeec7] border border-[#ffeec7]/25">
+        <div className="pointer-events-none flex fixed right-2 sm:right-3 bottom-2 sm:bottom-3 items-center gap-1.5 sm:gap-2 rounded-lg bg-[#1b110a]/85 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] text-[#ffeec7] border border-[#ffeec7]/30">
           {profile.snoovatarUrl && (
             <img
               src={profile.snoovatarUrl}
               alt={profile.displayName}
-              className="h-5 w-5 rounded-full border border-[#ffe57f] bg-[#2a1c12] object-cover"
+              className="h-4 w-4 sm:h-5 sm:w-5 rounded-full border border-[#ffe57f] bg-[#2a1c12] object-cover"
             />
           )}
           <div className="text-right leading-tight">
             <div className="font-bold text-[#ffe57f]">{profile.displayName}</div>
-            <div className="text-[9px] text-[#ffecc7]/80">
-              Streak: {profile.bestStreak}d · Slays: {profile.totalSlays}
+            <div className="text-[8px] sm:text-[9px] text-[#ffecc7]/85">
+              Best: {profile.bestStreak}d · Slays: {profile.totalSlays}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* HOW TO PLAY MODAL */}
+      {helpOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="How to Play Daily Boss Blitz"
+          className="touch-pan-y absolute inset-0 z-30 flex items-center justify-center bg-[#140c06]/82 p-3 backdrop-blur-[2px]"
+          onClick={() => setHelpOpen(false)}
+        >
+          <div
+            className="cartoon-card w-full max-w-md rounded-2xl bg-[#fff3d6] p-4 sm:p-5 text-[#1b110a]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#9c441c]">
+                  DRAGON RIDER BRIEFING
+                </span>
+                <h2 className="font-display text-3xl leading-none text-[#e0483e]">HOW TO PLAY</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHelpOpen(false)}
+                aria-label="Close how to play"
+                className="cartoon-btn rounded-xl bg-[#e8d5b5] px-3 py-1 font-display text-lg text-[#1b110a]"
+              >
+                ✕
+              </button>
+            </div>
+
+            <ul className="mt-3 space-y-2 text-xs sm:text-sm font-semibold text-[#3a2414]">
+              <li className="rounded-lg border border-[#1b110a]/20 bg-[#fffaf0] px-2.5 py-1.5">
+                <strong className="text-[#1b110a]">🕹️ Move:</strong> PC: <code>WASD</code> / Arrow keys / Mouse drag · Mobile: bottom-left 360° virtual joystick.
+              </li>
+              <li className="rounded-lg border border-[#1b110a]/20 bg-[#fffaf0] px-2.5 py-1.5">
+                <strong className="text-[#1b110a]">🔥 Auto-Fire is ON:</strong> Aim at the boss&apos;s glowing <strong>Head Weak Point</strong> for <strong>1.5× Crit</strong> damage and faster Super charge.
+              </li>
+              <li className="rounded-lg border border-[#1b110a]/20 bg-[#fffaf0] px-2.5 py-1.5">
+                <strong className="text-[#1b110a]">🧱 Break Glowing Blocks:</strong> Drop <strong>SPREAD</strong> (3-way), <strong>OVERDRIVE</strong> (2× fire), <strong>SHIELD</strong> (blocks 1 hit), or <strong>REPAIR</strong> (+1 HP).
+              </li>
+              <li className="rounded-lg border border-[#1b110a]/20 bg-[#fffaf0] px-2.5 py-1.5">
+                <strong className="text-[#1b110a]">⚡ Super Blast:</strong> Fill all 5 bars, then press <code>Space</code> / <code>Shift</code> / <code>E</code> (or tap <strong>⚡ SUPER BLAST</strong> on mobile) for a piercing Mega-Beam.
+              </li>
+            </ul>
+
+            <button
+              type="button"
+              onClick={() => setHelpOpen(false)}
+              className="cartoon-btn mt-3.5 w-full rounded-xl bg-[#f5b038] py-2 font-display text-xl text-[#1b110a]"
+            >
+              GOT IT — LET&apos;S FLY!
+            </button>
           </div>
         </div>
       )}

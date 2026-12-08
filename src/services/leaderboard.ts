@@ -1,5 +1,6 @@
 import { getBossConfig } from '../game/bosses';
 import { getDailySchedule } from '../game/dailyScheduler';
+import { isDevvitRuntime } from './devvitMode';
 import {
   BOSS_TOTAL_HP,
   BossId,
@@ -34,6 +35,8 @@ export interface LeaderboardApiResponse {
   bossId: BossId;
   dateKey: string;
   entries: LeaderboardEntry[];
+  currentUserRank?: number | null;
+  currentUserEntry?: LeaderboardEntry | null;
   totalPlayers?: number;
   totalSlays?: number;
   totalPlays?: number;
@@ -54,7 +57,10 @@ export interface LeaderboardService {
 export function buildShareCardText(p: ShareResultPayload): string {
   const bossEmojis: Record<BossId, string> = { 0: '🏺', 1: '🦊', 2: '🔱', 3: '⚡' };
   const emoji = bossEmojis[p.bossId] ?? '🐉';
-  const heartsLeft = Math.max(0, PLAYER_MAX_HP - Math.max(0, Math.round(p.hitsTaken)));
+  const heartsLeft =
+    p.hpRemaining !== undefined && Number.isFinite(p.hpRemaining)
+      ? Math.max(0, Math.min(PLAYER_MAX_HP, Math.round(p.hpRemaining)))
+      : Math.max(0, PLAYER_MAX_HP - Math.max(0, Math.round(p.hitsTaken)));
   const heartsBar = '❤️'.repeat(heartsLeft) + '🖤'.repeat(Math.max(0, PLAYER_MAX_HP - heartsLeft));
   const modeLabel = p.mode === 'boss_hunt' ? 'Boss Hunt' : 'Endless Fury';
   const outcomeLine =
@@ -349,7 +355,21 @@ export class DevvitApiLeaderboardService implements LeaderboardService {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()) as PlayerProfileInfo;
     } catch {
-      return this.fallback.getProfile(bossId, dk);
+      if (!isDevvitRuntime()) {
+        return this.fallback.getProfile(bossId, dk);
+      }
+      return {
+        username: null,
+        displayName: 'Guest Rider',
+        authenticated: false,
+        currentStreak: 0,
+        bestStreak: 0,
+        slainToday: false,
+        totalSlays: 0,
+        communitySlaysToday: 0,
+        communityPlaysToday: 0,
+        source: 'devvit-redis',
+      };
     }
   }
 
@@ -372,7 +392,19 @@ export class DevvitApiLeaderboardService implements LeaderboardService {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()) as LeaderboardApiResponse;
     } catch {
-      return this.fallback.getLeaderboard(query);
+      if (!isDevvitRuntime()) {
+        return this.fallback.getLeaderboard(query);
+      }
+      return {
+        mode: query.mode,
+        bossId: query.bossId,
+        dateKey,
+        entries: [],
+        totalPlayers: 0,
+        totalSlays: 0,
+        totalPlays: 0,
+        source: 'devvit-redis',
+      };
     }
   }
 
@@ -386,7 +418,15 @@ export class DevvitApiLeaderboardService implements LeaderboardService {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()) as SubmitScoreResponse;
     } catch {
-      return this.fallback.submitScore(payload);
+      if (!isDevvitRuntime()) {
+        return this.fallback.submitScore(payload);
+      }
+      return {
+        accepted: false,
+        reason: 'Could not reach Reddit leaderboard server. Try again shortly.',
+        rank: null,
+        validation: validateScoreSubmission(payload),
+      };
     }
   }
 
@@ -400,7 +440,13 @@ export class DevvitApiLeaderboardService implements LeaderboardService {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()) as ShareResultResponse;
     } catch {
-      return this.fallback.shareToComments();
+      if (!isDevvitRuntime()) {
+        return this.fallback.shareToComments();
+      }
+      return {
+        ok: false,
+        error: 'Could not reach Reddit to post comment — use Copy Card instead.',
+      };
     }
   }
 }

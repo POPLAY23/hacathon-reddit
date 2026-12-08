@@ -40,6 +40,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const [topEntries, setTopEntries] = useState<LeaderboardEntry[]>([]);
   const [shareStatus, setShareStatus] = useState<'idle' | 'posting' | 'posted' | 'copied' | 'error'>('idle');
   const [shareMessage, setShareMessage] = useState<string | null>(null);
+  const [sharedCommentUrl, setSharedCommentUrl] = useState<string | null>(null);
   const autoSubmittedRef = useRef(false);
 
   const loadTopBoard = () => {
@@ -76,6 +77,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           currentStreak: response.streak ?? profile.currentStreak,
           bestStreak: response.bestStreak ?? profile.bestStreak,
           slainToday: response.slainToday ?? profile.slainToday,
+          totalSlays: response.totalSlays ?? profile.totalSlays,
           communitySlaysToday: response.communitySlaysToday ?? profile.communitySlaysToday,
         });
         loadTopBoard();
@@ -130,6 +132,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     clearTimeSeconds: result.won ? result.clearTimeSeconds : undefined,
     durationSeconds: result.durationSeconds,
     hitsTaken: result.hitsTaken,
+    hpRemaining: result.hpRemaining,
     maxCombo: result.maxCombo,
     rank: submitState?.rank ?? null,
     streak: currentStreak,
@@ -142,6 +145,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     const res = await leaderboardService.shareToComments(sharePayload);
     if (res.ok) {
       setShareStatus('posted');
+      setSharedCommentUrl(res.commentUrl ?? null);
       setShareMessage('Result posted to the Reddit comments!');
     } else {
       setShareStatus('error');
@@ -165,7 +169,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const isEndless = result.mode === 'endless_fury';
 
   return (
-    <div className="touch-pan-y absolute inset-0 z-20 flex items-center justify-center bg-[#140c06]/82 p-2 sm:p-3 backdrop-blur-[2px]">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Run results"
+      className="touch-pan-y absolute inset-0 z-20 flex items-center justify-center bg-[#140c06]/82 p-2 sm:p-3 backdrop-blur-[2px]"
+    >
       <div className="touch-pan-y cartoon-card flex max-h-full w-full max-w-[330px] sm:max-w-lg flex-col overflow-y-auto rounded-2xl bg-[#fff3d6] p-2.5 sm:p-4 text-[#1b110a]">
         {/* Header */}
         <div className="text-center">
@@ -236,7 +245,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 {submitting
                   ? `Saving run for ${profile.displayName}...`
                   : submitState?.accepted
-                    ? `Saved as ${profile.displayName} · Ranked #${submitState.rank ?? '-'} today!`
+                    ? `${submitState.isNewBest ? 'NEW BEST! ' : ''}Saved as ${profile.displayName} · Ranked #${submitState.rank ?? '-'} today!`
                     : submitState && !submitState.accepted
                       ? submitState.reason
                       : `Logged in as ${profile.displayName}`}
@@ -301,8 +310,18 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </div>
 
         {shareMessage && (
-          <div className="mt-1 text-center text-[10px] font-bold text-[#5e3b1e]">
-            {shareMessage}
+          <div className="mt-1 flex items-center justify-center gap-2 text-center text-[10px] font-bold text-[#5e3b1e]">
+            <span>{shareMessage}</span>
+            {sharedCommentUrl && (
+              <a
+                href={sharedCommentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-[#d93d32] hover:text-[#a8271d]"
+              >
+                View Comment ↗
+              </a>
+            )}
           </div>
         )}
 

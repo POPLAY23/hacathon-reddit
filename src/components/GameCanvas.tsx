@@ -93,17 +93,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return (
-      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
-      window.innerWidth < 900
-    );
+    return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   });
 
   useEffect(() => {
     const updateTouchMode = () => {
       const coarse =
         typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-      setIsTouchDevice(touchedRef.current || coarse || window.innerWidth < 900);
+      setIsTouchDevice(touchedRef.current || coarse);
     };
     const onFirstTouch = () => {
       touchedRef.current = true;
@@ -284,12 +281,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       if (engine.isPaused()) return;
 
+      retroAudio.unlock();
+
       if (code === 'KeyW' || code === 'ArrowUp') engine.input.up = true;
       if (code === 'KeyS' || code === 'ArrowDown') engine.input.down = true;
       if (code === 'KeyA' || code === 'ArrowLeft') engine.input.left = true;
       if (code === 'KeyD' || code === 'ArrowRight') engine.input.right = true;
-      if (code === 'Space') engine.input.fire = true;
-      if ((code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyE') && !e.repeat) {
+      if ((code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyE') && !e.repeat) {
         engine.input.superPressed = true;
       }
     };

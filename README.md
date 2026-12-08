@@ -9,15 +9,15 @@
 ## 🎮 How to Play
 
 - **Move (PC):** `WASD` / `Arrow Keys`, or click-and-drag with your mouse.
-- **Move (Mobile):** 1:1 relative thumb drag anywhere on screen (including the dedicated lower **Touch & Drag Pad** in portrait mode so your thumb never covers the action).
-- **Attack:** **Auto-Fire is always ON** — aim at the glowing blue **Head Weak Point** for **1.5× Crit damage** and faster Super charge.
+- **Move (Mobile):** 360° bottom-left **Virtual Analog Joystick** in Reddit's Expanded Fullscreen Mode (automatically opens on Play so touch drags never scroll the feed).
+- **Attack:** **Auto-Fire is always ON** — aim at each boss's glowing **Head Weak Point** ring for **1.5× Crit damage** and faster Super charge.
 - **Break Glowing Blocks:** Shatter destructible pillar blocks for a **15% chance** to drop power-up orbs:
   - **SPREAD:** 3-way fan fire
   - **OVERDRIVE:** 2× fire rate & faster projectiles
   - **SHIELD (Aegis):** Absorbs 1 hit with brief invulnerability frames
   - **REPAIR:** Restores `+1 HP` (or `+35% Super` if at full HP)
-- **Super Blast:** When all 5 Super segments fill, press `Shift` / `E` on PC or tap **⚡ SUPER BLAST** with your right thumb on mobile to fire a piercing Mega-Beam.
-- **Pause / Mute:** `Esc` or `P` to pause, `M` to toggle mute.
+- **Super Blast:** When all 5 Super segments fill, press `Space` / `Shift` / `E` on PC or tap **⚡ SUPER BLAST** with your right thumb on mobile to fire a piercing Mega-Beam.
+- **Pause / Mute:** `Esc` or `P` to pause, `M` to toggle mute (or open the `⚙️` Settings menu on the title screen).
 
 ---
 
@@ -25,10 +25,10 @@
 
 Every UTC day features a globally synchronized boss across a **5-day cycle**:
 - **Days 1–4:** Deterministic shuffle of all **4 two-phase bosses** with zero repeats per cycle.
-- **Day 5 (Wildcard):** **Player's Choice Day** — pick any of the 4 mythological legends for a rematch and compete across all 4 boss leaderboards!
+- **Day 5 (Wildcard):** **Player's Choice Day** — pick any of the 4 mythological legends for a rematch and compete across all 4 boss leaderboards! *(During the hackathon showcase window through Dec 16 UTC, Open Choice Day is active so judges and players can try all 4 bosses immediately; automatic 5-day rotation resumes on Dec 16 UTC.)*
 
 ### The 4 Mythological Bosses (15,000 Total HP · 2 Phases Each)
-1. **Ra** *(Egyptian — Sunlit Dune Ruins)*: Sand obelisks, Khopesh volleys, homing Rocket Hands, and a Solar Awakening Phase 2 (`5,000 HP → 10,000 HP`) with a moving personal Sun Ray.
+1. **Ra** *(Egyptian — Sunlit Dune Ruins)*: Sand obelisks, combined Sun Flare & spinning Little Sun attacks, homing Rocket Hands, and a Solar Awakening Phase 2 (`5,000 HP → 10,000 HP`) that absorbs the Eye of Horus sun from the temple sky.
 2. **Kitsune** *(Japanese — Moonlit Pine Shrine)*: Torii shrine gates, Tracking Small Moons, Wolf Bite, and a 9-Tailed Spirit Awakening with shootable tail-tip spirit orbs and Sequential Orb Lasers.
 3. **Poseidon** *(Greek — Sunken Atlantis Abyss)*: Subaquatic buoyancy physics, Splitting Boomerang Trident, Diagonal Fish Swarms, Earthshaker Falling Ruins, Riptide Jets, and *Wrath of the Aegean* Phase 2.
 4. **Thor** *(Norse — Storm Over Asgard)*: Articulated shoulder-arm Mjölnir Boomerang Throws, Skyfall Thunderbolts, advancing Storm Orb Shield Walls, Phase 2 Lightning Spears, and a Mjölnir-guided Bifrost Prismatic Beam.

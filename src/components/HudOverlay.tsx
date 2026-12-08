@@ -262,6 +262,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               else onPause();
             }}
             title="Pause (Esc / P)"
+            aria-label={hud.phase === 'paused' ? 'Resume battle' : 'Pause battle'}
             className="cartoon-btn flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-[#ffe078] text-[#1b110a]"
           >
             {hud.phase === 'paused' ? (
@@ -308,13 +309,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           >
             <span>⚡ SUPER BLAST</span>
             <span className="hidden sm:inline rounded bg-[#1b110a]/20 px-1.5 py-0.5 font-sans text-[10px] font-bold">
-              SHIFT / E
+              SPACE / SHIFT
             </span>
           </button>
         </div>
 
+        {hud.elapsedSeconds < 6 && (
+          <div className="order-1 sm:hidden rounded-lg bg-[#1b110a]/80 px-2 py-1 text-[10px] font-bold text-[#ffecc7] border border-[#ffecc7]/25">
+            Stick: Move · Auto-Fire ON · Aim Head (1.5×)
+          </div>
+        )}
+
         <div className="order-1 sm:order-2 hidden sm:block rounded-lg bg-[#1b110a]/75 px-2.5 py-1 text-[11px] font-medium text-[#ffecc7]/85 border border-[#ffecc7]/20">
-          Move: WASD / Arrows / Drag · Auto-Fire ON · Shift/E Super · P Pause · M Mute
+          Move: WASD / Arrows / Drag · Auto-Fire ON · Space/Shift Super · P Pause · M Mute
         </div>
       </div>
 
@@ -348,7 +355,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 onClick={onExitMenu}
                 className="cartoon-btn w-full rounded-xl bg-[#e8d5b5] py-2 font-display text-lg text-[#1b110a]"
               >
-                RETURN TO SANCTUM
+                MAIN MENU
               </button>
             </div>
           </div>

@@ -23,6 +23,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const [tab, setTab] = useState<GameMode>(initialMode);
   const [viewBossId, setViewBossId] = useState<BossId>(bossId);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [currentUserRank, setCurrentUserRank] = useState<number | null>(null);
+  const [currentUserEntry, setCurrentUserEntry] = useState<LeaderboardEntry | null>(null);
   const [source, setSource] = useState<'local-mock' | 'devvit-redis'>('devvit-redis');
   const [totalSlays, setTotalSlays] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -34,6 +36,15 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
     let cancelled = false;
     setLoading(true);
     leaderboardService
@@ -41,6 +52,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       .then((res) => {
         if (!cancelled) {
           setEntries(res.entries);
+          setCurrentUserRank(res.currentUserRank ?? null);
+          setCurrentUserEntry(res.currentUserEntry ?? null);
           setSource(res.source);
           setTotalSlays(res.totalSlays ?? 0);
         }
@@ -58,7 +71,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const boss = getBossConfig(viewBossId);
 
   return (
-    <div className="touch-pan-y absolute inset-0 z-30 flex items-center justify-center bg-[#140c06]/82 p-3 backdrop-blur-[2px]">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${boss.name} Daily Leaderboard`}
+      className="touch-pan-y absolute inset-0 z-30 flex items-center justify-center bg-[#140c06]/82 p-3 backdrop-blur-[2px]"
+    >
       <div className="touch-pan-y cartoon-card flex max-h-full w-full max-w-lg flex-col rounded-2xl bg-[#fff3d6] p-4 sm:p-5 text-[#1b110a]">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -72,6 +90,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close leaderboard"
             className="cartoon-btn rounded-xl bg-[#e8d5b5] px-3 py-1 font-display text-lg text-[#1b110a]"
           >
             ✕
@@ -196,6 +215,40 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     </tr>
                   );
                 })}
+                {currentUserEntry && currentUserRank && (
+                  <tr className="border-t-2 border-[#1b110a] bg-[#ffe8a3] font-bold text-black">
+                    <td className="px-3 py-2 font-bold text-black">#{currentUserRank}</td>
+                    <td className="px-2 py-2 text-black">
+                      <div className="flex items-center gap-2">
+                        {currentUserEntry.snoovatarUrl ? (
+                          <img
+                            src={currentUserEntry.snoovatarUrl}
+                            alt={currentUserEntry.username}
+                            className="h-5 w-5 rounded-full border border-[#1b110a] object-cover"
+                          />
+                        ) : (
+                          <span
+                            className="inline-block h-3 w-3 rounded-full border border-[#1b110a]"
+                            style={{ backgroundColor: currentUserEntry.avatarColor }}
+                          />
+                        )}
+                        <span className="truncate max-w-[175px] font-semibold text-black">
+                          {currentUserEntry.username}
+                        </span>
+                        <span className="rounded bg-[#ff4500] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                          YOU
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-right font-bold tabular-nums text-black">
+                      {tab === 'boss_hunt'
+                        ? currentUserEntry.won && currentUserEntry.clearTimeSeconds !== undefined
+                          ? `${currentUserEntry.clearTimeSeconds.toFixed(2)}s`
+                          : `${currentUserEntry.score.toLocaleString()} dmg`
+                        : `${currentUserEntry.score.toLocaleString()} dmg`}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

@@ -3036,6 +3036,7 @@ export class GameEngine {
       durationSeconds: Number(this.elapsedSeconds.toFixed(2)),
       maxCombo: this.maxCombo,
       hitsTaken: this.hitsTaken,
+      hpRemaining: Math.max(0, Math.round(this.player.hp)),
       timestamp: Date.now(),
     };
 
@@ -3272,7 +3273,7 @@ export class GameEngine {
       phase: this.phase,
       mode: this.mode,
       bossId: this.boss.config.id,
-      bossName: this.isPoseidonBoss() ? 'POSEIDON, GOD OF THE SEA' : this.boss.config.name,
+      bossName: this.boss.config.name,
       bossTitle: this.boss.config.title,
       hp: this.player.hp,
       maxHp: this.player.maxHp,

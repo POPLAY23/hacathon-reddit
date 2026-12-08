@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { context, createServer, getServerPort } from '@devvit/server';
 import { reddit } from '@devvit/reddit';
 import { redis } from '@devvit/redis';
+import { getBossConfig } from '../game/bosses';
 import { getDailySchedule, hashStringFnv1a } from '../game/dailyScheduler';
 import {
   BOSS_TOTAL_HP,
@@ -85,11 +86,12 @@ function validateScoreServerSide(payload: SubmitScorePayload): ValidationResult 
     !Number.isFinite(damageDealt) ||
     !Number.isFinite(durationSeconds) ||
     damageDealt < 0 ||
-    durationSeconds <= 0
+    durationSeconds <= 0 ||
+    durationSeconds > 1800
   ) {
     return {
       valid: false,
-      reason: 'Invalid numeric run telemetry.',
+      reason: 'Invalid or out-of-range numeric run telemetry.',
       computedDps: 0,
       maxAllowedDps: MAX_THEORETICAL_DPS,
     };
@@ -208,9 +210,28 @@ async function createGamePost() {
   });
 }
 
-function formatShareMarkdown(p: ShareResultPayload, username: string): string {
-  const emoji = BOSS_EMOJIS[normalizeBossId(p.bossId)] ?? '🐉';
-  const heartsLeft = Math.max(0, PLAYER_MAX_HP - Math.max(0, Math.round(p.hitsTaken)));
+const DAILY_KEY_TTL_SECONDS = 45 * 24 * 60 * 60; // 45 days
+
+function formatShareMarkdown(
+  p: {
+    mode: GameMode;
+    bossId: BossId;
+    bossName: string;
+    dateKey: string;
+    dayName: string;
+    won: boolean;
+    damageDealt: number;
+    clearTimeSeconds?: number;
+    durationSeconds: number;
+    hpRemaining: number;
+    maxCombo: number;
+    rank: number | null;
+    streak: number;
+  },
+  username: string
+): string {
+  const emoji = BOSS_EMOJIS[p.bossId] ?? '🐉';
+  const heartsLeft = Math.max(0, Math.min(PLAYER_MAX_HP, Math.round(p.hpRemaining)));
   const heartsBar = '❤️'.repeat(heartsLeft) + '🖤'.repeat(Math.max(0, PLAYER_MAX_HP - heartsLeft));
   const modeLabel = p.mode === 'boss_hunt' ? 'Boss Hunt' : 'Endless Fury';
   const outcomeLine =
@@ -220,7 +241,7 @@ function formatShareMarkdown(p: ShareResultPayload, username: string): string {
         : `💥 **${Math.round(p.damageDealt).toLocaleString()} DMG** dealt (${p.durationSeconds.toFixed(1)}s survived)`
       : `🔥 **${Math.round(p.damageDealt).toLocaleString()} DMG** in Endless Fury (${p.durationSeconds.toFixed(1)}s)`;
 
-  const rankPart = p.rank ? ` · 🏆 Rank #${p.rank}` : '';
+  const rankPart = p.rank && p.rank > 0 ? ` · 🏆 Rank #${p.rank}` : '';
   const streakPart = p.streak > 0 ? ` · 🔥 ${p.streak}-Day Streak` : '';
 
   return [
@@ -340,27 +361,56 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       const lbKey = getLbKey(dateKey, bossId, mode);
       const metaKey = getMetaKey(dateKey, bossId, mode);
 
-      const [topMembers, totalPlayers, metaMap, communityStats] = await Promise.all([
+      const [topMembers, totalPlayers, communityStats] = await Promise.all([
         redis.zRange(lbKey, 0, limit - 1, { reverse: true, by: 'rank' }),
         redis.zCard(lbKey),
-        redis.hGetAll(metaKey),
         getCommunityStats(dateKey, bossId),
       ]);
 
+      const topKeys = topMembers.map((m) => m.member);
+      const topRawMetas = topKeys.length > 0 ? await redis.hMGet(metaKey, topKeys) : [];
+
       const entries: LeaderboardEntry[] = [];
-      for (const item of topMembers) {
-        const rawMeta = metaMap[item.member];
+      let currentUserInTop = false;
+      for (let i = 0; i < topMembers.length; i++) {
+        const item = topMembers[i];
+        const rawMeta = topRawMetas[i];
         if (!rawMeta) continue;
         try {
           const parsed = JSON.parse(rawMeta) as LeaderboardEntry;
+          const isMe =
+            Boolean(currentUsername) &&
+            item.member.toLowerCase() === currentUsername!.toLowerCase();
+          if (isMe) currentUserInTop = true;
           entries.push({
             ...parsed,
-            isCurrentUser:
-              Boolean(currentUsername) &&
-              item.member.toLowerCase() === currentUsername!.toLowerCase(),
+            isCurrentUser: isMe,
           });
         } catch {
           // Skip malformed metadata
+        }
+      }
+
+      // If signed-in user is ranked outside Top N, look up their exact rank & entry cleanly
+      let currentUserRank: number | null = null;
+      let currentUserEntry: LeaderboardEntry | null = null;
+      if (currentUsername && !currentUserInTop && totalPlayers > 0) {
+        const memberKey = currentUsername.toLowerCase();
+        const [ascRank, rawUserMeta] = await Promise.all([
+          redis.zRank(lbKey, memberKey),
+          redis.hGet(metaKey, memberKey),
+        ]);
+        if (ascRank !== undefined && rawUserMeta) {
+          try {
+            currentUserRank = Math.max(1, totalPlayers - ascRank);
+            currentUserEntry = {
+              ...(JSON.parse(rawUserMeta) as LeaderboardEntry),
+              isCurrentUser: true,
+            };
+          } catch {
+            currentUserRank = null;
+            currentUserEntry = null;
+          }
         }
       }
 
@@ -369,6 +419,8 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         bossId,
         dateKey,
         entries,
+        currentUserRank,
+        currentUserEntry,
         totalPlayers,
         totalSlays: communityStats.totalSlays,
         totalPlays: communityStats.totalPlays,
@@ -464,18 +516,34 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       };
 
       // Always keep the player's best run for this daily board
-      if (existingScore === undefined || newComposite > existingScore) {
+      const isNewBest = existingScore === undefined || newComposite > existingScore;
+      if (isNewBest) {
         await Promise.all([
           redis.zAdd(lbKey, { member: memberKey, score: newComposite }),
           redis.hSet(metaKey, { [memberKey]: JSON.stringify(entry) }),
+          redis.expire(lbKey, DAILY_KEY_TTL_SECONDS),
+          redis.expire(metaKey, DAILY_KEY_TTL_SECONDS),
         ]);
       }
 
-      // Increment subreddit daily play & slay counters
+      // Increment subreddit daily play & per-boss unique slay counters (supports multi-boss Day 5 slays!)
       await redis.hIncrBy(statsKey, 'totalPlays', 1);
-      const alreadySlainToday = profile.lastSlainDate === dateKey;
-      if (mode === 'boss_hunt' && payload.won && !alreadySlainToday) {
+      await redis.expire(statsKey, DAILY_KEY_TTL_SECONDS);
+
+      const prevSlainSet = new Set(
+        profile.lastSlainDate === dateKey && profile.slainBossesToday
+          ? profile.slainBossesToday.split(',').filter(Boolean)
+          : []
+      );
+      const bossIdStr = String(bossId);
+      const alreadySlainThisBossToday =
+        prevSlainSet.has(bossIdStr) ||
+        (profile.lastSlainDate === dateKey && !profile.slainBossesToday);
+      const isNewBossSlayToday = mode === 'boss_hunt' && Boolean(payload.won) && !alreadySlainThisBossToday;
+
+      if (isNewBossSlayToday) {
         await redis.hIncrBy(statsKey, 'totalSlays', 1);
+        prevSlainSet.add(bossIdStr);
       }
 
       // Update persistent UTC daily streak
@@ -490,15 +558,15 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         nextStreak = 1;
       }
       const nextBestStreak = Math.max(Number(profile.bestStreak || 0), nextStreak);
-      const nextSlainToday = alreadySlainToday || (mode === 'boss_hunt' && Boolean(payload.won));
-      const nextTotalSlays =
-        Number(profile.totalSlays || 0) + (mode === 'boss_hunt' && payload.won && !alreadySlainToday ? 1 : 0);
+      const nextSlainToday = prevSlainSet.size > 0 || profile.lastSlainDate === dateKey;
+      const nextTotalSlays = Number(profile.totalSlays || 0) + (isNewBossSlayToday ? 1 : 0);
 
       await redis.hSet(userKey, {
         lastPlayedDate: dateKey,
         currentStreak: String(nextStreak),
         bestStreak: String(nextBestStreak),
         lastSlainDate: nextSlainToday ? dateKey : profile.lastSlainDate || '',
+        slainBossesToday: nextSlainToday ? Array.from(prevSlainSet).join(',') : '',
         totalSlays: String(nextTotalSlays),
       });
 
@@ -517,6 +585,8 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         streak: nextStreak,
         bestStreak: nextBestStreak,
         slainToday: nextSlainToday,
+        totalSlays: nextTotalSlays,
+        isNewBest,
         communitySlaysToday: updatedStats.totalSlays,
         entry,
         validation,
@@ -524,7 +594,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       return;
     }
 
-    // 7. One-Click Share Daily Result Card to Post Comments (Explicit User Action)
+    // 7. One-Click Share Daily Result Card to Post Comments (Explicit User Action — Server-Verified Fields)
     if (req.method === 'POST' && pathname === '/api/share') {
       const payload = await readJsonBody<ShareResultPayload>(req);
       let currentUsername: string | undefined;
@@ -545,17 +615,99 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         return;
       }
 
-      const text = formatShareMarkdown(payload, currentUsername);
-      const comment = await reddit.submitComment({
-        id: postId,
-        text,
-        runAs: 'USER',
-      });
+      // Derive authoritative boss/date/rank/streak server-side (prevents markdown injection & score spoofing)
+      const schedule = getDailySchedule();
+      const mode = normalizeMode(payload.mode);
+      const requestedBossId = normalizeBossId(payload.bossId);
+      const bossId: BossId = schedule.isPlayerChoiceDay ? requestedBossId : schedule.todayBossId;
+      const bossCfg = getBossConfig(bossId);
+      const dateKey = schedule.dateKey;
+      const memberKey = currentUsername.toLowerCase();
+      const lbKey = getLbKey(dateKey, bossId, mode);
+      const metaKey = getMetaKey(dateKey, bossId, mode);
 
-      sendJson(res, 200, {
-        ok: true,
-        commentUrl: comment.url,
-      });
+      const [totalPlayers, ascRank, rawSavedMeta, userProfile] = await Promise.all([
+        redis.zCard(lbKey),
+        redis.zRank(lbKey, memberKey),
+        redis.hGet(metaKey, memberKey),
+        redis.hGetAll(getUserProfileKey(currentUsername)),
+      ]);
+
+      let savedEntry: LeaderboardEntry | null = null;
+      if (rawSavedMeta) {
+        try {
+          savedEntry = JSON.parse(rawSavedMeta) as LeaderboardEntry;
+        } catch {
+          savedEntry = null;
+        }
+      }
+
+      const verifiedRank = ascRank !== undefined && totalPlayers > 0 ? Math.max(1, totalPlayers - ascRank) : null;
+      const prevDay = getPreviousUtcDateKey(dateKey);
+      const verifiedStreak =
+        userProfile.lastPlayedDate === dateKey || userProfile.lastPlayedDate === prevDay
+          ? Number(userProfile.currentStreak || 0)
+          : 0;
+
+      const safeDuration = Math.max(0.1, Math.min(1800, Number(payload.durationSeconds) || savedEntry?.durationSeconds || 1));
+      const maxPlausibleDmg = safeDuration * MAX_THEORETICAL_DPS + 600;
+      const rawDmg = Number(payload.damageDealt);
+      const safeDamage = Math.max(
+        0,
+        Math.min(maxPlausibleDmg, Number.isFinite(rawDmg) ? rawDmg : savedEntry?.score ?? 0)
+      );
+      const safeWon = Boolean(payload.won) && (mode !== 'boss_hunt' || safeDamage >= BOSS_TOTAL_HP * 0.9);
+      const safeClearTime =
+        mode === 'boss_hunt' && safeWon
+          ? Math.max(
+              (BOSS_TOTAL_HP / MAX_THEORETICAL_DPS) * 0.85,
+              Math.min(1800, Number(payload.clearTimeSeconds) || safeDuration)
+            )
+          : undefined;
+      const rawHpRem = Number(payload.hpRemaining);
+      const safeHpRem = Number.isFinite(rawHpRem)
+        ? Math.max(0, Math.min(PLAYER_MAX_HP, Math.round(rawHpRem)))
+        : Math.max(0, PLAYER_MAX_HP - Math.max(0, Math.round(Number(payload.hitsTaken) || 0)));
+      const safeCombo = Math.max(0, Math.min(9999, Math.round(Number(payload.maxCombo) || 0)));
+
+      const text = formatShareMarkdown(
+        {
+          mode,
+          bossId,
+          bossName: bossCfg.name,
+          dateKey,
+          dayName: schedule.dayName,
+          won: safeWon,
+          damageDealt: safeDamage,
+          clearTimeSeconds: safeClearTime,
+          durationSeconds: safeDuration,
+          hpRemaining: safeHpRem,
+          maxCombo: safeCombo,
+          rank: verifiedRank,
+          streak: verifiedStreak,
+        },
+        currentUsername
+      );
+
+      try {
+        const comment = await reddit.submitComment({
+          id: postId,
+          text,
+          runAs: 'USER',
+        });
+
+        sendJson(res, 200, {
+          ok: true,
+          commentUrl: comment.url,
+        });
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : 'Comment could not be posted.';
+        console.error('[devvit-server] submitComment failed:', detail);
+        sendJson(res, 200, {
+          ok: false,
+          error: 'Could not post comment right now — use Copy Card to paste it manually.',
+        });
+      }
       return;
     }
 

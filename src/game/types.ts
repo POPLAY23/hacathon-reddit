@@ -886,6 +886,7 @@ export interface RunResult {
   durationSeconds: number;
   maxCombo: number;
   hitsTaken: number;
+  hpRemaining?: number;
   timestamp: number;
 }
 
@@ -944,6 +945,7 @@ export interface ShareResultPayload {
   clearTimeSeconds?: number;
   durationSeconds: number;
   hitsTaken: number;
+  hpRemaining?: number;
   maxCombo: number;
   rank: number | null;
   streak: number;
@@ -1000,6 +1002,8 @@ export interface SubmitScoreResponse {
   streak?: number;
   bestStreak?: number;
   slainToday?: boolean;
+  totalSlays?: number;
+  isNewBest?: boolean;
   communitySlaysToday?: number;
   entry?: LeaderboardEntry;
   profile?: PlayerProfile;
