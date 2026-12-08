@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { BOSS_CONFIGS, getBossConfig } from '../game/bosses';
 import { DAY_NAMES } from '../game/dailyScheduler';
 import { BossId, DailyScheduleInfo, GameMode } from '../game/types';
@@ -34,10 +34,9 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
   onVolumeChange,
   onToggleMute,
   onChooseDay5Boss,
-  onToggleSimulateDay5,
-  onSelectDevBoss,
+  onToggleSimulateDay5: _onToggleSimulateDay5,
+  onSelectDevBoss: _onSelectDevBoss,
 }) => {
-  const [showDevBar, setShowDevBar] = useState(false);
   const boss = getBossConfig(selectedBossId);
   const effectiveDayIndex = simulateDay5 ? 4 : schedule.dayIndex;
 
@@ -72,70 +71,8 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
             onVolumeChange={onVolumeChange}
             onToggleMute={onToggleMute}
           />
-          <button
-            type="button"
-            onClick={() => setShowDevBar((v) => !v)}
-            className={`cartoon-btn rounded-xl px-2.5 py-1.5 text-xs font-bold ${
-              showDevBar || isDevOverride
-                ? 'bg-[#6bf0ff] text-[#1b110a]'
-                : 'bg-[#36261c] text-[#ffe5a8]'
-            }`}
-            title="Developer boss preview toggle"
-          >
-            Dev
-          </button>
         </div>
       </div>
-
-      {/* OPTIONAL DEV BOSS PICKER */}
-      {showDevBar && (
-        <div className="mt-2 cartoon-card rounded-xl bg-[#1f1610]/95 p-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-bold uppercase tracking-wider text-[#6bf0ff] mr-1">
-              Dev Preview:
-            </span>
-            <button
-              type="button"
-              onClick={() => onSelectDevBoss(null)}
-              className={`rounded-lg px-2 py-1 font-bold border border-[#1b110a] ${
-                !isDevOverride
-                  ? 'bg-[#ffe078] text-[#1b110a]'
-                  : 'bg-[#3b2a1e] text-[#f5deb3] hover:bg-[#4d3728]'
-              }`}
-            >
-              Today ({schedule.isPlayerChoiceDay ? 'Day 5 Choice' : `#${schedule.todayBossId + 1}`})
-            </button>
-            <button
-              type="button"
-              onClick={onToggleSimulateDay5}
-              className={`rounded-lg px-2 py-1 font-bold border border-[#1b110a] transition ${
-                simulateDay5
-                  ? 'bg-[#ffe55c] text-[#1b110a]'
-                  : 'bg-[#3b2a1e] text-[#ffe57f] hover:bg-[#523b2b]'
-              }`}
-            >
-              ★ Day 5 (Choose Boss)
-            </button>
-            {BOSS_CONFIGS.map((b) => {
-              const active = isDevOverride && !simulateDay5 && selectedBossId === b.id;
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => onSelectDevBoss(b.id)}
-                  className={`rounded-lg px-2 py-1 font-semibold border border-[#1b110a] transition ${
-                    active
-                      ? 'bg-[#6bf0ff] text-[#1b110a]'
-                      : 'bg-[#3b2a1e] text-[#fff2d6] hover:bg-[#523b2b]'
-                  }`}
-                >
-                  #{b.id + 1} {b.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       {/* MIDDLE: TODAY'S BOSS SPOTLIGHT + MODE BUTTONS */}
       <div className="my-auto grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 py-2 items-center">
