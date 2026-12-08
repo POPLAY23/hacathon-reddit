@@ -838,6 +838,8 @@ export interface InputState {
   pointerActive: boolean;
   pointerTargetX: number;
   pointerTargetY: number;
+  joyX: number;
+  joyY: number;
 }
 
 export interface EngineStateSnapshot {

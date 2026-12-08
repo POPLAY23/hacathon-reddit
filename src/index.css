@@ -13,6 +13,9 @@
     background-color: #1b1410;
     color: #fff6e0;
     touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 }
 

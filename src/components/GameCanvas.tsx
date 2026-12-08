@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { retroAudio } from '../game/audio';
 import { GameEngine } from '../game/engine';
 import {
@@ -38,6 +38,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const callbacksRef = useRef({ onHudUpdate, onRunComplete, onEngineReady });
   callbacksRef.current = { onHudUpdate, onRunComplete, onEngineReady };
 
+  // Mobile virtual joystick state (hold & tilt to move continuously without scrolling)
+  const joyTouchIdRef = useRef<number | null>(null);
+  const joyOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [joyUi, setJoyUi] = useState<{ active: boolean; ox: number; oy: number; kx: number; ky: number }>({
+    active: false,
+    ox: 0,
+    oy: 0,
+    kx: 0,
+    ky: 0,
+  });
+
   // Initialize engine once (StrictMode-safe cleanup destroys rAF & audio wind cleanly)
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -71,12 +82,101 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, [bossId, preview]);
 
-  // Clear stuck inputs whenever gameplay becomes inactive
+  // Clear stuck inputs & joystick whenever gameplay becomes inactive
   useEffect(() => {
     if (!active) {
+      joyTouchIdRef.current = null;
+      setJoyUi((prev) => (prev.active ? { ...prev, active: false, kx: 0, ky: 0 } : prev));
       engineRef.current?.resetInput();
     }
   }, [active]);
+
+  // Non-passive touch listeners on canvas to prevent mobile page scrolling / pull-to-refresh while holding joystick
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const MAX_R = 46;
+    const DEADZONE = 0.08;
+
+    const findTouch = (list: TouchList, id: number): Touch | null => {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].identifier === id) return list[i];
+      }
+      return null;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (!activeRef.current) return;
+      e.preventDefault();
+      retroAudio.unlock();
+      const engine = engineRef.current;
+      if (!engine || joyTouchIdRef.current !== null || e.changedTouches.length === 0) return;
+
+      const t = e.changedTouches[0];
+      const rect = canvas.getBoundingClientRect();
+      const ox = t.clientX - rect.left;
+      const oy = t.clientY - rect.top;
+      joyTouchIdRef.current = t.identifier;
+      joyOriginRef.current = { x: t.clientX, y: t.clientY };
+      engine.input.pointerActive = false;
+      engine.input.joyX = 0;
+      engine.input.joyY = 0;
+      setJoyUi({ active: true, ox, oy, kx: 0, ky: 0 });
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!activeRef.current) return;
+      e.preventDefault();
+      const engine = engineRef.current;
+      const id = joyTouchIdRef.current;
+      if (!engine || id === null) return;
+
+      const t = findTouch(e.touches, id);
+      if (!t) return;
+      const dx = t.clientX - joyOriginRef.current.x;
+      const dy = t.clientY - joyOriginRef.current.y;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(MAX_R, dist);
+      const angle = dist > 0 ? Math.atan2(dy, dx) : 0;
+      const kx = Math.cos(angle) * clamped;
+      const ky = Math.sin(angle) * clamped;
+      const mag = clamped / MAX_R;
+
+      if (mag < DEADZONE) {
+        engine.input.joyX = 0;
+        engine.input.joyY = 0;
+      } else {
+        engine.input.joyX = kx / MAX_R;
+        engine.input.joyY = ky / MAX_R;
+      }
+      setJoyUi((prev) => (prev.active ? { ...prev, kx, ky } : prev));
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const id = joyTouchIdRef.current;
+      if (id === null) return;
+      if (!findTouch(e.changedTouches, id)) return;
+      e.preventDefault();
+      joyTouchIdRef.current = null;
+      const engine = engineRef.current;
+      if (engine) {
+        engine.input.joyX = 0;
+        engine.input.joyY = 0;
+      }
+      setJoyUi((prev) => (prev.active ? { ...prev, active: false, kx: 0, ky: 0 } : prev));
+    };
+
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    return () => {
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, []);
 
   // Start / restart game whenever runNonce increments while active
   useEffect(() => {
@@ -188,7 +288,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!active) return;
+    if (!active || e.pointerType === 'touch') return;
     retroAudio.unlock();
     const engine = engineRef.current;
     if (!engine) return;
@@ -198,27 +298,42 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') return;
     const engine = engineRef.current;
     if (!engine || !engine.input.pointerActive) return;
     updatePointerTarget(e);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') return;
     const engine = engineRef.current;
     if (!engine) return;
     engine.input.pointerActive = false;
   };
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={VIRTUAL_WIDTH}
-      height={VIRTUAL_HEIGHT}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-      className="block h-full w-full cursor-crosshair touch-none select-none"
-    />
+    <div className="relative h-full w-full touch-none select-none overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        width={VIRTUAL_WIDTH}
+        height={VIRTUAL_HEIGHT}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        className="block h-full w-full cursor-crosshair touch-none select-none"
+      />
+      {active && joyUi.active && (
+        <div
+          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#ffe57f]/80 bg-[#1b110a]/45"
+          style={{ left: joyUi.ox, top: joyUi.oy, width: 96, height: 96 }}
+        >
+          <div
+            className="absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#1b110a] bg-[#ffe066]/90 shadow-md"
+            style={{ transform: `translate(calc(-50% + ${joyUi.kx}px), calc(-50% + ${joyUi.ky}px))` }}
+          />
+        </div>
+      )}
+    </div>
   );
 };

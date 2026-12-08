@@ -162,6 +162,8 @@ export class GameEngine {
     pointerActive: false,
     pointerTargetX: 160,
     pointerTargetY: VIRTUAL_HEIGHT / 2,
+    joyX: 0,
+    joyY: 0,
   };
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks, initialBossId: BossId = 0) {
@@ -926,6 +928,8 @@ export class GameEngine {
     this.input.fire = false;
     this.input.superPressed = false;
     this.input.pointerActive = false;
+    this.input.joyX = 0;
+    this.input.joyY = 0;
   }
 
   public resetFrameClock(): void {
@@ -1405,14 +1409,21 @@ export class GameEngine {
     const decelRate = underwater ? 14 * 0.85 : 14;
     const pointerIdleDamp = underwater ? 0.745 : 0.7;
 
-    // Keyboard 8-directional vector
+    // Keyboard 8-directional vector (or analog mobile touch joystick)
     let ix = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
     let iy = (this.input.down ? 1 : 0) - (this.input.up ? 1 : 0);
+    const usingJoystick = ix === 0 && iy === 0 && (this.input.joyX !== 0 || this.input.joyY !== 0);
+    if (usingJoystick) {
+      ix = this.input.joyX;
+      iy = this.input.joyY;
+    }
 
     if (ix !== 0 || iy !== 0) {
       const len = Math.hypot(ix, iy);
-      ix /= len;
-      iy /= len;
+      if (len > 1 || !usingJoystick) {
+        ix /= len;
+        iy /= len;
+      }
       p.vx += (ix * PLAYER_SPEED - p.vx) * Math.min(1, dt * accelBlend);
       p.vy += (iy * PLAYER_SPEED - p.vy) * Math.min(1, dt * accelBlend);
       p.x += p.vx * dt;
