@@ -190,6 +190,8 @@ export class CartoonRenderer {
   private pharaohArmSprites: (HTMLImageElement | null)[] = [null, null, null];
   private pharaohBgImage: HTMLImageElement | null = null;
   private pharaohBgSeamlessCanvas: HTMLCanvasElement | null = null;
+  private pharaohBgNoSunImage: HTMLImageElement | null = null;
+  private pharaohBgNoSunSeamlessCanvas: HTMLCanvasElement | null = null;
   private kitsuneBodySprite: HTMLImageElement | null = null;
   private kitsuneBodyFlashCanvas: HTMLCanvasElement | null = null;
   private kitsunePhase1Sprite: HTMLImageElement | null = null;
@@ -271,6 +273,7 @@ export class CartoonRenderer {
     if (bossId === 0) {
       required.push(
         this.pharaohBgImage,
+        this.pharaohBgNoSunImage,
         this.pharaohPoseSprites.idle,
         this.pharaohPoseSprites.volley,
         this.pharaohPoseSprites.beam,
@@ -570,6 +573,13 @@ export class CartoonRenderer {
       this.pharaohBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
     };
 
+    const bgNoSunImg = new Image();
+    bgNoSunImg.src = '/backgrounds/ra-bg-nosun.jpg';
+    bgNoSunImg.onload = () => {
+      this.pharaohBgNoSunImage = bgNoSunImg;
+      this.pharaohBgNoSunSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgNoSunImg);
+    };
+
     const poses: PharaohSpritePose[] = ['idle', 'volley', 'beam', 'summon', 'roar'];
     for (const pose of poses) {
       const img = new Image();
@@ -614,7 +624,8 @@ export class CartoonRenderer {
     cfg: BossConfig,
     time: number,
     offsetY: number,
-    arenaH: number
+    arenaH: number,
+    pharaohBgSunScale = 1
   ): void {
     const p = cfg.palette;
     const arenaBottom = offsetY + arenaH;
@@ -630,9 +641,13 @@ export class CartoonRenderer {
     ctx.fillRect(0, 0, cssW, cssH);
 
     // 2. If the boss has a custom background painting, softly fill the full viewport behind the arena
+    const pharaohBg =
+      pharaohBgSunScale <= 0.05 && this.pharaohBgNoSunImage
+        ? this.pharaohBgNoSunImage
+        : this.pharaohBgImage;
     const bgImg =
       cfg.slug === 'pharaoh_pillar'
-        ? this.pharaohBgImage
+        ? pharaohBg
         : cfg.slug === 'poseidon'
           ? this.poseidonBgImage
           : cfg.slug === 'thor'
@@ -930,47 +945,61 @@ export class CartoonRenderer {
     const dusk = pharaoh ? pharaoh.skyDuskFactor : 0;
     const bgSunScale = pharaoh ? pharaoh.bgSunScale : 1;
     const bgSunRaysAlpha = pharaoh ? pharaoh.bgSunRaysAlpha : 1;
-    const eclipseRingAlpha = pharaoh ? pharaoh.bgEclipseRingAlpha : 0;
 
     // 1. Far Painted Egyptian Temple Backdrop (scroll = 0.08, seamless chunk-recycled 960px strip!)
+    // Transitions cleanly from ra-bg.jpg (with Eye of Horus sun) -> ra-bg-nosun.jpg (sun completely absorbed!)
     const backdropLayer = parallax.layers.get('backdrop');
-    if (this.pharaohBgSeamlessCanvas && backdropLayer) {
-      const strip = this.pharaohBgSeamlessCanvas;
-      const chunks = backdropLayer.getOrderedChunks();
-      for (let i = 0; i < chunks.length; i++) {
-        const ch = chunks[i];
-        const sx = backdropLayer.localToScreenX(ch.localX);
-        if (sx + backdropLayer.chunkWidth < -pad || sx > VIRTUAL_WIDTH + pad) continue;
-        ctx.drawImage(
-          strip,
-          ch.u,
-          0,
-          backdropLayer.chunkWidth,
-          strip.height,
-          sx,
-          -pad,
-          backdropLayer.chunkWidth + 0.75,
-          strip.height
-        );
-      }
-    } else {
-      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-      const viewAspect = targetW / targetH;
-      let drawW = targetW;
-      let drawH = targetH;
-      if (imgAspect > viewAspect) {
-        drawH = targetH;
-        drawW = targetH * imgAspect;
+    const drawBackdropVariant = (strip: HTMLCanvasElement | null, fallbackImg: HTMLImageElement) => {
+      if (strip && backdropLayer) {
+        const chunks = backdropLayer.getOrderedChunks();
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          const sx = backdropLayer.localToScreenX(ch.localX);
+          if (sx + backdropLayer.chunkWidth < -pad || sx > VIRTUAL_WIDTH + pad) continue;
+          ctx.drawImage(
+            strip,
+            ch.u,
+            0,
+            backdropLayer.chunkWidth,
+            strip.height,
+            sx,
+            -pad,
+            backdropLayer.chunkWidth + 0.75,
+            strip.height
+          );
+        }
       } else {
-        drawW = targetW;
-        drawH = targetW / imgAspect;
+        const imgAspect = fallbackImg.naturalWidth / Math.max(1, fallbackImg.naturalHeight);
+        const viewAspect = targetW / targetH;
+        let drawW = targetW;
+        let drawH = targetH;
+        if (imgAspect > viewAspect) {
+          drawH = targetH;
+          drawW = targetH * imgAspect;
+        } else {
+          drawW = targetW;
+          drawH = targetW / imgAspect;
+        }
+        const dx = -pad - (drawW - targetW) * 0.5;
+        const dy = -pad - (drawH - targetH) * 0.5;
+        ctx.drawImage(fallbackImg, dx, dy, drawW, drawH);
       }
-      const dx = -pad - (drawW - targetW) * 0.5;
-      const dy = -pad - (drawH - targetH) * 0.5;
-      ctx.drawImage(img, dx, dy, drawW, drawH);
+    };
+
+    if (bgSunScale >= 0.99 || !this.pharaohBgNoSunImage) {
+      drawBackdropVariant(this.pharaohBgSeamlessCanvas, img);
+    } else if (bgSunScale <= 0.01) {
+      drawBackdropVariant(this.pharaohBgNoSunSeamlessCanvas, this.pharaohBgNoSunImage);
+    } else {
+      // Smoothly dissolve the Eye of Horus sun out of the sky as Ra absorbs it
+      drawBackdropVariant(this.pharaohBgNoSunSeamlessCanvas, this.pharaohBgNoSunImage);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, bgSunScale));
+      drawBackdropVariant(this.pharaohBgSeamlessCanvas, img);
+      ctx.restore();
     }
 
-    // 2. Solar Corona Pulse (Phase 1) & Solar Absorption Eclipse Dusk Shift (Phase 2)
+    // 2. Solar Corona Pulse (Phase 1 only) & Phase 2 Dusk Twilight Sky Shift
     const sunPos = this.getPharaohBackdropSunScreenPos(parallax);
     if (bgSunScale > 0.05) {
       ctx.save();
@@ -1009,27 +1038,6 @@ export class CartoonRenderer {
           ctx.fill();
         }
       }
-      ctx.restore();
-    }
-
-    // Eclipse shadow & glowing corona ring over the drained Eye of Horus sun
-    if (eclipseRingAlpha > 0.01) {
-      ctx.save();
-      ctx.translate(sunPos.x, sunPos.y);
-      ctx.globalAlpha = Math.min(1, eclipseRingAlpha * 1.9);
-      ctx.beginPath();
-      ctx.arc(0, 0, 42, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(32, 10, 24, 0.82)';
-      ctx.fill();
-      ctx.lineWidth = 3.6;
-      ctx.strokeStyle = '#ff9c42';
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(0, 0, 50 + Math.sin(time * 2.5) * 2, 0, Math.PI * 2);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = 'rgba(255, 210, 120, 0.58)';
-      ctx.stroke();
       ctx.restore();
     }
 
@@ -1543,8 +1551,8 @@ export class CartoonRenderer {
       ctx.restore();
     }
 
-    // Subtle dim eclipse ring remaining in the sky after solar absorption
-    if (eclipseRingAlpha > 0.01) {
+    // Background sun completely disappears after Ra absorbs it (no leftover eclipse ring)
+    if (eclipseRingAlpha > 0.01 && cfg.slug !== 'pharaoh_pillar') {
       ctx.save();
       ctx.globalAlpha = eclipseRingAlpha;
       ctx.beginPath();

@@ -3306,6 +3306,8 @@ export class GameEngine {
     const arenaW = VIRTUAL_WIDTH * scale;
     const arenaH = VIRTUAL_HEIGHT * scale;
 
+    const pharaohState = this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null;
+
     // 1. Paint full-bleed themed sky & ground across the entire viewport (zero brown bars!)
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.renderer.renderFullBleedBackdrop(
@@ -3315,7 +3317,8 @@ export class GameEngine {
       this.boss.config,
       this.time,
       offsetY,
-      arenaH
+      arenaH,
+      pharaohState ? pharaohState.bgSunScale : 1
     );
 
     // 2. Render the crisp uniform-scaled 960x540 combat arena centered cleanly inside the full-bleed world
@@ -3341,7 +3344,7 @@ export class GameEngine {
       powerUpOrbs: this.powerUpOrbs,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
-      pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null,
+      pharaoh: pharaohState,
       kitsune: this.isKitsuneBoss() ? this.kitsuneBehavior.getRenderState(this.boss) : null,
       poseidon: this.isPoseidonBoss() ? this.poseidonBehavior.getRenderState(this.boss) : null,
       thor: this.isThorBoss() ? this.thorBehavior.getRenderState() : null,
