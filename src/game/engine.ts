@@ -1969,8 +1969,8 @@ export class GameEngine {
       return;
     }
 
-    // 2. Spinning blades spawner (stage hazard — only for bosses with spinning_blade in attackPool)
-    if (cfg.attackPool.includes('spinning_blade')) {
+    // 2. Spinning blades spawner (stage hazard — Ra fires Little Sun together with his Sun Flare volley)
+    if (cfg.attackPool.includes('spinning_blade') && !this.isPharaohBoss()) {
       b.bladeCooldown -= dt * cadence;
       if (b.bladeCooldown <= 0) {
         b.bladeCooldown = Math.max(1.7, cfg.bladeInterval * (0.85 + Math.random() * 0.35));
@@ -2149,6 +2149,11 @@ export class GameEngine {
           outlineColor: cfg.palette.ink,
           shape: cfg.projectileShape,
         });
+      }
+
+      // Ra pairs his Thrown Little Sun with the Sun Flare fan as a single combined attack
+      if (this.isPharaohBoss()) {
+        this.spawnSpinningBlade(speedMult, originX, originY);
       }
     }
   }
@@ -2384,16 +2389,17 @@ export class GameEngine {
     this.emitHudSnapshot();
   }
 
-  private spawnSpinningBlade(speedMult: number): void {
+  private spawnSpinningBlade(speedMult: number, spawnX?: number, spawnY?: number): void {
     const slot = this.blades.find((b) => !b.active);
     if (!slot) return;
 
     const cfg = this.boss.config;
-    const targetY = Math.max(78, Math.min(PLAY_FLOOR_Y - 78, this.player.y + (Math.random() - 0.5) * 140));
+    const rawY = spawnY ?? this.player.y + (Math.random() - 0.5) * 140;
+    const targetY = Math.max(78, Math.min(PLAY_FLOOR_Y - 78, rawY));
     const wave = Math.random() < 0.55;
 
     slot.active = true;
-    slot.x = 735;
+    slot.x = spawnX ?? 735;
     slot.y = targetY;
     slot.baseY = targetY;
     slot.vx = -(225 + Math.random() * 55) * Math.min(1.5, speedMult);
