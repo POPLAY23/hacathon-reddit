@@ -1,100 +1,65 @@
-# Daily Boss Blitz
+# 🐉 Daily Boss Blitz
 
-A vibrant 1930s vintage cartoon 2D horizontal shoot-'em-up web game built for the **Reddit Hackathon (Devvit Web)** using **React, TypeScript, Tailwind CSS, and HTML5 Canvas 2D**.
+**Daily Boss Blitz** is a 60fps mythological boss-rush arcade game built natively for Reddit with **Devvit Web**, **React**, **TypeScript**, and **HTML5 Canvas**.
 
----
-
-## Features
-
-- **1930s Cartoon Arcade Visuals**: `960x540` virtual 16:9 Canvas 2D renderer scaled cleanly for desktop and mobile Reddit iframes, featuring bold dark ink outlines, themed multi-layer parallax backgrounds, hit-flashes, screen shake, particle effects, and pulsing boss weak points.
-- **Two Competitive Game Modes**:
-  - **Boss Hunt (Slay Mode)**: Battle a finite-HP daily boss, dodge segmented pillars, spinning blades, and telegraphed beams, and compete for the fastest knockout clear time.
-  - **Endless Fury (Score Mode)**: Face an **immortal** boss whose speed and obstacle cadence escalate every 15 seconds. Deal maximum total damage before losing all 3 HP.
-- **Deterministic 7-Boss Daily Rotation (Zero Weekly Repeats)**:
-  - Computes the current UTC ISO-8601 week (`YYYY-Www`) and day index (`0=Mon` to `6=Sun`).
-  - Seeds a Mulberry32 PRNG via FNV-1a hash of the ISO week and Fisher-Yates shuffles all 7 bosses, guaranteeing every boss appears exactly once per week with a live UTC reset countdown.
-  - Includes a **Dev** toggle button (in development mode) to preview and play any of the 7 bosses immediately.
-- **Procedural Web Audio Retro SFX**: Zero-dependency Web Audio API synthesizer for shooting, hits, weak-point crits, block shatters, player damage, Super Ready fanfare, Super Mega-Beam blasts, boss defeat, and game over.
-- **Leaderboard & Anti-Cheat Architecture**: Clean `LeaderboardService` contract (`getDaily`, `getLeaderboard`, `submitScore`) backed by a working `localStorage` mock + seeded Redditors and server-parity DPS / clear-time validation, ready to wire into **Supabase** or **Devvit Express + Redis**.
+> *Trapped in a dream on the back of a dragon, you must defeat the legends of ancient mythology to wake up — a new day, a new culture to explore, and a new warrior to defeat.*
 
 ---
 
-## The 7 Daily Bosses
+## 🎮 How to Play
 
-| # | Boss | Title | Theme |
-|---|---|---|---|
-| 1 | **Pharaoh Pillar** | Sovereign of Shifting Sands | Sunlit Dune Ruins |
-| 2 | **Baron von Zeppelin** | Ace of the Brass Skies | Crimson Cloud Armada |
-| 3 | **Prof. Tick-Tock** | Grand Horologist of Doom | Victorian Belfry Sky |
-| 4 | **El Saguaro Kid** | Outlaw of Red Rock Canyon | Red Rock Badlands |
-| 5 | **Maestro Kraken** | Phantom of the Brass Deep | Midnight Jazz Harbor |
-| 6 | **Chef Vesuvio** | Maestro of the Magma Kitchen | Caldera Kitchen |
-| 7 | **Monsieur Lune** | Trickster of the Velvet Sky | Starlight Big-Top |
-
----
-
-## Controls
-
-- **Move (Desktop)**: `W A S D` or `Arrow Keys` (smooth 8-directional flight)
-- **Move (Mobile / Mouse)**: Touch-drag or click-drag directly on the canvas (with comfortable thumb offset on touch screens)
-- **Fire**: Auto-fire enabled during flight (`Space` also supported)
-- **Super Blast (5-Segment Meter)**: `Shift`, `E`, or tap the on-screen **SUPER BLAST** button when fully charged
-- **Pause**: `Esc` or `P`
+- **Move (PC):** `WASD` / `Arrow Keys`, or click-and-drag with your mouse.
+- **Move (Mobile):** 1:1 relative thumb drag anywhere on screen (including the dedicated lower **Touch & Drag Pad** in portrait mode so your thumb never covers the action).
+- **Attack:** **Auto-Fire is always ON** — aim at the glowing blue **Head Weak Point** for **1.5× Crit damage** and faster Super charge.
+- **Break Glowing Blocks:** Shatter destructible pillar blocks for a **15% chance** to drop power-up orbs:
+  - **SPREAD:** 3-way fan fire
+  - **OVERDRIVE:** 2× fire rate & faster projectiles
+  - **SHIELD (Aegis):** Absorbs 1 hit with brief invulnerability frames
+  - **REPAIR:** Restores `+1 HP` (or `+35% Super` if at full HP)
+- **Super Blast:** When all 5 Super segments fill, press `Shift` / `E` on PC or tap **⚡ SUPER BLAST** with your right thumb on mobile to fire a piercing Mega-Beam.
+- **Pause / Mute:** `Esc` or `P` to pause, `M` to toggle mute.
 
 ---
 
-## Project Structure
+## 🗓️ 5-Day Mythological Boss Cycle
 
-```text
-src/
-├── game/
-│   ├── types.ts            # Entities, boss configs, modes, HUD snapshots & API contracts
-│   ├── dailyScheduler.ts   # Deterministic UTC ISO-week non-repeating 7-boss scheduler
-│   ├── bosses.ts           # Data-driven configs & palettes for all 7 bosses
-│   ├── audio.ts            # Procedural Web Audio API retro SFX synthesizer
-│   ├── renderer.ts         # 1930s cartoon Canvas 2D renderer & parallax engine
-│   └── engine.ts           # Fixed-timestep 60fps loop, object pools & collision system
-├── services/
-│   └── leaderboard.ts      # LeaderboardService interface, LocalMock & API client + anti-cheat
-├── components/
-│   ├── GameCanvas.tsx      # Responsive 16:9 canvas + keyboard & touch-drag input handler
-│   ├── HudOverlay.tsx      # HP, 5-segment Super Meter, Boss HP / Fury Score & pause menu
-│   ├── ModeSelectMenu.tsx  # Daily boss spotlight, weekly rotation tracker & Dev boss switcher
-│   ├── GameOverModal.tsx   # Post-run telemetry, Reddit handle score post & mini leaderboard
-│   └── LeaderboardModal.tsx# Tabbed daily rankings (Boss Hunt time & Endless Fury damage)
-├── App.tsx                 # Top-level view state & viewport framing
-└── main.tsx                # Application entry point
-```
+Every UTC day features a globally synchronized boss across a **5-day cycle**:
+- **Days 1–4:** Deterministic shuffle of all **4 two-phase bosses** with zero repeats per cycle.
+- **Day 5 (Wildcard):** **Player's Choice Day** — pick any of the 4 mythological legends for a rematch and compete across all 4 boss leaderboards!
+
+### The 4 Mythological Bosses (15,000 Total HP · 2 Phases Each)
+1. **Pharaoh Pillar** *(Egyptian — Sunlit Dune Ruins)*: Sand obelisks, Khopesh volleys, homing Rocket Hands, and a Solar Awakening Phase 2 (`5,000 HP → 10,000 HP`) with a moving personal Sun Ray.
+2. **Kitsune** *(Japanese — Moonlit Pine Shrine)*: Torii shrine gates, Tracking Small Moons, Wolf Bite, and a 9-Tailed Spirit Awakening with shootable tail-tip spirit orbs and Sequential Orb Lasers.
+3. **Poseidon** *(Greek — Sunken Atlantis Abyss)*: Subaquatic buoyancy physics, Splitting Boomerang Trident, Diagonal Fish Swarms, Earthshaker Falling Ruins, Riptide Jets, and *Wrath of the Aegean* Phase 2.
+4. **Thor** *(Norse — Storm Over Asgard)*: Articulated shoulder-arm Mjölnir Boomerang Throws, Skyfall Thunderbolts, advancing Storm Orb Shield Walls, Phase 2 Lightning Spears, and a Mjölnir-guided Bifrost Prismatic Beam.
 
 ---
 
-## Getting Started
+## 🏆 Two Modes & Native Reddit Features
 
-### Prerequisites
-- Node.js 20+ (tested on Node 22 LTS)
+- **Boss Hunt (Speedrun):** Defeat both phases (`5,000 HP` + `10,000 HP`) as fast as possible.
+- **Endless Fury (High Score):** Immortal boss with difficulty escalating every 15 seconds — deal maximum damage before your 3 HP runs out.
+- **Shared Devvit Redis Leaderboards:** Live subreddit-wide daily leaderboards with server-side anti-cheat validation and Snoovatar avatars.
+- **Automatic Reddit Identity & Daily Streaks:** Signed-in Redditors automatically save runs under their real `u/username`, build persistent UTC **Daily Streaks**, and contribute to the subreddit's live daily boss-slay counter.
+- **One-Click Share to Comments:** Post a crisp, spoiler-free daily result card directly to the Reddit post comments (or copy to clipboard).
 
-### Run Locally
+---
 
+## 🛠️ Tech Stack & Devvit Architecture
+
+- **Client:** React 19, TypeScript, Tailwind CSS v4, custom Canvas 2D renderer with multi-layer parallax, Web Audio API + custom SFX, self-hosted `.woff2` fonts (100% Devvit CSP compliant).
+- **Devvit Server (`src/server/index.ts`):** `@devvit/server`, `@devvit/reddit`, `@devvit/redis`
+  - `POST /internal/triggers/on-app-install` & `POST /internal/menu/post-create` — interactive custom post creation
+  - `GET /api/me` — authenticated Reddit username, cached Snoovatar, daily streak, and community slay stats
+  - `GET /api/leaderboard` & `POST /api/score` — Redis sorted-set daily leaderboards + server-side validation
+  - `POST /api/share` — posts formatted daily score card directly to post comments (`runAs: 'USER'`)
+
+### Commands
 ```bash
 npm install
-npm run dev
+npm run dev             # Local Vite dev server
+npm run build:devvit    # Typecheck + Vite client build + minified Devvit server bundle
+npm run devvit:login    # Authenticate Devvit CLI with Reddit
+npm run devvit:playtest # Live playtest in your private test subreddit
+npm run devvit:upload   # Build & upload a new version to Reddit
 ```
-
-Open `http://localhost:5173/` in your browser. Click the **Dev** button in the top-right corner of the title screen to switch between all 7 bosses during development.
-
-### Typecheck & Production Build
-
-```bash
-npm run typecheck
-npm run build
-```
-
----
-
-## Roadmap
-
-- [ ] **Pharaoh Pillar Vertical Slice**: Boss-specific obstacle director, shootable floating stone hands, and orbiting Ankh hazards
-- [ ] **Risk-Reward Paths**: Dual-lane pillars with destructible Relic Blocks granting power-ups (+HP/Shield, Overdrive Twin-Shot, 2x Multiplier, Super Surge)
-- [ ] **Dynamic 3-Phase Backgrounds**: Smooth Noon → Crimson Sandstorm → Solar Eclipse transitions during the fight
-- [ ] **Custom Sprite Pipeline & Expanded SFX**: 1930s cartoon sprite sheets + rich interaction audio cues
-- [ ] **Supabase Leaderboard Backend**: Persistent Postgres rankings with server-side RPC anti-cheat validation

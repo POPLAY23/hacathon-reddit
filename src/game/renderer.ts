@@ -540,6 +540,135 @@ export class CartoonRenderer {
     }
   }
 
+  /**
+   * Paints a seamless full-bleed themed sky & ground backdrop across the entire viewport
+   * so there is NEVER an empty dark-brown letterbox area on portrait mobile or ultrawide PC.
+   */
+  public renderFullBleedBackdrop(
+    ctx: CanvasRenderingContext2D,
+    cssW: number,
+    cssH: number,
+    cfg: BossConfig,
+    time: number,
+    offsetY: number,
+    arenaH: number
+  ): void {
+    const p = cfg.palette;
+    const arenaBottom = offsetY + arenaH;
+
+    ctx.save();
+    // 1. Full-bleed sky-to-ground gradient matching the active boss's exact palette
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, cssH);
+    bgGrad.addColorStop(0, p.skyTop);
+    bgGrad.addColorStop(Math.max(0.05, Math.min(0.45, offsetY / Math.max(1, cssH))), p.skyMid);
+    bgGrad.addColorStop(Math.max(0.5, Math.min(0.88, arenaBottom / Math.max(1, cssH))), p.groundTop);
+    bgGrad.addColorStop(1, p.groundBottom);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // 2. If the boss has a custom background painting, softly fill the full viewport behind the arena
+    const bgImg =
+      cfg.slug === 'poseidon'
+        ? this.poseidonBgImage
+        : cfg.slug === 'thor'
+          ? this.thorBgImage
+          : cfg.slug === 'kitsune'
+            ? this.kitsuneBgImage
+            : null;
+    if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
+      const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
+      const viewAspect = cssW / Math.max(1, cssH);
+      let drawW = cssW;
+      let drawH = cssH;
+      if (imgAspect > viewAspect) {
+        drawH = cssH;
+        drawW = cssH * imgAspect;
+      } else {
+        drawW = cssW;
+        drawH = cssW / imgAspect;
+      }
+      const dx = (cssW - drawW) * 0.5;
+      const dy = (cssH - drawH) * 0.5;
+      ctx.save();
+      ctx.globalAlpha = 0.52;
+      ctx.drawImage(bgImg, dx, dy, drawW, drawH);
+      ctx.restore();
+
+      // Atmospheric depth tint above & below the arena so HUD & joystick pop cleanly
+      const overlayGrad = ctx.createLinearGradient(0, 0, 0, cssH);
+      overlayGrad.addColorStop(0, 'rgba(6, 12, 22, 0.42)');
+      overlayGrad.addColorStop(0.5, 'rgba(6, 12, 22, 0.10)');
+      overlayGrad.addColorStop(1, 'rgba(6, 12, 22, 0.52)');
+      ctx.fillStyle = overlayGrad;
+      ctx.fillRect(0, 0, cssW, cssH);
+    }
+
+    // 3. Subtle living ambient atmosphere (bubbles / snow / embers) in extended portrait areas
+    if (offsetY > 12) {
+      ctx.save();
+      const count = 16;
+      for (let i = 0; i < count; i++) {
+        const seed = i * 97.3 + 13;
+        const px = (((seed * 19.7 + time * (cfg.slug === 'thor' ? -28 : -10)) % cssW) + cssW) % cssW;
+        const speedY = cfg.slug === 'poseidon' ? -22 : cfg.slug === 'thor' ? 34 : -14;
+        const py = (((seed * 31.1 + time * speedY) % cssH) + cssH) % cssH;
+        if (py > offsetY + 6 && py < arenaBottom - 6) continue;
+        const r = 1.6 + (i % 3) * 1.1;
+        ctx.globalAlpha = 0.3 + 0.18 * Math.sin(time * 2.4 + i);
+        ctx.fillStyle =
+          cfg.slug === 'poseidon'
+            ? '#8ff6ff'
+            : cfg.slug === 'thor'
+              ? '#e6f7ff'
+              : cfg.slug === 'kitsune'
+                ? '#ff9de8'
+                : '#ffe58f';
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Soft edge feathering when the 16:9 combat arena sits inside a taller portrait viewport.
+   */
+  public renderArenaSeamBlend(
+    ctx: CanvasRenderingContext2D,
+    cssW: number,
+    cssH: number,
+    cfg: BossConfig,
+    offsetY: number,
+    arenaH: number
+  ): void {
+    if (offsetY <= 4) return;
+    const p = cfg.palette;
+    const arenaBottom = offsetY + arenaH;
+    const feather = Math.min(28, offsetY * 0.45);
+    ctx.save();
+    ctx.fillStyle = p.ink;
+    ctx.globalAlpha = 0.48;
+    ctx.fillRect(0, offsetY - 1.5, cssW, 2.5);
+    ctx.fillRect(0, arenaBottom - 1, cssW, 2.5);
+
+    const topFade = ctx.createLinearGradient(0, offsetY - feather, 0, offsetY);
+    topFade.addColorStop(0, 'rgba(0,0,0,0)');
+    topFade.addColorStop(1, 'rgba(0,0,0,0.24)');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = topFade;
+    ctx.fillRect(0, offsetY - feather, cssW, feather);
+
+    const botFade = ctx.createLinearGradient(0, arenaBottom, 0, Math.min(cssH, arenaBottom + feather));
+    botFade.addColorStop(0, 'rgba(0,0,0,0.28)');
+    botFade.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = botFade;
+    ctx.fillRect(0, arenaBottom, cssW, feather);
+    ctx.restore();
+  }
+
   public render(ctx: CanvasRenderingContext2D, state: RenderContextState): void {
     const { boss, player } = state;
     const palette = boss.config.palette;
@@ -11486,10 +11615,10 @@ export class CartoonRenderer {
     const speckY = ((Math.floor(time * 24) * 197) % VIRTUAL_HEIGHT);
     ctx.fillRect(speckX, speckY, 2, 2);
 
-    // Bold comic panel inner frame
-    ctx.strokeStyle = '#1b110a';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(3, 3, VIRTUAL_WIDTH - 6, VIRTUAL_HEIGHT - 6);
+    // Subtle comic panel border (thin edge so full-bleed mobile viewport blends cleanly)
+    ctx.strokeStyle = 'rgba(27, 17, 10, 0.48)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(1.5, 1.5, VIRTUAL_WIDTH - 3, VIRTUAL_HEIGHT - 3);
     ctx.restore();
   }
 }

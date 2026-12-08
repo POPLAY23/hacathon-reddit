@@ -24,10 +24,11 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
       onPointerDown={stopCanvasEvent}
       onPointerMove={stopCanvasEvent}
       onPointerUp={stopCanvasEvent}
+      onPointerCancel={stopCanvasEvent}
       onMouseDown={stopCanvasEvent}
       onTouchStart={stopCanvasEvent}
       onClick={stopCanvasEvent}
-      className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 rounded-full border-2 border-[#f5c76b]/55 bg-[#1b110a]/85 px-2.5 py-1.5 shadow-[0_3px_0_#1b110a] backdrop-blur-[2px] select-none"
+      className="pointer-events-auto flex items-center gap-1 sm:gap-2 rounded-full border-2 border-[#f5c76b]/55 bg-[#1b110a]/85 px-1.5 sm:px-2.5 py-1 sm:py-1.5 shadow-[0_3px_0_#1b110a] backdrop-blur-[2px] select-none"
     >
       <button
         type="button"
@@ -38,7 +39,7 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
         }}
         title={muted || volume === 0 ? 'Unmute Audio' : 'Mute Audio'}
         aria-label={muted || volume === 0 ? 'Unmute Audio' : 'Mute Audio'}
-        className="flex h-6 w-6 items-center justify-center rounded-full text-[#ffd875] transition hover:bg-[#f5c76b]/20 hover:text-[#fff2b2] active:scale-95 cursor-pointer"
+        className="flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded-full text-[#ffd875] transition hover:bg-[#f5c76b]/20 hover:text-[#fff2b2] active:scale-95 cursor-pointer"
       >
         {effectiveVolume === 0 ? (
           <svg viewBox="0 0 24 24" className="h-4 w-4 sm:h-4.5 sm:w-4.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -82,7 +83,7 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
         style={{
           background: `linear-gradient(to right, #f5b038 0%, #ffe066 ${effectiveVolume}%, rgba(255, 232, 179, 0.2) ${effectiveVolume}%, rgba(255, 232, 179, 0.2) 100%)`,
         }}
-        className="volume-slider w-16 sm:w-20 cursor-pointer appearance-none rounded-full h-1.5 outline-none"
+        className="volume-slider hidden sm:block w-16 md:w-20 cursor-pointer appearance-none rounded-full h-1.5 outline-none"
       />
 
       <span className="hidden sm:inline-block w-7 text-right text-[10px] font-bold tabular-nums text-[#ffe5a8]/90">

@@ -30,8 +30,10 @@
     "onAppInstall": "/internal/triggers/on-app-install"
   },
   "permissions": {
+    "redis": true,
     "reddit": {
-      "enable": true
+      "enable": true,
+      "asUser": ["SUBMIT_COMMENT"]
     }
   },
   "scripts": {

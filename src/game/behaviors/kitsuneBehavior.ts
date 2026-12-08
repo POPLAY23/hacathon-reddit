@@ -319,6 +319,10 @@ export class KitsuneBehavior {
     return this.state === 'PHASE_2';
   }
 
+  public isBusyWithAttack(): boolean {
+    return this.moonCastActive || this.orbAttackActive || this.bitePhase !== 'idle';
+  }
+
   public getBossScale(): number {
     return this.bossScale;
   }
@@ -842,8 +846,15 @@ export class KitsuneBehavior {
         activeOrb.state = 'idle';
         activeOrb.stateProgress = 0;
         this.orbSequenceStep += 1;
-        this.orbStepPhase = 'gap';
-        this.orbStepTimer = 0;
+        if (this.orbSequenceStep >= totalShots) {
+          this.orbAttackActive = false;
+          this.orbSequenceStep = 0;
+          this.orbStepTimer = 0;
+          this.orbAttackCooldown = 4.2;
+        } else {
+          this.orbStepPhase = 'gap';
+          this.orbStepTimer = 0;
+        }
         return;
       }
 
@@ -1062,7 +1073,7 @@ export class KitsuneBehavior {
       this.biteJawX = boss.x + (-152 + this.biteLungeX) * this.bossScale;
       this.biteJawY = boss.y - 78 * this.bossScale;
 
-      if (!this.biteDealtHit) {
+      if (!this.biteDealtHit && player.invulnTimer <= 0 && player.superActiveTimer <= 0) {
         const dist = Math.hypot(player.x - this.biteJawX, player.y - this.biteJawY);
         if (dist <= 96 + player.radius) {
           this.biteDealtHit = true;

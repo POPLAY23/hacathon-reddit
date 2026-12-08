@@ -5,7 +5,6 @@ import { HudOverlay } from './components/HudOverlay';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { ModeSelectMenu } from './components/ModeSelectMenu';
 import { retroAudio } from './game/audio';
-import { BOSS_CONFIGS } from './game/bosses';
 import { getDailySchedule } from './game/dailyScheduler';
 import { GameEngine } from './game/engine';
 import {
@@ -14,12 +13,14 @@ import {
   EngineStateSnapshot,
   GameMode,
   PLAYER_MAX_HP,
+  PlayerProfileInfo,
   POWERUP_OVERDRIVE_DURATION,
   POWERUP_SHIELD_DURATION,
   POWERUP_SPREAD_DURATION,
   RunResult,
   SUPER_MAX_CHARGE,
 } from './game/types';
+import { leaderboardService } from './services/leaderboard';
 
 type ScreenView = 'menu' | 'playing' | 'gameover';
 
@@ -53,6 +54,19 @@ const INITIAL_HUD: EngineStateSnapshot = {
   shieldMaxDuration: POWERUP_SHIELD_DURATION,
 };
 
+const INITIAL_PROFILE: PlayerProfileInfo = {
+  username: null,
+  displayName: 'Dragon Rider',
+  authenticated: false,
+  currentStreak: 0,
+  bestStreak: 0,
+  slainToday: false,
+  totalSlays: 0,
+  communitySlaysToday: 0,
+  communityPlaysToday: 0,
+  source: 'devvit-redis',
+};
+
 export const App: React.FC = () => {
   const [schedule, setSchedule] = useState<DailyScheduleInfo>(() => getDailySchedule());
   const [devBossOverride, setDevBossOverride] = useState<BossId | null>(null);
@@ -77,20 +91,35 @@ export const App: React.FC = () => {
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [volume, setVolume] = useState(() => retroAudio.getVolume());
   const [muted, setMuted] = useState(() => retroAudio.isMuted());
-  const [username, setUsername] = useState<string>(() => {
+  const [profile, setProfile] = useState<PlayerProfileInfo>(INITIAL_PROFILE);
+  const [localFallbackName, setLocalFallbackName] = useState<string>(() => {
     try {
-      return localStorage.getItem('dbb_username') || 'u/AcePilot';
+      return localStorage.getItem('dbb_username') || 'u/DragonRider';
     } catch {
-      return 'u/AcePilot';
+      return 'u/DragonRider';
     }
   });
 
   const engineRef = useRef<GameEngine | null>(null);
 
-  const isChoiceDayActive = simulateDay5 || (schedule.isPlayerChoiceDay && devBossOverride === null);
+  const isChoiceDayActive =
+    (import.meta.env.DEV && simulateDay5) || (schedule.isPlayerChoiceDay && devBossOverride === null);
   const activeBossId: BossId = isChoiceDayActive
     ? day5ChosenBossId
-    : (devBossOverride ?? schedule.todayBossId);
+    : (import.meta.env.DEV ? (devBossOverride ?? schedule.todayBossId) : schedule.todayBossId);
+
+  const refreshProfile = useCallback(
+    (bossId: BossId, dateKey: string) => {
+      leaderboardService.getProfile(bossId, dateKey).then((next) => {
+        setProfile(next);
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    refreshProfile(activeBossId, schedule.dateKey);
+  }, [activeBossId, schedule.dateKey, refreshProfile]);
 
   const handleChooseDay5Boss = useCallback(
     (bossId: BossId) => {
@@ -148,20 +177,20 @@ export const App: React.FC = () => {
     setRunNonce((n) => n + 1);
   }, []);
 
-  const handleExitMenu = useCallback(() => {
-    retroAudio.playUiClick();
-    setScreen('menu');
-  }, []);
-
-  const handleNextBoss = useCallback(() => {
+  const handleTryEndless = useCallback(() => {
     retroAudio.unlock();
     retroAudio.playUiClick();
-    const nextId = (((activeBossId + 1) % BOSS_CONFIGS.length) as BossId);
-    setDevBossOverride(nextId);
+    setMode('endless_fury');
     setLastResult(null);
     setScreen('playing');
     setRunNonce((n) => n + 1);
-  }, [activeBossId]);
+  }, []);
+
+  const handleExitMenu = useCallback(() => {
+    retroAudio.playUiClick();
+    setScreen('menu');
+    refreshProfile(activeBossId, schedule.dateKey);
+  }, [activeBossId, schedule.dateKey, refreshProfile]);
 
   const handleRunComplete = useCallback((result: RunResult) => {
     setLastResult(result);
@@ -169,7 +198,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleUsernameChange = useCallback((nextName: string) => {
-    setUsername(nextName);
+    setLocalFallbackName(nextName);
     try {
       localStorage.setItem('dbb_username', nextName);
     } catch {
@@ -177,97 +206,101 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const handleProfilePatch = useCallback((patch: Partial<PlayerProfileInfo>) => {
+    setProfile((prev) => ({ ...prev, ...patch }));
+  }, []);
+
   return (
-    <main className="flex h-screen w-screen items-center justify-center bg-[#140e0a] overflow-hidden">
-      {/* 16:9 Responsive Viewport Frame (scales to fill without stretching) */}
-      <div
-        className="relative aspect-video max-h-full overflow-hidden bg-[#24160e]"
-        style={{
-          width: 'min(100vw, calc(100vh * 16 / 9))',
-        }}
-      >
-        <GameCanvas
-          active={screen === 'playing'}
-          preview={screen === 'menu'}
-          mode={mode}
-          bossId={activeBossId}
-          runNonce={runNonce}
-          onHudUpdate={setHud}
-          onRunComplete={handleRunComplete}
-          onEngineReady={handleEngineReady}
-        />
+    <main className="safe-area-pad relative flex h-[100dvh] w-[100dvw] items-center justify-center bg-[#140e0a] overflow-hidden">
+      {/* Full-viewport stage wrapper: 16:9 canvas centered + full-screen touch drag support on portrait mobile */}
+      <GameCanvas
+        active={screen === 'playing'}
+        preview={screen === 'menu'}
+        mode={mode}
+        bossId={activeBossId}
+        runNonce={runNonce}
+        onHudUpdate={setHud}
+        onRunComplete={handleRunComplete}
+        onEngineReady={handleEngineReady}
+        onToggleMute={handleToggleMute}
+      />
 
-        {screen === 'menu' && (
-          <ModeSelectMenu
-            schedule={schedule}
-            selectedBossId={activeBossId}
-            isDevOverride={devBossOverride !== null || simulateDay5}
-            isChoiceDayActive={isChoiceDayActive}
-            simulateDay5={simulateDay5}
-            volume={volume}
-            muted={muted}
-            onStartMode={handleStartMode}
-            onOpenLeaderboard={() => {
-              retroAudio.playUiClick();
-              setLeaderboardOpen(true);
-            }}
-            onVolumeChange={handleVolumeChange}
-            onToggleMute={handleToggleMute}
-            onChooseDay5Boss={handleChooseDay5Boss}
-            onToggleSimulateDay5={() => {
-              retroAudio.playUiClick();
-              setDevBossOverride(null);
-              setSimulateDay5((v) => !v);
-            }}
-            onSelectDevBoss={(bId) => {
-              retroAudio.playUiClick();
-              setSimulateDay5(false);
-              setDevBossOverride(bId);
-            }}
-          />
-        )}
-
-        {screen === 'playing' && (
-          <HudOverlay
-            hud={hud}
-            volume={volume}
-            muted={muted}
-            onVolumeChange={handleVolumeChange}
-            onToggleMute={handleToggleMute}
-            onPause={() => engineRef.current?.pause()}
-            onResume={() => engineRef.current?.resume()}
-            onRestart={handleRestart}
-            onExitMenu={handleExitMenu}
-            onTriggerSuper={() => engineRef.current?.triggerSuper()}
-          />
-        )}
-
-        {screen === 'gameover' && lastResult && (
-          <GameOverModal
-            result={lastResult}
-            username={username}
-            onChangeUsername={handleUsernameChange}
-            onPlayAgain={handleRestart}
-            onNextBoss={lastResult.won && lastResult.mode === 'boss_hunt' ? handleNextBoss : undefined}
-            onOpenFullLeaderboard={() => {
-              retroAudio.playUiClick();
-              setLeaderboardOpen(true);
-            }}
-            onExitMenu={handleExitMenu}
-          />
-        )}
-
-        <LeaderboardModal
-          open={leaderboardOpen}
-          bossId={activeBossId}
-          dateKey={schedule.dateKey}
-          initialMode={mode}
-          onClose={() => {
+      {/* Full-viewport adaptive overlays: fills mobile portrait cleanly & centers comfortably on PC */}
+      {screen === 'menu' && (
+        <ModeSelectMenu
+          schedule={schedule}
+          profile={profile}
+          selectedBossId={activeBossId}
+          isDevOverride={import.meta.env.DEV && (devBossOverride !== null || simulateDay5)}
+          isChoiceDayActive={isChoiceDayActive}
+          simulateDay5={import.meta.env.DEV && simulateDay5}
+          volume={volume}
+          muted={muted}
+          onStartMode={handleStartMode}
+          onOpenLeaderboard={() => {
             retroAudio.playUiClick();
-            setLeaderboardOpen(false);
+            setLeaderboardOpen(true);
+          }}
+          onVolumeChange={handleVolumeChange}
+          onToggleMute={handleToggleMute}
+          onChooseDay5Boss={handleChooseDay5Boss}
+          onToggleSimulateDay5={() => {
+            retroAudio.playUiClick();
+            setDevBossOverride(null);
+            setSimulateDay5((v) => !v);
+          }}
+          onSelectDevBoss={(bId) => {
+            retroAudio.playUiClick();
+            setSimulateDay5(false);
+            setDevBossOverride(bId);
           }}
         />
-      </div>
+      )}
+
+      {screen === 'playing' && (
+        <HudOverlay
+          hud={hud}
+          volume={volume}
+          muted={muted}
+          onVolumeChange={handleVolumeChange}
+          onToggleMute={handleToggleMute}
+          onPause={() => engineRef.current?.pause()}
+          onResume={() => engineRef.current?.resume()}
+          onRestart={handleRestart}
+          onExitMenu={handleExitMenu}
+          onTriggerSuper={() => engineRef.current?.triggerSuper()}
+        />
+      )}
+
+      {screen === 'gameover' && lastResult && (
+        <GameOverModal
+          result={lastResult}
+          schedule={schedule}
+          profile={profile}
+          localUsername={localFallbackName}
+          onChangeLocalUsername={handleUsernameChange}
+          onProfilePatch={handleProfilePatch}
+          onPlayAgain={handleRestart}
+          onTryEndless={lastResult.won && lastResult.mode === 'boss_hunt' ? handleTryEndless : undefined}
+          onOpenFullLeaderboard={() => {
+            retroAudio.playUiClick();
+            setLeaderboardOpen(true);
+          }}
+          onExitMenu={handleExitMenu}
+        />
+      )}
+
+      <LeaderboardModal
+        open={leaderboardOpen}
+        bossId={activeBossId}
+        dateKey={schedule.dateKey}
+        initialMode={mode}
+        allowBossSwitch={isChoiceDayActive}
+        onClose={() => {
+          retroAudio.playUiClick();
+          setLeaderboardOpen(false);
+        }}
+      />
     </main>
   );
 };

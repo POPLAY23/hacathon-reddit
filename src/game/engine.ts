@@ -72,7 +72,10 @@ const SUPER_DURATION = 1.15;
 const SUPER_TICK_INTERVAL = 0.085;
 const SUPER_TICK_DAMAGE = 28; // ~364 dmg total over 1.15s burst
 const PLAY_FLOOR_Y = VIRTUAL_HEIGHT - 44;
-const POWERUP_DROP_CHANCE = 0.2;
+const POWERUP_DROP_CHANCE = 0.15;
+const MIN_OBELISK_GAP = 132;
+const MIN_OPEN_GAP_WITH_RELIC = 96;
+const MIN_PILLAR_HORIZONTAL_SPACING = 150;
 const POWERUP_ORB_SPEED = 110;
 const POWERUP_ORB_BOB_AMP = 12;
 const POWERUP_ORB_BOB_FREQ = 4.2;
@@ -100,6 +103,14 @@ export interface EngineCallbacks {
 
 export class GameEngine {
   private ctx: CanvasRenderingContext2D;
+  private viewportLayout = {
+    cssW: VIRTUAL_WIDTH,
+    cssH: VIRTUAL_HEIGHT,
+    dpr: 1,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+  };
   private renderer = new CartoonRenderer();
   private callbacks: EngineCallbacks;
 
@@ -162,6 +173,8 @@ export class GameEngine {
     pointerActive: false,
     pointerTargetX: 160,
     pointerTargetY: VIRTUAL_HEIGHT / 2,
+    joyX: 0,
+    joyY: 0,
   };
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks, initialBossId: BossId = 0) {
@@ -227,6 +240,41 @@ export class GameEngine {
       (this.isPoseidonBoss() && this.poseidonBehavior.isAwakening()) ||
       (this.isThorBoss() && this.thorBehavior.isTransitioning())
     );
+  }
+
+  private isBossInvulnerable(): boolean {
+    const b = this.boss;
+    if (b.defeated || this.isBossPhaseTransitionActive()) return true;
+    if (this.isPoseidonBoss() && this.poseidonBehavior.isEntering()) return true;
+    const bossScale = this.getBossScale();
+    const leftEdge = b.x - b.config.bodyHitbox.width * 0.5 * bossScale;
+    return leftEdge >= VIRTUAL_WIDTH;
+  }
+
+  public isPaused(): boolean {
+    return this.phase === 'paused';
+  }
+
+  public getPlayerPosition(): { x: number; y: number } {
+    return { x: this.player.x, y: this.player.y };
+  }
+
+  public setViewportLayout(layout: {
+    cssW: number;
+    cssH: number;
+    dpr: number;
+    scale: number;
+    offsetX: number;
+    offsetY: number;
+  }): void {
+    this.viewportLayout = {
+      cssW: Math.max(1, layout.cssW),
+      cssH: Math.max(1, layout.cssH),
+      dpr: Math.max(1, Math.min(2, layout.dpr)),
+      scale: Math.max(0.1, layout.scale),
+      offsetX: layout.offsetX,
+      offsetY: layout.offsetY,
+    };
   }
 
   /**
@@ -357,28 +405,7 @@ export class GameEngine {
       onTailTipDestroyed: (bonusDamage, superCharge) => {
         retroAudio.playKitsuneBurst();
         this.addSuperCharge(superCharge);
-        if (!this.boss.defeated && !this.isBossPhaseTransitionActive()) {
-          this.boss.totalDamageTaken += bonusDamage;
-          this.comboCount += 1;
-          if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
-          this.comboTimer = 2.6;
-          if (!this.boss.immortal) {
-            this.boss.hp = Math.max(0, this.boss.hp - bonusDamage);
-            if (this.boss.hp <= 0) {
-              this.boss.defeated = true;
-              this.boss.defeatTimer = 1.45;
-              this.requestBossPose('roar', 1.5, true);
-              this.clearHostileHazards();
-              this.bannerText = 'A KNOCKOUT!';
-              this.bannerTimer = 1.45;
-              this.flashAlpha = 0.55;
-              this.addShake(16);
-              retroAudio.playBossDefeat();
-              this.spawnExplosion(this.boss.x, this.boss.y, '#ff8ae2', 32);
-            }
-          }
-          this.emitHudSnapshot();
-        }
+        this.applyBossBonusDamage(bonusDamage, '#ff8ae2');
       },
       onBiteTelegraph: () => {
         retroAudio.playKitsuneBiteTelegraph();
@@ -451,6 +478,7 @@ export class GameEngine {
       },
       onPhase2Complete: () => {
         this.boss.phase = 2;
+        this.boss.isTransitioning = false;
         this.boss.enraged = true;
         if (!this.boss.immortal) {
           this.boss.maxHp = THOR_PHASE2_HP;
@@ -496,31 +524,7 @@ export class GameEngine {
       onStormOrbDestroyed: (bonusDamage, superCharge) => {
         retroAudio.playThorStormOrbShatter();
         this.addSuperCharge(superCharge);
-        if (!this.boss.defeated && !this.isBossPhaseTransitionActive()) {
-          this.boss.totalDamageTaken += bonusDamage;
-          this.comboCount += 1;
-          if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
-          this.comboTimer = 2.6;
-          if (!this.boss.immortal) {
-            this.boss.hp = Math.max(0, this.boss.hp - bonusDamage);
-          }
-          if (this.checkBossPhase2Trigger()) {
-            return;
-          }
-          if (!this.boss.immortal && this.boss.hp <= 0) {
-            this.boss.defeated = true;
-            this.boss.defeatTimer = 1.45;
-            this.requestBossPose('roar', 1.5, true);
-            this.clearHostileHazards();
-            this.bannerText = 'A KNOCKOUT!';
-            this.bannerTimer = 1.45;
-            this.flashAlpha = 0.55;
-            this.addShake(16);
-            retroAudio.playBossDefeat();
-            this.spawnExplosion(this.boss.x, this.boss.y, '#6cf4ff', 32);
-          }
-          this.emitHudSnapshot();
-        }
+        this.applyBossBonusDamage(bonusDamage, '#6cf4ff');
       },
       onStormShieldBlock: () => {
         retroAudio.playThorShieldBlock();
@@ -703,33 +707,7 @@ export class GameEngine {
       onRocketDestroyed: (bonusDamage, superCharge) => {
         retroAudio.playRocketDestroy();
         this.addSuperCharge(superCharge);
-        if (!this.boss.defeated && !this.isBossPhaseTransitionActive()) {
-          this.boss.totalDamageTaken += bonusDamage;
-          this.comboCount += 1;
-          if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
-          this.comboTimer = 2.6;
-          if (!this.boss.immortal) {
-            this.boss.hp = Math.max(0, this.boss.hp - bonusDamage);
-          }
-          this.checkPharaohPhase1Taunt();
-          if (this.checkBossPhase2Trigger()) {
-            return;
-          }
-          if (!this.boss.immortal && this.boss.hp <= 0) {
-            this.boss.defeated = true;
-            this.boss.defeatTimer = 1.45;
-            this.requestBossPose('roar', 1.5, true);
-            this.clearHostileHazards();
-            this.bannerText = 'A KNOCKOUT!';
-            this.bannerTimer = 1.45;
-            this.flashAlpha = 0.55;
-            this.addShake(16);
-            retroAudio.playPharaohRoar('defeat');
-            retroAudio.playBossDefeat();
-            this.spawnExplosion(this.boss.x, this.boss.y, '#ffe55c', 32);
-          }
-          this.emitHudSnapshot();
-        }
+        this.applyBossBonusDamage(bonusDamage, '#ffe55c');
       },
     };
   }
@@ -922,6 +900,8 @@ export class GameEngine {
     this.input.fire = false;
     this.input.superPressed = false;
     this.input.pointerActive = false;
+    this.input.joyX = 0;
+    this.input.joyY = 0;
   }
 
   public resetFrameClock(): void {
@@ -1069,6 +1049,7 @@ export class GameEngine {
     if (this.destroyed) return;
     if (this.phase === 'paused') {
       this.phase = 'playing';
+      this.resetInput();
       this.lastFrameTime = performance.now();
       this.accumulator = 0;
       retroAudio.setWindPaused(false);
@@ -1091,7 +1072,7 @@ export class GameEngine {
   }
 
   public triggerSuper(): void {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.isBossInvulnerable()) return;
     if (this.player.superCharge >= SUPER_MAX_CHARGE && this.player.superActiveTimer <= 0) {
       this.activateSuper();
     }
@@ -1216,9 +1197,11 @@ export class GameEngine {
       return;
     }
 
-    // Handle mid-fight boss phase transitions (Pharaoh Solar Absorption, Kitsune Lunar Transition & Poseidon Abyss Awakening)
+    // Handle mid-fight boss phase transitions (Pharaoh Solar Absorption, Kitsune Lunar Transition, Poseidon Abyss Awakening & Thor Storm Awakening)
     if (this.isBossPhaseTransitionActive()) {
       this.boss.animTime += dt;
+      // Discard Super presses during invulnerable transitions so Super never misfires or wastes charge
+      this.input.superPressed = false;
 
       if (this.isKitsuneBoss() && this.kitsuneBehavior.isTransitioning()) {
         // Kitsune TRANSITIONING: pause obstacle scrolling, lock player movement & invulnerable!
@@ -1246,21 +1229,15 @@ export class GameEngine {
         this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
         this.updateParallaxAfterCamera();
         this.updatePlayer(dt, true);
-
-        if (this.input.superPressed) {
-          this.input.superPressed = false;
-          this.pharaohBehavior.skipPhase2Absorb(this.boss, this.pharaohCallbacks);
-        } else {
-          this.pharaohBehavior.update(
-            dt,
-            this.boss,
-            this.player,
-            this.mode,
-            this.escalationLevel,
-            1,
-            this.pharaohCallbacks
-          );
-        }
+        this.pharaohBehavior.update(
+          dt,
+          this.boss,
+          this.player,
+          this.mode,
+          this.escalationLevel,
+          1,
+          this.pharaohCallbacks
+        );
         this.updateBossPoseChoreography(dt);
       } else {
         // Universal smooth 2.2s Phase 2 HP refill (0 -> 10,000 HP) for all other bosses!
@@ -1337,14 +1314,17 @@ export class GameEngine {
     // Always update parallax strictly AFTER the camera moves this frame!
     this.updateParallaxAfterCamera();
 
-    // Update systems
+    // Update systems with deterministic early-out if player dies, boss dies, or Phase 2 begins mid-frame
+    const canContinueCombat = () =>
+      this.phase === 'playing' && !this.boss.defeated && !this.isBossPhaseTransitionActive();
+
     this.updatePlayer(dt);
-    this.updateBoss(dt, speedMult);
-    this.updatePillars(dt);
-    this.updatePowerUpOrbs(dt);
-    this.updateBlades(dt);
-    this.updateBeams(dt);
-    this.updateProjectiles(dt);
+    if (canContinueCombat()) this.updateBoss(dt, speedMult);
+    if (canContinueCombat()) this.updatePillars(dt);
+    if (canContinueCombat()) this.updatePowerUpOrbs(dt);
+    if (canContinueCombat()) this.updateBlades(dt);
+    if (canContinueCombat()) this.updateBeams(dt);
+    if (canContinueCombat()) this.updateProjectiles(dt);
     this.updateParticles(dt);
     this.updateFloatingTexts(dt);
 
@@ -1404,6 +1384,7 @@ export class GameEngine {
     // Keyboard 8-directional vector
     let ix = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
     let iy = (this.input.down ? 1 : 0) - (this.input.up ? 1 : 0);
+    const joyMag = Math.hypot(this.input.joyX, this.input.joyY);
 
     if (ix !== 0 || iy !== 0) {
       const len = Math.hypot(ix, iy);
@@ -1413,11 +1394,21 @@ export class GameEngine {
       p.vy += (iy * PLAYER_SPEED - p.vy) * Math.min(1, dt * accelBlend);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+    } else if (joyMag > 0.06) {
+      // Smooth 360-degree mobile analog joystick control!
+      const clampedMag = Math.min(1, joyMag);
+      const jx = (this.input.joyX / joyMag) * clampedMag;
+      const jy = (this.input.joyY / joyMag) * clampedMag;
+      const joySpeed = PLAYER_SPEED * 1.12;
+      p.vx += (jx * joySpeed - p.vx) * Math.min(1, dt * (accelBlend * 1.25));
+      p.vy += (jy * joySpeed - p.vy) * Math.min(1, dt * (accelBlend * 1.25));
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
     } else if (this.input.pointerActive) {
-      // Smooth responsive pointer/touch follow
+      // Smooth responsive pointer/touch follow (extra crisp for mobile 1:1 thumb weaving!)
       const dx = this.input.pointerTargetX - p.x;
       const dy = this.input.pointerTargetY - p.y;
-      const maxStep = PLAYER_SPEED * (underwater ? 1.32 : 1.45) * dt;
+      const maxStep = PLAYER_SPEED * (underwater ? 1.52 : 1.72) * dt;
       const dist = Math.hypot(dx, dy);
       if (dist > 1) {
         const move = Math.min(dist, maxStep);
@@ -1676,13 +1667,23 @@ export class GameEngine {
         beamHalfH,
         this.poseidonCallbacks
       );
+    } else if (this.isThorBoss()) {
+      this.thorBehavior.applySuperBeamToStormOrbs(
+        p.x,
+        p.y,
+        beamHalfH,
+        55,
+        this.thorCallbacks
+      );
     }
 
-    // Check Boss hit (check weak point bonus too — dynamically scaled with bossScale!)
+    // Check Boss hit (only when boss is on-screen & vulnerable — dynamically scaled with bossScale!)
+    if (this.isBossInvulnerable()) return;
     const b = this.boss;
     const bossScale = this.getBossScale();
+    const bodyHalfW = b.config.bodyHitbox.width * 0.5 * bossScale;
     const bodyHalfH = (this.isPoseidonBoss() ? 150 : b.config.bodyHitbox.height * 0.52) * bossScale;
-    if (Math.abs(p.y - b.y) < bodyHalfH + beamHalfH) {
+    if (b.x + bodyHalfW >= p.x && Math.abs(p.y - b.y) < bodyHalfH + beamHalfH) {
       const wpY = b.y + b.config.weakPointOffset.y * bossScale;
       const wpR = b.config.weakPointOffset.radius * bossScale;
       const hitWeakPoint = Math.abs(p.y - wpY) < wpR + beamHalfH * 0.65;
@@ -1962,7 +1963,8 @@ export class GameEngine {
 
     b.attackCooldown -= dt * cadence;
     // Turn-based signature rhythm: only launch a new signature move after finishing current pose + calm idle breathing room!
-    if (b.attackCooldown <= 0 && b.pose === 'idle' && b.poseCooldownTimer <= 0) {
+    const kitsuneBusy = this.isKitsuneBoss() && this.kitsuneBehavior.isBusyWithAttack();
+    if (b.attackCooldown <= 0 && b.pose === 'idle' && b.poseCooldownTimer <= 0 && !kitsuneBusy) {
       b.attackCooldown = Math.max(1.5, cfg.volleyInterval * (0.9 + Math.random() * 0.3));
       const rangedPool = cfg.attackPool.filter(
         (a) => a === 'aimed_volley' || a === 'wave_barrage' || a === 'mortar_drop' || a === 'sweeping_beam'
@@ -2124,14 +2126,22 @@ export class GameEngine {
     const slot = this.pillars.find((p) => !p.active);
     if (!slot) return;
 
-    const cfg = this.boss.config;
+    const spawnX = 710;
     const pillarWidth = 70;
-    const gapHeight = Math.max(122, cfg.gapHeight - (this.escalationLevel - 1) * 5);
+    // Never spawn two obelisk walls overlapping or too close horizontally to weave between gaps!
+    for (const existing of this.pillars) {
+      if (existing.active && existing.x > spawnX - existing.width - MIN_PILLAR_HORIZONTAL_SPACING) {
+        return;
+      }
+    }
 
-    // Choose a fair fly-through gap center
+    const cfg = this.boss.config;
+    const gapHeight = Math.max(MIN_OBELISK_GAP, cfg.gapHeight - (this.escalationLevel - 1) * 5);
+
+    // Choose a fair fly-through gap strictly inside the 540px canvas (never clipped off top/floor)
     const minGapTop = 64;
-    const maxGapTop = PLAY_FLOOR_Y - gapHeight - 68;
-    const gapTop = minGapTop + Math.random() * Math.max(20, maxGapTop - minGapTop);
+    const maxGapTop = Math.max(minGapTop, PLAY_FLOOR_Y - gapHeight - 68);
+    const gapTop = minGapTop + Math.random() * (maxGapTop - minGapTop);
     const gapBottom = gapTop + gapHeight;
 
     const segments: PillarSegment[] = [];
@@ -2142,9 +2152,11 @@ export class GameEngine {
     // Build bottom stacked obelisk rising from the desert floor (gapBottom .. PLAY_FLOOR_Y)
     this.buildColumnSegments(segments, gapBottom, PLAY_FLOOR_Y, cfg.destructibleBlockChance, 'bottom');
 
-    // Occasionally place a fragile destructible carved relic block partway into the gap
-    if (Math.random() < cfg.destructibleBlockChance * 0.45) {
-      const blockH = Math.min(68, gapHeight * 0.46);
+    // Occasionally place a fragile destructible carved relic block partway into the gap,
+    // strictly guaranteeing at least MIN_OPEN_GAP_WITH_RELIC (96px) remains completely open!
+    const maxRelicH = gapHeight - MIN_OPEN_GAP_WITH_RELIC;
+    if (maxRelicH >= 32 && Math.random() < cfg.destructibleBlockChance * 0.45) {
+      const blockH = Math.min(54, maxRelicH);
       const atTopOfGap = Math.random() < 0.5;
       segments.push({
         y: atTopOfGap ? gapTop : gapBottom - blockH,
@@ -2162,7 +2174,7 @@ export class GameEngine {
     }
 
     slot.active = true;
-    slot.x = 710; // Emerges right in front of the boss!
+    slot.x = spawnX; // Emerges right in front of the boss!
     slot.width = pillarWidth;
     slot.speed = cfg.baseScrollSpeed * speedMult;
     slot.segments = segments;
@@ -2487,6 +2499,7 @@ export class GameEngine {
     const bodyTop = b.y - bodyH * 0.5;
 
     for (const proj of this.projectiles) {
+      if (this.phase !== 'playing') break;
       if (!proj.active) continue;
       proj.age += dt;
       if (proj.gravity !== 0) {
@@ -2662,6 +2675,9 @@ export class GameEngine {
           }
         }
 
+        // Skip direct boss hitboxes while boss is off-screen, entering, transitioning, or defeated
+        if (this.isBossInvulnerable()) continue;
+
         // 2. Check collision against Boss Weak-Point first (1.5x CRIT!)
         const distWp = Math.hypot(proj.x - wpX, proj.y - wpY);
         if (distWp <= wpR + proj.radius) {
@@ -2729,6 +2745,56 @@ export class GameEngine {
     }
   }
 
+  private applyBossBonusDamage(bonusDamage: number, explosionColor: string): void {
+    const b = this.boss;
+    if (this.phase !== 'playing' || this.player.hp <= 0 || this.isBossInvulnerable()) return;
+
+    const applied = b.immortal ? bonusDamage : Math.min(bonusDamage, b.hp);
+    b.totalDamageTaken += applied;
+    this.comboCount += 1;
+    if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
+    this.comboTimer = 2.6;
+
+    if (!b.immortal) {
+      b.hp = Math.max(0, b.hp - applied);
+    }
+
+    this.checkPharaohPhase1Taunt();
+    if (this.checkBossPhase2Trigger()) {
+      return;
+    }
+
+    if (!b.immortal && b.hp <= 0) {
+      this.triggerBossDefeat(explosionColor);
+    }
+    this.emitHudSnapshot();
+  }
+
+  private triggerBossDefeat(explosionColor?: string): void {
+    const b = this.boss;
+    if (b.defeated) return;
+    b.defeated = true;
+    b.defeatTimer = this.isPoseidonBoss() ? 1.6 : 1.45;
+    this.requestBossPose('roar', 1.5, true);
+    this.clearHostileHazards();
+    this.bannerText = 'A KNOCKOUT!';
+    this.bannerTimer = 1.55;
+    this.flashAlpha = 0.55;
+    this.addShake(16);
+    if (this.isPharaohBoss()) {
+      retroAudio.playPharaohRoar('defeat');
+      retroAudio.playBossDefeat();
+      this.spawnExplosion(b.x, b.y, explosionColor ?? '#ffe55c', 32);
+    } else if (this.isPoseidonBoss()) {
+      retroAudio.playPoseidonDefeat();
+      this.spawnExplosion(b.x, b.y, explosionColor ?? '#7ae5ff', 30);
+    } else {
+      retroAudio.playBossDefeat();
+      this.spawnExplosion(b.x, b.y, explosionColor ?? '#ffe55c', 32);
+    }
+    this.emitHudSnapshot();
+  }
+
   private damageBoss(
     amount: number,
     weakPoint: boolean,
@@ -2738,9 +2804,11 @@ export class GameEngine {
     skipKnockback = false
   ): void {
     const b = this.boss;
-    if (b.defeated || this.isBossPhaseTransitionActive()) return;
+    if (this.phase !== 'playing' || this.player.hp <= 0 || this.isBossInvulnerable()) return;
 
-    b.totalDamageTaken += amount;
+    // Clamp applied damage to remaining Phase HP in Boss Hunt so Phase 1 overkill never bleeds or inflates score
+    const appliedDamage = b.immortal ? amount : Math.min(amount, b.hp);
+    b.totalDamageTaken += appliedDamage;
     b.hitFlashTimer = 0.065;
     if (weakPoint && !skipKnockback) {
       b.weakPointFlashTimer = 0.12;
@@ -2778,43 +2846,32 @@ export class GameEngine {
     }
 
     if (!b.immortal) {
-      b.hp = Math.max(0, b.hp - amount);
+      b.hp = Math.max(0, b.hp - appliedDamage);
     }
 
     this.checkPharaohPhase1Taunt();
 
-    // Check Boss Phase 2 trigger (Boss Hunt after defeating Phase 1 -> half HP, or Poseidon at 50% HP, or Endless Fury!)
+    // Check Boss Phase 2 trigger (5,000 HP -> 10,000 HP in Boss Hunt, or 5k damage in Endless Fury)
     if (this.checkBossPhase2Trigger()) {
       return;
     }
 
     if (!b.immortal && b.hp <= 0) {
-      b.defeated = true;
-      b.defeatTimer = this.isPoseidonBoss() ? 1.6 : 1.45;
-      this.requestBossPose('roar', 1.5, true);
-      this.clearHostileHazards();
-      this.bannerText = 'A KNOCKOUT!';
-      this.bannerTimer = 1.55;
-      this.flashAlpha = 0.55;
-      this.addShake(16);
-      if (this.isPharaohBoss()) {
-        retroAudio.playPharaohRoar('defeat');
-        retroAudio.playBossDefeat();
-        this.spawnExplosion(b.x, b.y, '#ffe55c', 32);
-      } else if (this.isPoseidonBoss()) {
-        retroAudio.playPoseidonDefeat();
-        this.spawnExplosion(b.x, b.y, '#7ae5ff', 30);
-      } else {
-        retroAudio.playBossDefeat();
-        this.spawnExplosion(b.x, b.y, '#ffe55c', 32);
-      }
-      this.emitHudSnapshot();
+      this.triggerBossDefeat();
     }
   }
 
   private damagePlayer(): void {
     const p = this.player;
-    if (p.invulnTimer > 0 || p.superActiveTimer > 0 || this.boss.defeated || this.isBossPhaseTransitionActive()) return;
+    if (
+      this.phase !== 'playing' ||
+      p.invulnTimer > 0 ||
+      p.superActiveTimer > 0 ||
+      this.boss.defeated ||
+      this.isBossPhaseTransitionActive()
+    ) {
+      return;
+    }
 
     // Aegis Golden Barrier absorbs 1 incoming hit with a deflection pulse instead of losing HP!
     if (p.shieldTimer > 0) {
@@ -2851,8 +2908,16 @@ export class GameEngine {
 
   private addSuperCharge(amount: number): void {
     const p = this.player;
-    if (p.superActiveTimer > 0) return;
-    p.superCharge = Math.min(SUPER_MAX_CHARGE, p.superCharge + amount);
+    if (
+      this.phase !== 'playing' ||
+      p.superActiveTimer > 0 ||
+      this.boss.defeated ||
+      this.isBossPhaseTransitionActive() ||
+      !Number.isFinite(amount)
+    ) {
+      return;
+    }
+    p.superCharge = Math.max(0, Math.min(SUPER_MAX_CHARGE, p.superCharge + amount));
     if (p.superCharge >= SUPER_MAX_CHARGE && !this.superWasReady) {
       this.superWasReady = true;
       retroAudio.playSuperReady();
@@ -2862,6 +2927,11 @@ export class GameEngine {
   }
 
   private clearHostileHazards(clearPillars = false): void {
+    // Cancel any in-flight Phase 1 telegraphed boss attacks so they cannot fire stale moves after transition
+    this.boss.telegraphTimer = 0;
+    this.boss.telegraphType = null;
+    this.boss.mouthOpenAmount = 0;
+
     for (const proj of this.projectiles) {
       if (!proj.fromPlayer) proj.active = false;
     }
@@ -2890,6 +2960,7 @@ export class GameEngine {
   }
 
   private finishRun(won: boolean): void {
+    if (this.phase === 'victory' || this.phase === 'defeat') return;
     this.phase = won ? 'victory' : 'defeat';
     this.resetInput();
     this.shakeMagnitude = 0;
@@ -3199,6 +3270,28 @@ export class GameEngine {
   }
 
   private renderFrame(): void {
+    const { cssW, cssH, dpr, scale, offsetX, offsetY } = this.viewportLayout;
+    const arenaW = VIRTUAL_WIDTH * scale;
+    const arenaH = VIRTUAL_HEIGHT * scale;
+
+    // 1. Paint full-bleed themed sky & ground across the entire viewport (zero brown bars!)
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.renderer.renderFullBleedBackdrop(
+      this.ctx,
+      cssW,
+      cssH,
+      this.boss.config,
+      this.time,
+      offsetY,
+      arenaH
+    );
+
+    // 2. Render the crisp uniform-scaled 960x540 combat arena centered cleanly inside the full-bleed world
+    this.ctx.save();
+    this.ctx.beginPath();
+    this.ctx.rect(offsetX, offsetY, arenaW, arenaH);
+    this.ctx.clip();
+    this.ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
     this.renderer.render(this.ctx, {
       time: this.time,
       scrollDistance: this.scrollDistance,
@@ -3222,5 +3315,10 @@ export class GameEngine {
       thor: this.isThorBoss() ? this.thorBehavior.getRenderState() : null,
       parallax: this.parallaxManager.getSnapshot(),
     });
+    this.ctx.restore();
+
+    // 3. Soft atmospheric seam blend on portrait screens
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.renderer.renderArenaSeamBlend(this.ctx, cssW, cssH, this.boss.config, offsetY, arenaH);
   }
 }

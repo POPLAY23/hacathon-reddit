@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import { build } from 'esbuild';
+
+fs.rmSync('dist-server', { recursive: true, force: true });
 
 await build({
   entryPoints: ['src/server/index.ts'],
@@ -7,7 +10,8 @@ await build({
   platform: 'node',
   format: 'cjs',
   target: 'node22',
-  sourcemap: true,
+  minify: true,
+  sourcemap: false,
 });
 
-console.log('Built Devvit server -> dist-server/index.cjs');
+console.log('Built clean minified Devvit server -> dist-server/index.cjs');

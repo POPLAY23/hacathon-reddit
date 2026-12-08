@@ -8,7 +8,6 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "deploy": "npm run build && wrangler deploy",
     "gen:kitsune-sfx": "node scripts/generate-kitsune-sfx.mjs",
     "gen:thor-sfx": "node scripts/generate-thor-sfx.mjs",
     "devvit:login": "devvit login",

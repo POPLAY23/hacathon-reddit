@@ -6,7 +6,7 @@ export const BOSS_CONFIGS: readonly BossConfig[] = [
     slug: 'pharaoh_pillar',
     name: 'Pharaoh Pillar',
     title: 'Sovereign of Shifting Sands',
-    tagline: '"Kneel before the Golden Obelisk, little tin-can!"',
+    tagline: '"Kneel before the Golden Obelisk, little dragon rider!"',
     themeName: 'Sunlit Dune Ruins',
     hp: 5000,
     baseScrollSpeed: 175,

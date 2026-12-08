@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getBossConfig } from '../game/bosses';
+import { BOSS_CONFIGS, getBossConfig } from '../game/bosses';
 import { BossId, GameMode, LeaderboardEntry } from '../game/types';
 import { leaderboardService } from '../services/leaderboard';
 
@@ -8,6 +8,7 @@ interface LeaderboardModalProps {
   bossId: BossId;
   dateKey: string;
   initialMode: GameMode;
+  allowBossSwitch?: boolean;
   onClose: () => void;
 }
 
@@ -16,24 +17,33 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   bossId,
   dateKey,
   initialMode,
+  allowBossSwitch = false,
   onClose,
 }) => {
   const [tab, setTab] = useState<GameMode>(initialMode);
+  const [viewBossId, setViewBossId] = useState<BossId>(bossId);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [source, setSource] = useState<'local-mock' | 'devvit-redis'>('devvit-redis');
+  const [totalSlays, setTotalSlays] = useState(0);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     setTab(initialMode);
-  }, [initialMode, open]);
+    setViewBossId(bossId);
+  }, [initialMode, bossId, open]);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setLoading(true);
     leaderboardService
-      .getLeaderboard({ mode: tab, bossId, dateKey, limit: 12 })
+      .getLeaderboard({ mode: tab, bossId: viewBossId, dateKey, limit: 15 })
       .then((res) => {
-        if (!cancelled) setEntries(res.entries);
+        if (!cancelled) {
+          setEntries(res.entries);
+          setSource(res.source);
+          setTotalSlays(res.totalSlays ?? 0);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -41,15 +51,15 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, tab, bossId, dateKey]);
+  }, [open, tab, viewBossId, dateKey]);
 
   if (!open) return null;
 
-  const boss = getBossConfig(bossId);
+  const boss = getBossConfig(viewBossId);
 
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#140c06]/80 p-3 backdrop-blur-[2px]">
-      <div className="cartoon-card flex max-h-full w-full max-w-lg flex-col rounded-2xl bg-[#fff3d6] p-4 sm:p-5 text-[#1b110a]">
+    <div className="touch-pan-y absolute inset-0 z-30 flex items-center justify-center bg-[#140c06]/82 p-3 backdrop-blur-[2px]">
+      <div className="touch-pan-y cartoon-card flex max-h-full w-full max-w-lg flex-col rounded-2xl bg-[#fff3d6] p-4 sm:p-5 text-[#1b110a]">
         <div className="flex items-start justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#9c441c]">
@@ -67,6 +77,33 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             ✕
           </button>
         </div>
+
+        {/* Day 5 Wildcard Boss Switcher */}
+        {allowBossSwitch && (
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+            {BOSS_CONFIGS.map((b) => {
+              const active = viewBossId === b.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setViewBossId(b.id)}
+                  className={`flex items-center justify-center gap-1 rounded-lg border-2 px-1.5 py-1 text-[11px] font-bold transition ${
+                    active
+                      ? 'border-[#1b110a] bg-[#ffe066] text-[#1b110a]'
+                      : 'border-[#1b110a]/40 bg-[#efe0c2] text-[#5e3b1e] hover:bg-[#e8d5b5]'
+                  }`}
+                >
+                  <span
+                    className="inline-block h-2 w-2 rounded-full border border-[#1b110a]"
+                    style={{ backgroundColor: b.badgeColor }}
+                  />
+                  <span className="truncate">{b.name.split(' ')[0]}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Mode Tabs */}
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -95,21 +132,21 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         </div>
 
         {/* Table */}
-        <div className="mt-3 flex-1 overflow-y-auto rounded-xl border-2 border-[#1b110a] bg-[#fffaf0]">
+        <div className="touch-pan-y mt-3 flex-1 overflow-y-auto rounded-xl border-2 border-[#1b110a] bg-[#fffaf0]">
           {loading ? (
             <div className="py-10 text-center text-sm font-bold text-[#7a5838]">
               Loading daily scores...
             </div>
           ) : entries.length === 0 ? (
-            <div className="py-10 text-center text-sm font-bold text-[#7a5838]">
-              No runs recorded yet. Be the first ace!
+            <div className="py-10 px-4 text-center text-sm font-bold text-[#7a5838]">
+              No runs recorded yet today. Slay {boss.name} to claim #1!
             </div>
           ) : (
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="sticky top-0 bg-[#1b110a] text-[#ffe58f]">
                 <tr>
                   <th className="px-3 py-2 w-12">#</th>
-                  <th className="px-2 py-2">Pilot</th>
+                  <th className="px-2 py-2">Rider</th>
                   <th className="px-3 py-2 text-right">
                     {tab === 'boss_hunt' ? 'Clear Time' : 'Total Damage'}
                   </th>
@@ -129,10 +166,18 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       <td className="px-3 py-2 font-bold">{medal}</td>
                       <td className="px-2 py-2">
                         <div className="flex items-center gap-2">
-                          <span
-                            className="inline-block h-3 w-3 rounded-full border border-[#1b110a]"
-                            style={{ backgroundColor: entry.avatarColor }}
-                          />
+                          {entry.snoovatarUrl ? (
+                            <img
+                              src={entry.snoovatarUrl}
+                              alt={entry.username}
+                              className="h-5 w-5 rounded-full border border-[#1b110a] object-cover"
+                            />
+                          ) : (
+                            <span
+                              className="inline-block h-3 w-3 rounded-full border border-[#1b110a]"
+                              style={{ backgroundColor: entry.avatarColor }}
+                            />
+                          )}
                           <span className="truncate max-w-[175px]">{entry.username}</span>
                           {entry.isCurrentUser && (
                             <span className="rounded bg-[#ff4500] px-1.5 py-0.5 text-[9px] font-bold text-white">
@@ -157,8 +202,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         </div>
 
         <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#7a5838]">
-          <span>Anti-cheat DPS verification active</span>
-          <span className="font-semibold">Devvit Redis API Ready</span>
+          <span>Server-verified rankings</span>
+          <span className="font-semibold">
+            {source === 'devvit-redis'
+              ? `Live Reddit Board · ${totalSlays.toLocaleString()} slain today`
+              : 'Local Preview Mode'}
+          </span>
         </div>
       </div>
     </div>

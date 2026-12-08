@@ -484,6 +484,8 @@ export class PoseidonBehavior {
     this.moveTimer = 0;
     this.moveActionTriggered = false;
     this.pendingSecondFishLaneTimer = 0;
+    this.emptyHandedTimer = 0;
+    this.catchTimer = 0;
     this.hasTridentInHand = true;
     this.throwTargetLineAlpha = 0;
     this.fishSlashArcAlpha = 0;
@@ -522,6 +524,10 @@ export class PoseidonBehavior {
 
   public isPhase2(): boolean {
     return this.state === 'PHASE_2';
+  }
+
+  public isEntering(): boolean {
+    return this.entranceProgress < 1;
   }
 
   public isPointOnCoiledTail(boss: BossState, x: number, y: number, radius: number): boolean {
@@ -982,8 +988,13 @@ export class PoseidonBehavior {
       'earthshaker_slam',
       'riptide_jet',
     ];
-    const chosen = seq[this.rotationIndex % seq.length];
+    let chosen = seq[this.rotationIndex % seq.length];
     this.rotationIndex += 1;
+
+    // Never launch a trident throw if Poseidon is somehow empty-handed or a trident is still active
+    if (chosen === 'trident_throw' && (!this.hasTridentInHand || this.hasActiveThrownTrident())) {
+      chosen = 'fish_command';
+    }
 
     this.activeMove = chosen;
     this.moveTimer = 0;
@@ -1088,6 +1099,11 @@ export class PoseidonBehavior {
             this.launchThrownTrident(boss, isP2, cb);
           }
         } else {
+          // Guarantee trident actually launches even if a frame step jumped past the action window
+          if (!this.moveActionTriggered) {
+            this.moveActionTriggered = true;
+            this.launchThrownTrident(boss, isP2, cb);
+          }
           // Enter EMPTY_HANDED stance while the trident flies out & returns!
           this.throwTargetLineAlpha = 0;
           this.activeMove = null;
@@ -1542,7 +1558,7 @@ export class PoseidonBehavior {
 
       // Push player's plane backward (left) whenever inside the active riptide jet lane!
       if (player.y + player.radius > lane.y && player.y - player.radius < lane.y + lane.height) {
-        player.x = Math.max(46, player.x - lane.pushForce * dt);
+        player.x = Math.max(52, player.x - lane.pushForce * dt);
         if (Math.random() < 0.45) {
           cb.spawnParticle({
             x: player.x - 16,

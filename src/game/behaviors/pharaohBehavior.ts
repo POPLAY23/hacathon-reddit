@@ -333,6 +333,7 @@ export class PharaohBehavior {
       }
     }
     this.staggeredPendingCount = 0;
+    this.staggeredLaunchTimer = 0;
   }
 
   public updatePreview(dt: number, boss: BossState): void {

@@ -351,6 +351,13 @@ export class ThorBehavior {
     this.laughPlayed = false;
     this.burstPlayed = false;
     this.shockwaveProgress = 0;
+    boss.phase = 2;
+    boss.isTransitioning = true;
+    boss.enraged = true;
+    if (!boss.immortal) {
+      boss.maxHp = THOR_PHASE2_HP;
+      boss.hp = 0;
+    }
     this.clearActiveAttacks();
     this.syncMjolnirHandPosition(boss);
     this.lightningFlashAlpha = 0.55;
@@ -404,6 +411,11 @@ export class ThorBehavior {
     if (this.state === 'TRANSITIONING') {
       this.updatePhase2Transition(dt, boss, callbacks);
       this.updateArmAnimation(dt);
+      return;
+    }
+
+    if (boss.defeated) {
+      this.clearActiveAttacks();
       return;
     }
 
@@ -1050,6 +1062,33 @@ export class ThorBehavior {
     return false;
   }
 
+  /** Shred active Storm Orbs caught in the player's Super Mega-Beam! */
+  public applySuperBeamToStormOrbs(
+    playerX: number,
+    playerY: number,
+    beamHalfH: number,
+    damage: number,
+    callbacks: ThorBehaviorCallbacks
+  ): void {
+    for (const orb of this.stormOrbs) {
+      if (!orb.active || orb.x + orb.radius < playerX) continue;
+      if (Math.abs(orb.y - playerY) <= beamHalfH + orb.radius) {
+        orb.hp -= damage;
+        orb.hitFlashTimer = 0.08;
+        callbacks.spawnHitSparks(orb.x, orb.y, '#96f7ff', 4);
+        if (orb.hp <= 0) {
+          orb.active = false;
+          callbacks.spawnExplosion(orb.x, orb.y, '#6cf4ff', 14);
+          callbacks.spawnFloatingText(orb.x, orb.y - 16, 'SHIELD BREAK! +180', '#5ef2ff', 1.12);
+          callbacks.addShake(5);
+          callbacks.onStormOrbDestroyed(180, 32, orb.x, orb.y);
+        } else {
+          callbacks.onStormOrbDamaged();
+        }
+      }
+    }
+  }
+
   /** Blocks incoming player bullets that hit the live lightning shield wall between active Storm Orbs! */
   public tryBlockShotByShieldWall(
     x: number,
@@ -1388,6 +1427,11 @@ export class ThorBehavior {
       this.bossScale = lerp(THOR_PHASE1_SCALE, THOR_PHASE2_SCALE, easeOutBack(p));
       this.runeGlow = 1.0;
 
+      if (!boss.immortal) {
+        boss.maxHp = THOR_PHASE2_HP;
+        boss.hp = Math.round(lerp(0, THOR_PHASE2_HP * 0.65, p));
+      }
+
       if (Math.random() < 0.85) {
         const prismColors = ['#ff5e6c', '#ffd447', '#63f599', '#5ef2ff', '#a87dff'];
         callbacks.spawnParticle({
@@ -1418,6 +1462,11 @@ export class ThorBehavior {
       this.skyDarken = 1.0;
       this.bifrostGlow = 1.0;
       this.stormIntensity = 1.0;
+
+      if (!boss.immortal) {
+        boss.maxHp = THOR_PHASE2_HP;
+        boss.hp = Math.round(lerp(THOR_PHASE2_HP * 0.65, THOR_PHASE2_HP, easeInOutCubic(p)));
+      }
     }
 
     this.syncMjolnirHandPosition(boss);
@@ -1430,6 +1479,13 @@ export class ThorBehavior {
       this.stormIntensity = 1.0;
       this.shockwaveProgress = 0;
       this.signatureCooldown = 0.85;
+      boss.phase = 2;
+      boss.isTransitioning = false;
+      boss.enraged = true;
+      if (!boss.immortal) {
+        boss.maxHp = THOR_PHASE2_HP;
+        boss.hp = THOR_PHASE2_HP;
+      }
       callbacks.onPhase2Complete();
     }
   }

@@ -5,10 +5,11 @@ export const FIXED_DT = 1 / 60;
 export const PLAYER_MAX_HP = 3;
 export const BOSS_PHASE1_HP = 5000;
 export const BOSS_PHASE2_HP = 10000;
+export const BOSS_TOTAL_HP = BOSS_PHASE1_HP + BOSS_PHASE2_HP; // 15,000 total HP across 2 phases
 export const SUPER_SEGMENTS = 5;
 export const SUPER_SEGMENT_COST = 100;
 export const SUPER_MAX_CHARGE = SUPER_SEGMENTS * SUPER_SEGMENT_COST; // 500
-export const MAX_THEORETICAL_DPS = 420; // Used by leaderboard anti-cheat validation
+export const MAX_THEORETICAL_DPS = 1600; // Accounts for Spread/Overdrive + 1.5x Weakpoint + Super Blast bursts
 
 export type PowerUpType = 'SPREAD' | 'SHIELD' | 'OVERDRIVE' | 'REPAIR';
 
@@ -838,6 +839,8 @@ export interface InputState {
   pointerActive: boolean;
   pointerTargetX: number;
   pointerTargetY: number;
+  joyX: number;
+  joyY: number;
 }
 
 export interface EngineStateSnapshot {
@@ -904,6 +907,7 @@ export interface LeaderboardEntry {
   id: string;
   username: string;
   avatarColor: string;
+  snoovatarUrl?: string;
   mode: GameMode;
   bossId: BossId;
   dateKey: string;
@@ -913,6 +917,42 @@ export interface LeaderboardEntry {
   won: boolean;
   timestamp: number;
   isCurrentUser?: boolean;
+}
+
+export interface PlayerProfileInfo {
+  username: string | null;
+  displayName: string;
+  authenticated: boolean;
+  snoovatarUrl?: string;
+  currentStreak: number;
+  bestStreak: number;
+  slainToday: boolean;
+  totalSlays: number;
+  communitySlaysToday: number;
+  communityPlaysToday: number;
+  source: 'devvit-redis' | 'local-mock';
+}
+
+export interface ShareResultPayload {
+  mode: GameMode;
+  bossId: BossId;
+  bossName: string;
+  dateKey: string;
+  dayName: string;
+  won: boolean;
+  damageDealt: number;
+  clearTimeSeconds?: number;
+  durationSeconds: number;
+  hitsTaken: number;
+  maxCombo: number;
+  rank: number | null;
+  streak: number;
+}
+
+export interface ShareResultResponse {
+  ok: boolean;
+  commentUrl?: string;
+  error?: string;
 }
 
 export interface SubmitScorePayload {
@@ -940,6 +980,11 @@ export interface SubmitScoreResponse {
   accepted: boolean;
   reason?: string;
   rank: number | null;
+  totalPlayers?: number;
+  streak?: number;
+  bestStreak?: number;
+  slainToday?: boolean;
+  communitySlaysToday?: number;
   entry?: LeaderboardEntry;
   validation: ValidationResult;
 }

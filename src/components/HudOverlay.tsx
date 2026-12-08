@@ -27,27 +27,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onExitMenu,
   onTriggerSuper,
 }) => {
-  const superReady = hud.superSegmentsReady >= SUPER_SEGMENTS && !hud.superActive;
+  const superReady =
+    hud.phase === 'playing' &&
+    !hud.bossTransitioning &&
+    hud.superSegmentsReady >= SUPER_SEGMENTS &&
+    !hud.superActive;
   const bossHpPct = hud.bossImmortal
     ? 100
     : Math.max(0, Math.min(100, (hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100));
 
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-2.5 sm:p-4">
+    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2 sm:p-4">
       {/* TOP BAR */}
-      <div className="flex items-start justify-between gap-2">
+      <div className="mx-auto flex w-full max-w-[1280px] items-start justify-between gap-1.5 sm:gap-2">
         {/* Player HP & Super Meter */}
-        <div className="flex flex-col gap-1.5">
+        <div className="flex shrink-0 flex-col gap-1 sm:gap-1.5">
           {/* HP Hearts */}
-          <div className="flex items-center gap-1.5 rounded-xl bg-[#1b110a]/85 px-2.5 py-1.5 border-2 border-[#fff0c4]/30">
-            <span className="font-display text-xs sm:text-sm tracking-wider text-[#ffd875] mr-1">HP</span>
+          <div className="flex items-center gap-1 sm:gap-1.5 rounded-xl bg-[#1b110a]/85 px-2 sm:px-2.5 py-1 sm:py-1.5 border-2 border-[#fff0c4]/30">
+            <span className="font-display text-[11px] sm:text-sm tracking-wider text-[#ffd875] mr-0.5 sm:mr-1">HP</span>
             {Array.from({ length: hud.maxHp }).map((_, idx) => {
               const filled = idx < hud.hp;
               return (
                 <svg
                   key={idx}
                   viewBox="0 0 24 24"
-                  className={`h-5 w-5 sm:h-6 sm:w-6 transition-transform duration-150 ${
+                  className={`h-4 w-4 sm:h-6 sm:w-6 transition-transform duration-150 ${
                     filled ? 'scale-100 text-[#ff4d3d]' : 'scale-90 text-[#4a372a]'
                   }`}
                   fill="currentColor"
@@ -61,9 +65,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
 
           {/* 5-Segment Super Meter */}
-          <div className="flex items-center gap-1 rounded-xl bg-[#1b110a]/85 px-2.5 py-1.5 border-2 border-[#fff0c4]/30">
-            <span className="font-display text-[11px] sm:text-xs text-[#6bf0ff] mr-1">SUPER</span>
-            <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 rounded-xl bg-[#1b110a]/85 px-2 sm:px-2.5 py-1 sm:py-1.5 border-2 border-[#fff0c4]/30">
+            <span className="font-display text-[10px] sm:text-xs text-[#6bf0ff] mr-0.5 sm:mr-1">SUPER</span>
+            <div className="flex items-center gap-0.5 sm:gap-1">
               {Array.from({ length: SUPER_SEGMENTS }).map((_, i) => {
                 const segStart = i * 100;
                 const fillPct = Math.max(0, Math.min(100, ((hud.superCharge - segStart) / 100) * 100));
@@ -71,7 +75,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 return (
                   <div
                     key={i}
-                    className={`relative h-3.5 w-5 sm:h-4 sm:w-7 overflow-hidden rounded-sm border-2 border-[#1b110a] bg-[#36261c] ${
+                    className={`relative h-3 w-3.5 sm:h-4 sm:w-7 overflow-hidden rounded-sm border-2 border-[#1b110a] bg-[#36261c] ${
                       superReady ? 'ring-1 ring-[#ffe55c]' : ''
                     }`}
                   >
@@ -167,9 +171,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         {/* CENTER: Boss HP Bar (Boss Hunt) OR Damage Score (Endless Fury) */}
-        <div className="flex flex-1 max-w-md flex-col items-center">
+        <div className="flex min-w-0 flex-1 max-w-md flex-col items-center">
           <div
-            className={`w-full rounded-xl bg-[#1b110a]/88 px-3 py-1.5 border-2 shadow-lg transition-all duration-300 ${
+            className={`w-full rounded-xl bg-[#1b110a]/88 px-2 sm:px-3 py-1 sm:py-1.5 border-2 shadow-lg transition-all duration-300 ${
               hud.bossPhase === 2
                 ? 'border-[#ff5a4f] ring-1 ring-[#ffe066]/75 shadow-[#ff3b30]/25'
                 : 'border-[#f5c76b]/45'
@@ -249,6 +253,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onPointerCancel={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               if (hud.phase === 'paused') onResume();
@@ -271,17 +278,32 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       </div>
 
-      {/* BOTTOM BAR: Interactive Super Trigger Button (great for touch & desktop cue) */}
-      <div className="flex items-end justify-between">
-        <div className="pointer-events-auto">
+      {/* BOTTOM BAR: Right-thumb ergonomic Super button on mobile, desktop cue on PC */}
+      <div className="mx-auto flex w-full max-w-[1280px] items-end justify-end sm:justify-between gap-2 pb-1 sm:pb-0">
+        <div className="pointer-events-auto order-2 sm:order-1">
           <button
             type="button"
             disabled={!superReady}
-            onClick={onTriggerSuper}
-            className={`cartoon-btn flex items-center gap-2 rounded-xl px-3.5 py-2 font-display text-sm sm:text-base tracking-wider ${
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (superReady) {
+                e.preventDefault();
+                onTriggerSuper();
+              }
+            }}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onPointerCancel={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (e.detail === 0 && superReady) {
+                onTriggerSuper();
+              }
+            }}
+            className={`cartoon-btn flex min-h-[46px] sm:min-h-[40px] items-center gap-2 rounded-2xl sm:rounded-xl px-4 sm:px-3.5 py-2 font-display text-base tracking-wider touch-none ${
               superReady
-                ? 'animate-bounce bg-gradient-to-b from-[#fff066] to-[#ff9f2e] text-[#1b110a] cursor-pointer'
-                : 'bg-[#2b1f18]/80 text-[#a89078] opacity-75 cursor-not-allowed'
+                ? 'animate-bounce bg-gradient-to-b from-[#fff066] to-[#ff9f2e] text-[#1b110a] cursor-pointer shadow-[0_0_18px_rgba(255,224,102,0.6)]'
+                : 'bg-[#2b1f18]/85 text-[#a89078] opacity-75 cursor-not-allowed'
             }`}
           >
             <span>⚡ SUPER BLAST</span>
@@ -291,8 +313,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </button>
         </div>
 
-        <div className="hidden sm:block rounded-lg bg-[#1b110a]/70 px-2.5 py-1 text-[11px] font-medium text-[#ffecc7]/85 border border-[#ffecc7]/20">
-          Move: WASD / Arrows / Drag · Auto-Fire ON · Aim Glowing Weak Point!
+        <div className="order-1 sm:order-2 hidden sm:block rounded-lg bg-[#1b110a]/75 px-2.5 py-1 text-[11px] font-medium text-[#ffecc7]/85 border border-[#ffecc7]/20">
+          Move: WASD / Arrows / Drag · Auto-Fire ON · Shift/E Super · P Pause · M Mute
         </div>
       </div>
 
@@ -304,7 +326,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               INTERMISSION
             </h2>
             <p className="mt-1 text-sm font-semibold text-[#5c3e26]">
-              Catch your breath, ace!
+              Catch your breath, Dragon Rider!
             </p>
             <div className="mt-5 flex flex-col gap-2.5">
               <button
@@ -312,7 +334,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 onClick={onResume}
                 className="cartoon-btn w-full rounded-xl bg-[#52a845] py-2.5 font-display text-xl text-white"
               >
-                RESUME FLIGHT
+                RESUME BATTLE
               </button>
               <button
                 type="button"
@@ -326,7 +348,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 onClick={onExitMenu}
                 className="cartoon-btn w-full rounded-xl bg-[#e8d5b5] py-2 font-display text-lg text-[#1b110a]"
               >
-                BACK TO HANGAR
+                RETURN TO SANCTUM
               </button>
             </div>
           </div>
