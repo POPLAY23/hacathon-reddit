@@ -814,6 +814,10 @@ export class GameEngine {
     }));
   }
 
+  public getBossAssetProgress(bossId: BossId): { loaded: number; total: number; ready: boolean } {
+    return this.renderer.getBossAssetProgress(bossId);
+  }
+
   private createInitialPlayer(): PlayerState {
     return {
       x: 155,

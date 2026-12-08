@@ -5,8 +5,9 @@ export const DAY_NAMES = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5'] as const;
 
 const ALL_BOSS_IDS: readonly BossId[] = [0, 1, 2, 3];
 const MS_PER_DAY = 86_400_000;
-// Fixed UTC epoch (2026-01-01) so every 5-day cycle is deterministic globally
+// Fixed UTC epoch (2026-01-01) and Dec 16, 2026 resume date for the 5-day cycle
 const CYCLE_EPOCH_UTC_DAY = Math.floor(Date.UTC(2026, 0, 1) / MS_PER_DAY);
+const CYCLE_RESUME_UTC_DAY = Math.floor(Date.UTC(2026, 11, 16) / MS_PER_DAY);
 
 /**
  * Deterministic 32-bit FNV-1a string hash used to seed cycle PRNG.
@@ -52,12 +53,18 @@ export function getUtcCycleInfo(date: Date = new Date()): {
   const utcDay = date.getUTCDate();
 
   const utcDayNumber = Math.floor(Date.UTC(utcYear, utcMonth, utcDay) / MS_PER_DAY);
-  const daysSinceEpoch = utcDayNumber - CYCLE_EPOCH_UTC_DAY;
-  const cycleNumber = Math.floor(daysSinceEpoch / CYCLE_LENGTH) + 1;
-  const dayIndex = ((daysSinceEpoch % CYCLE_LENGTH) + CYCLE_LENGTH) % CYCLE_LENGTH;
+  const isPausedBeforeDec16 = utcDayNumber < CYCLE_RESUME_UTC_DAY;
+  const daysSinceBase = isPausedBeforeDec16
+    ? utcDayNumber - CYCLE_EPOCH_UTC_DAY
+    : utcDayNumber - CYCLE_RESUME_UTC_DAY;
+  const cycleNumber = Math.floor(daysSinceBase / CYCLE_LENGTH) + 1;
+  // Pause 5-day rotation until Dec 16, 2026 UTC: hold on Day 5 (Player's Choice)
+  const dayIndex = isPausedBeforeDec16
+    ? CYCLE_LENGTH - 1
+    : ((daysSinceBase % CYCLE_LENGTH) + CYCLE_LENGTH) % CYCLE_LENGTH;
 
   const isoWeek = `${utcYear}-C${String(cycleNumber).padStart(2, '0')}`;
-  const cycleLabel = `Cycle ${cycleNumber}`;
+  const cycleLabel = isPausedBeforeDec16 ? 'Open Choice (Until Dec 16)' : `Cycle ${cycleNumber}`;
   const dateKey = `${utcYear}-${String(utcMonth + 1).padStart(2, '0')}-${String(utcDay).padStart(2, '0')}`;
 
   return { isoWeek, cycleNumber, cycleLabel, dayIndex, dateKey };
