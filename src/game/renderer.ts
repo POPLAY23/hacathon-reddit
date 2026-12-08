@@ -3905,8 +3905,23 @@ export class CartoonRenderer {
     ctx.lineWidth = 3;
 
     if (blade.style === 'chakram') {
-      // 8-toothed Golden Chakram / Solar Blade buzzsaw!
+      // Warm sunny outer glow behind the thrown spinning sun disc
+      const sunAura = ctx.createRadialGradient(0, 0, blade.radius * 0.3, 0, 0, blade.radius * 1.65);
+      sunAura.addColorStop(0, 'rgba(255, 242, 155, 0.55)');
+      sunAura.addColorStop(0.55, 'rgba(255, 174, 42, 0.28)');
+      sunAura.addColorStop(1, 'rgba(255, 118, 16, 0)');
+      ctx.fillStyle = sunAura;
+      ctx.beginPath();
+      ctx.arc(0, 0, blade.radius * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 8-toothed blazing Golden Sun-Disc / Solar Chakram!
       const teeth = 8;
+      const bladeGrad = ctx.createRadialGradient(0, 0, blade.radius * 0.2, 0, 0, blade.radius + 4);
+      bladeGrad.addColorStop(0, '#fff49e');
+      bladeGrad.addColorStop(0.55, '#ffd447');
+      bladeGrad.addColorStop(1, '#ff981a');
+      ctx.fillStyle = bladeGrad;
       ctx.beginPath();
       for (let i = 0; i < teeth * 2; i++) {
         const ang = (i * Math.PI) / teeth;
@@ -3920,12 +3935,17 @@ export class CartoonRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Inner turquoise jewel
-      ctx.fillStyle = '#2ff5e1';
+      // Radiant sunny amber-gold core (replaces old turquoise jewel)
+      ctx.fillStyle = '#ff8c1a';
       ctx.beginPath();
-      ctx.arc(0, 0, blade.radius * 0.34, 0, Math.PI * 2);
+      ctx.arc(0, 0, blade.radius * 0.42, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      ctx.fillStyle = '#fff7bd';
+      ctx.beginPath();
+      ctx.arc(-blade.radius * 0.06, -blade.radius * 0.06, blade.radius * 0.24, 0, Math.PI * 2);
+      ctx.fill();
     } else if (blade.style === 'crescent') {
       // Twin spinning crescent blades
       for (let s = 0; s < 2; s++) {
@@ -4924,19 +4944,65 @@ export class CartoonRenderer {
       ctx.lineTo(proj.radius * 1.75, 1 - flick * 0.5);
       ctx.stroke();
     } else if (proj.shape === 'scarab') {
-      // Glowing Egyptian scarab / solar dart
+      // Blazing Egyptian Solar Flare projectile aligned along travel vector
+      const travelAngle = Math.atan2(proj.vy, proj.vx);
+      const r = proj.radius;
+      const flicker = Math.sin(proj.age * 28) * 0.16;
+
+      ctx.save();
+      ctx.rotate(travelAngle - proj.rotation);
+
+      // Warm outer solar flare corona glow
+      const flareGlow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.35);
+      flareGlow.addColorStop(0, 'rgba(255, 248, 185, 0.82)');
+      flareGlow.addColorStop(0.45, 'rgba(255, 162, 34, 0.44)');
+      flareGlow.addColorStop(1, 'rgba(255, 84, 12, 0)');
+      ctx.fillStyle = flareGlow;
       ctx.beginPath();
-      ctx.ellipse(0, 0, proj.radius * 1.25, proj.radius * 0.9, 0, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 2.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Streaming twin-tongue solar flare tail trailing behind velocity vector (-X)
+      const tailLen = r * (2.6 + flicker * 1.4);
+      const tailGrad = ctx.createLinearGradient(-tailLen, 0, r * 0.5, 0);
+      tailGrad.addColorStop(0, 'rgba(255, 92, 16, 0)');
+      tailGrad.addColorStop(0.45, 'rgba(255, 138, 24, 0.72)');
+      tailGrad.addColorStop(1, 'rgba(255, 226, 92, 0.95)');
+      ctx.fillStyle = tailGrad;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.3, -r * 0.78);
+      ctx.quadraticCurveTo(-tailLen * 0.52, -r * (0.95 + flicker), -tailLen, -r * 0.12);
+      ctx.quadraticCurveTo(-tailLen * 0.65, r * 0.08, -tailLen * 0.85, r * 0.42);
+      ctx.quadraticCurveTo(-tailLen * 0.45, r * (0.95 - flicker), r * 0.3, r * 0.78);
+      ctx.closePath();
+      ctx.fill();
+
+      // Hand-inked 1930s sculpted solar flare body with curled sun-flame wisps
+      const bodyGrad = ctx.createRadialGradient(r * 0.25, 0, r * 0.15, 0, 0, r * 1.4);
+      bodyGrad.addColorStop(0, '#fffad0');
+      bodyGrad.addColorStop(0.48, '#ffd94a');
+      bodyGrad.addColorStop(1, '#ff7a14');
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = proj.outlineColor;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.25, 0);
+      ctx.quadraticCurveTo(r * 0.9, -r * 1.05, -r * 0.35, -r * 0.92);
+      ctx.quadraticCurveTo(-r * 1.15, -r * (0.55 + flicker), -r * 1.45, -r * 0.18);
+      ctx.quadraticCurveTo(-r * 0.95, 0, -r * 1.38, r * (0.28 - flicker * 0.6));
+      ctx.quadraticCurveTo(-r * 0.85, r * 0.92, -r * 0.2, r * 0.9);
+      ctx.quadraticCurveTo(r * 0.9, r * 1.05, r * 1.25, 0);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
+      // White-hot blazing sun core highlight
+      ctx.fillStyle = '#fffde4';
       ctx.beginPath();
-      ctx.moveTo(-proj.radius * 0.8, 0);
-      ctx.lineTo(proj.radius * 0.8, 0);
-      ctx.stroke();
-      ctx.fillStyle = '#fff9c4';
-      ctx.beginPath();
-      ctx.arc(-2, -2, proj.radius * 0.32, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.3, -r * 0.08, r * 0.46, r * 0.34, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.restore();
     } else if (proj.shape === 'star') {
       ctx.beginPath();
       for (let i = 0; i < 10; i++) {

@@ -40,7 +40,7 @@ export const BOSS_CONFIGS: readonly BossConfig[] = [
       pillarMain: '#d99a4e',
       pillarAccent: '#995c24',
       destructibleColor: '#f4cf86',
-      projectileColor: '#36f2db',
+      projectileColor: '#ffae2b',
       bladeColor: '#ffd447',
       beamColor: '#ffef6b',
       uiAccent: '#f5b038',
