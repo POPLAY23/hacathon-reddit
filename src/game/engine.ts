@@ -16,6 +16,12 @@ import {
   PoseidonBehavior,
   PoseidonBehaviorCallbacks,
 } from './behaviors/poseidonBehavior';
+import {
+  THOR_ENDLESS_PHASE2_DAMAGE,
+  THOR_PHASE2_HP,
+  ThorBehavior,
+  ThorBehaviorCallbacks,
+} from './behaviors/thorBehavior';
 import { getBossConfig } from './bosses';
 import { getDailySchedule } from './dailyScheduler';
 import { ParallaxManager } from './parallax';
@@ -132,6 +138,8 @@ export class GameEngine {
   private kitsuneCallbacks: KitsuneBehaviorCallbacks;
   private poseidonBehavior = new PoseidonBehavior();
   private poseidonCallbacks: PoseidonBehaviorCallbacks;
+  private thorBehavior = new ThorBehavior();
+  private thorCallbacks: ThorBehaviorCallbacks;
   private parallaxManager = new ParallaxManager();
   private underwaterBuoyancyPrev = 0;
 
@@ -168,6 +176,7 @@ export class GameEngine {
     this.pharaohCallbacks = this.createPharaohCallbacks();
     this.kitsuneCallbacks = this.createKitsuneCallbacks();
     this.poseidonCallbacks = this.createPoseidonCallbacks();
+    this.thorCallbacks = this.createThorCallbacks();
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(initialBossId, 'boss_hunt');
     this.parallaxManager.setBossArchetype(this.boss.config.slug);
@@ -178,6 +187,8 @@ export class GameEngine {
       this.kitsuneBehavior.resetForPreview(this.boss);
     } else if (this.isPoseidonBoss()) {
       this.poseidonBehavior.resetForPreview(this.boss);
+    } else if (this.isThorBoss()) {
+      this.thorBehavior.resetForPreview(this.boss);
     }
 
     // Start gentle idle preview loop for the title screen
@@ -197,9 +208,14 @@ export class GameEngine {
     return this.boss.config.slug === 'poseidon';
   }
 
+  private isThorBoss(): boolean {
+    return this.boss.config.slug === 'thor';
+  }
+
   private getBossScale(): number {
     if (this.isPharaohBoss()) return this.pharaohBehavior.getBossScale();
     if (this.isKitsuneBoss()) return this.kitsuneBehavior.getBossScale();
+    if (this.isThorBoss()) return this.thorBehavior.getBossScale();
     return 1;
   }
 
@@ -208,7 +224,8 @@ export class GameEngine {
       this.boss.isTransitioning ||
       (this.isPharaohBoss() && this.pharaohBehavior.isAbsorbing()) ||
       (this.isKitsuneBoss() && this.kitsuneBehavior.isTransitioning()) ||
-      (this.isPoseidonBoss() && this.poseidonBehavior.isAwakening())
+      (this.isPoseidonBoss() && this.poseidonBehavior.isAwakening()) ||
+      (this.isThorBoss() && this.thorBehavior.isTransitioning())
     );
   }
 
@@ -264,6 +281,22 @@ export class GameEngine {
       this.clearHostileHazards(true);
       this.poseidonBehavior.triggerPhase2Awakening(b, this.poseidonCallbacks);
       this.bannerText = 'PHASE 2: WRATH OF THE AEGEAN!';
+      this.bannerTimer = 2.25;
+      this.emitHudSnapshot();
+      return true;
+    }
+
+    if (this.isThorBoss()) {
+      if (!this.thorBehavior.isPhase1()) return false;
+      const triggered = b.immortal
+        ? b.totalDamageTaken >= THOR_ENDLESS_PHASE2_DAMAGE
+        : b.hp <= 0;
+      if (!triggered) return false;
+
+      if (!b.immortal) b.hp = 0;
+      this.clearHostileHazards(true);
+      this.thorBehavior.triggerStormAwakening(b, this.thorCallbacks);
+      this.bannerText = b.immortal ? '5K! ALLFATHER TEMPEST!' : 'PHASE 2: STORM AWAKENING!';
       this.bannerTimer = 2.25;
       this.emitHudSnapshot();
       return true;
@@ -367,6 +400,146 @@ export class GameEngine {
       },
       onOrbLaser: () => {
         retroAudio.playKitsuneOrbLaser();
+      },
+      onDamagePlayer: () => {
+        this.damagePlayer();
+      },
+    };
+  }
+
+  private createThorCallbacks(): ThorBehaviorCallbacks {
+    return {
+      spawnParticle: (opts) => this.spawnParticle(opts),
+      spawnExplosion: (x, y, color, count) => this.spawnExplosion(x, y, color, count),
+      spawnHitSparks: (x, y, color, count) => this.spawnHitSparks(x, y, color, count),
+      spawnFloatingText: (x, y, text, color, scale) =>
+        this.spawnFloatingText(x, y, text, color, scale),
+      spawnSparkProjectile: (opts) => {
+        this.spawnProjectile({
+          fromPlayer: false,
+          isSuper: false,
+          x: opts.x,
+          y: opts.y,
+          vx: opts.vx,
+          vy: opts.vy,
+          radius: opts.radius,
+          damage: 1,
+          color: opts.color,
+          outlineColor: this.boss.config.palette.ink,
+          shape: 'lightning',
+        });
+      },
+      addShake: (amount) => this.addShake(amount),
+      setFlashAlpha: (alpha) => {
+        this.flashAlpha = Math.max(this.flashAlpha, alpha);
+      },
+      onPhase2SkyCall: () => {
+        retroAudio.playThorPhase2SkyCall();
+        retroAudio.setThorAmbienceIntensity(2);
+      },
+      onPhase2HammerStrike: () => {
+        retroAudio.playThorHardThunder(1.0);
+      },
+      onPhase2Laugh: () => {
+        retroAudio.playThorPhase2Laugh();
+      },
+      onPhase2Burst: () => {
+        retroAudio.playThorPhase2Burst();
+      },
+      onAmbientHardThunder: () => {
+        retroAudio.playThorHardThunder(0.72);
+      },
+      onPhase2Complete: () => {
+        this.boss.phase = 2;
+        this.boss.enraged = true;
+        if (!this.boss.immortal) {
+          this.boss.maxHp = THOR_PHASE2_HP;
+          this.boss.hp = THOR_PHASE2_HP;
+        }
+        retroAudio.setThorAmbienceIntensity(2);
+        this.bannerText = 'GOD OF THUNDER — FIGHT!';
+        this.bannerTimer = 1.3;
+        this.emitHudSnapshot();
+      },
+      onMjolnirTelegraph: () => {
+        this.requestBossPose('volley_windup', 0.55, true);
+        retroAudio.playThorMjolnirTelegraph();
+      },
+      onMjolnirThrow: () => {
+        this.requestBossPose('volley_strike', 0.65, true);
+        retroAudio.playThorMjolnirThrow();
+      },
+      onMjolnirApexBurst: () => {
+        retroAudio.playThorMjolnirApexBurst();
+      },
+      onMjolnirDeflect: () => {
+        retroAudio.playThorMjolnirDeflect();
+        this.addSuperCharge(6);
+      },
+      onMjolnirCatch: () => {
+        retroAudio.playThorMjolnirCatch();
+      },
+      onSkyfallTelegraph: () => {
+        this.requestBossPose('beam_charge', 0.85, true);
+        retroAudio.playThorSkyfallTelegraph();
+      },
+      onSkyfallStrike: () => {
+        retroAudio.playThorThunderStrike();
+      },
+      onStormOrbsSummon: () => {
+        this.requestBossPose('summon_blade', 0.65, true);
+        retroAudio.playThorStormOrbsSummon();
+      },
+      onStormOrbDamaged: () => {
+        retroAudio.playThorShieldBlock();
+      },
+      onStormOrbDestroyed: (bonusDamage, superCharge) => {
+        retroAudio.playThorStormOrbShatter();
+        this.addSuperCharge(superCharge);
+        if (!this.boss.defeated && !this.isBossPhaseTransitionActive()) {
+          this.boss.totalDamageTaken += bonusDamage;
+          this.comboCount += 1;
+          if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
+          this.comboTimer = 2.6;
+          if (!this.boss.immortal) {
+            this.boss.hp = Math.max(0, this.boss.hp - bonusDamage);
+          }
+          if (this.checkBossPhase2Trigger()) {
+            return;
+          }
+          if (!this.boss.immortal && this.boss.hp <= 0) {
+            this.boss.defeated = true;
+            this.boss.defeatTimer = 1.45;
+            this.requestBossPose('roar', 1.5, true);
+            this.clearHostileHazards();
+            this.bannerText = 'A KNOCKOUT!';
+            this.bannerTimer = 1.45;
+            this.flashAlpha = 0.55;
+            this.addShake(16);
+            retroAudio.playBossDefeat();
+            this.spawnExplosion(this.boss.x, this.boss.y, '#6cf4ff', 32);
+          }
+          this.emitHudSnapshot();
+        }
+      },
+      onStormShieldBlock: () => {
+        retroAudio.playThorShieldBlock();
+      },
+      onLightningGrab: () => {
+        this.requestBossPose('volley_windup', 0.48, true);
+        retroAudio.playThorLightningGrab();
+      },
+      onLightningThrow: () => {
+        this.requestBossPose('volley_strike', 0.42, true);
+        retroAudio.playThorLightningThrow();
+      },
+      onBifrostCharge: () => {
+        this.requestBossPose('beam_charge', 0.88, true);
+        retroAudio.playThorBifrostCharge();
+      },
+      onBifrostFire: () => {
+        this.requestBossPose('beam_fire', 0.92, true);
+        retroAudio.playThorBifrostFire();
       },
       onDamagePlayer: () => {
         this.damagePlayer();
@@ -771,6 +944,7 @@ export class GameEngine {
     retroAudio.stopDesertWind();
     retroAudio.stopKitsuneAmbience();
     retroAudio.stopUnderwaterAmbience();
+    retroAudio.stopThorAmbience();
     this.underwaterBuoyancyPrev = 0;
     this.boss = this.createInitialBoss(bossId, this.mode);
     this.parallaxManager.setBossArchetype(this.boss.config.slug);
@@ -781,6 +955,8 @@ export class GameEngine {
       this.kitsuneBehavior.resetForPreview(this.boss);
     } else if (this.isPoseidonBoss()) {
       this.poseidonBehavior.resetForPreview(this.boss);
+    } else if (this.isThorBoss()) {
+      this.thorBehavior.resetForPreview(this.boss);
     }
     this.player = this.createInitialPlayer();
     this.clearEntities();
@@ -829,6 +1005,7 @@ export class GameEngine {
       this.bannerTimer = 1.25;
       retroAudio.stopKitsuneAmbience();
       retroAudio.stopUnderwaterAmbience();
+      retroAudio.stopThorAmbience();
       retroAudio.startDesertWind(1);
       retroAudio.playPharaohRoar('intro');
     } else if (this.isKitsuneBoss()) {
@@ -837,6 +1014,7 @@ export class GameEngine {
       this.bannerTimer = 1.25;
       retroAudio.stopDesertWind();
       retroAudio.stopUnderwaterAmbience();
+      retroAudio.stopThorAmbience();
       retroAudio.startKitsuneAmbience(1);
     } else if (this.isPoseidonBoss()) {
       this.poseidonBehavior.resetForStageStart(this.boss);
@@ -844,12 +1022,23 @@ export class GameEngine {
       this.bannerTimer = 1.3;
       retroAudio.stopDesertWind();
       retroAudio.stopKitsuneAmbience();
+      retroAudio.stopThorAmbience();
       retroAudio.startUnderwaterAmbience(1);
       retroAudio.playWhirlpoolChurn();
+    } else if (this.isThorBoss()) {
+      this.thorBehavior.resetForStageStart(this.boss);
+      this.bannerText = 'READY? WALLOP!';
+      this.bannerTimer = 1.25;
+      retroAudio.stopDesertWind();
+      retroAudio.stopKitsuneAmbience();
+      retroAudio.stopUnderwaterAmbience();
+      retroAudio.startThorAmbience(1);
+      retroAudio.playThorThunderStrike();
     } else {
       retroAudio.stopDesertWind();
       retroAudio.stopKitsuneAmbience();
       retroAudio.stopUnderwaterAmbience();
+      retroAudio.stopThorAmbience();
     }
     // Kick off the fight with an intimidating opening battle-cry pose!
     this.requestBossPose('roar', 0.85, true);
@@ -871,6 +1060,7 @@ export class GameEngine {
       retroAudio.setWindPaused(true);
       retroAudio.setKitsuneAmbiencePaused(true);
       retroAudio.setUnderwaterAmbiencePaused(true);
+      retroAudio.setThorAmbiencePaused(true);
       this.emitHudSnapshot();
     }
   }
@@ -884,6 +1074,7 @@ export class GameEngine {
       retroAudio.setWindPaused(false);
       retroAudio.setKitsuneAmbiencePaused(false);
       retroAudio.setUnderwaterAmbiencePaused(false);
+      retroAudio.setThorAmbiencePaused(false);
       this.emitHudSnapshot();
       if (this.rafId === null) {
         this.rafId = requestAnimationFrame(this.loop);
@@ -912,6 +1103,7 @@ export class GameEngine {
     retroAudio.stopDesertWind();
     retroAudio.stopKitsuneAmbience();
     retroAudio.stopUnderwaterAmbience();
+    retroAudio.stopThorAmbience();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -953,6 +1145,8 @@ export class GameEngine {
         this.kitsuneBehavior.updatePreview(clampedDt, this.boss);
       } else if (this.isPoseidonBoss()) {
         this.poseidonBehavior.updatePreview(clampedDt, this.boss);
+      } else if (this.isThorBoss()) {
+        this.thorBehavior.updatePreview(clampedDt, this.boss);
       } else {
         this.boss.y = this.boss.baseY + Math.sin(this.boss.animTime * 1.4) * 26;
       }
@@ -1040,6 +1234,13 @@ export class GameEngine {
         this.updateParallaxAfterCamera();
         this.updatePlayer(dt, true);
         this.poseidonBehavior.update(dt, this.boss, this.player, this.poseidonCallbacks);
+        this.updateBossPoseChoreography(dt);
+      } else if (this.isThorBoss() && this.thorBehavior.isTransitioning()) {
+        // Thor TRANSITIONING: dramatic storm awakening with player invulnerable & smooth flight!
+        this.scrollDistance += this.boss.config.baseScrollSpeed * 0.45 * dt;
+        this.updateParallaxAfterCamera();
+        this.updatePlayer(dt, true);
+        this.thorBehavior.update(dt, this.boss, this.player, 1, this.thorCallbacks);
         this.updateBossPoseChoreography(dt);
       } else if (this.isPharaohBoss() && this.pharaohBehavior.isAbsorbing()) {
         this.scrollDistance += this.boss.config.baseScrollSpeed * 0.55 * dt;
@@ -1713,6 +1914,9 @@ export class GameEngine {
     } else if (cfg.slug === 'poseidon') {
       // Poseidon manages his own underwater boss attacks; obelisks spawn independently as a stage mechanic below
       this.poseidonBehavior.update(dt, b, this.player, this.poseidonCallbacks);
+    } else if (cfg.slug === 'thor') {
+      // Thor hovers with storm lightning and runs Mjölnir Throw, Skyfall Thunder, Storm Shield, Lightning Spear & Bifrost Beam!
+      this.thorBehavior.update(dt, b, this.player, cadence, this.thorCallbacks);
     } else {
       const bobAmp = b.enraged ? 54 : 38;
       const bobSpeed = b.enraged ? 1.75 : 1.25;
@@ -1720,13 +1924,15 @@ export class GameEngine {
     }
 
     // 1. Segmented vertical pillars spawner (stage hazard — decoupled from boss body poses!)
-    b.pillarCooldown -= dt * cadence;
-    if (b.pillarCooldown <= 0) {
-      b.pillarCooldown = Math.max(1.45, cfg.pillarInterval * (0.9 + Math.random() * 0.25));
-      this.spawnSegmentedPillar(speedMult);
+    if (cfg.attackPool.includes('segmented_pillar')) {
+      b.pillarCooldown -= dt * cadence;
+      if (b.pillarCooldown <= 0) {
+        b.pillarCooldown = Math.max(1.45, cfg.pillarInterval * (0.9 + Math.random() * 0.25));
+        this.spawnSegmentedPillar(speedMult);
+      }
     }
 
-    if (cfg.slug === 'poseidon') {
+    if (cfg.slug === 'poseidon' || cfg.slug === 'thor') {
       this.updateBossPoseChoreography(dt);
       return;
     }
@@ -2419,6 +2625,42 @@ export class GameEngine {
           proj.active = false;
           continue;
         }
+        if (this.isThorBoss()) {
+          if (
+            this.thorBehavior.tryDamageStormOrbAt(
+              proj.x,
+              proj.y,
+              proj.radius,
+              proj.damage,
+              this.thorCallbacks
+            )
+          ) {
+            proj.active = false;
+            continue;
+          }
+          if (
+            this.thorBehavior.tryBlockShotByShieldWall(
+              proj.x,
+              proj.y,
+              proj.radius,
+              this.thorCallbacks
+            )
+          ) {
+            proj.active = false;
+            continue;
+          }
+          if (
+            this.thorBehavior.tryDeflectShotOnMjolnir(
+              proj.x,
+              proj.y,
+              proj.radius,
+              this.thorCallbacks
+            )
+          ) {
+            proj.active = false;
+            continue;
+          }
+        }
 
         // 2. Check collision against Boss Weak-Point first (1.5x CRIT!)
         const distWp = Math.hypot(proj.x - wpX, proj.y - wpY);
@@ -2637,6 +2879,9 @@ export class GameEngine {
         pl.segments = [];
       }
     }
+    if (this.isThorBoss()) {
+      this.thorBehavior.clearActiveAttacks();
+    }
   }
 
   private finishRun(won: boolean): void {
@@ -2652,6 +2897,7 @@ export class GameEngine {
     retroAudio.stopDesertWind();
     retroAudio.stopKitsuneAmbience();
     retroAudio.stopUnderwaterAmbience();
+    retroAudio.stopThorAmbience();
     if (this.isPoseidonBoss()) {
       this.poseidonBehavior.clearActiveAttacks();
       this.poseidonBehavior.clearUnderwaterParticleBuffers();
@@ -2968,6 +3214,7 @@ export class GameEngine {
       pharaoh: this.isPharaohBoss() ? this.pharaohBehavior.getRenderState(this.boss) : null,
       kitsune: this.isKitsuneBoss() ? this.kitsuneBehavior.getRenderState(this.boss) : null,
       poseidon: this.isPoseidonBoss() ? this.poseidonBehavior.getRenderState(this.boss) : null,
+      thor: this.isThorBoss() ? this.thorBehavior.getRenderState() : null,
       parallax: this.parallaxManager.getSnapshot(),
     });
   }
