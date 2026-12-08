@@ -19,6 +19,7 @@ import {
   RocketHandEntity,
   SpinningBlade,
   SUPER_MAX_CHARGE,
+  ThorRenderState,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './types';
@@ -43,6 +44,7 @@ export interface RenderContextState {
   pharaoh: PharaohRenderState | null;
   kitsune: KitsuneRenderState | null;
   poseidon: PoseidonRenderState | null;
+  thor: ThorRenderState | null;
   parallax: ParallaxRenderSnapshot;
 }
 
@@ -191,6 +193,18 @@ export class CartoonRenderer {
   private kitsunePhase1Sprite: HTMLImageElement | null = null;
   private kitsunePhase1FlashCanvas: HTMLCanvasElement | null = null;
   private kitsuneBgImage: HTMLImageElement | null = null;
+  private thorBodySprite: HTMLImageElement | null = null;
+  private thorBodyFlashCanvas: HTMLCanvasElement | null = null;
+  private thorNoHammerSprite: HTMLImageElement | null = null;
+  private thorNoHammerFlashCanvas: HTMLCanvasElement | null = null;
+  private thorNoArmSprite: HTMLImageElement | null = null;
+  private thorNoArmFlashCanvas: HTMLCanvasElement | null = null;
+  private thorRightArmSprite: HTMLImageElement | null = null;
+  private thorRightArmFlashCanvas: HTMLCanvasElement | null = null;
+  private thorRightShoulderSprite: HTMLImageElement | null = null;
+  private thorRightShoulderFlashCanvas: HTMLCanvasElement | null = null;
+  private thorMjolnirSprite: HTMLImageElement | null = null;
+  private thorBgImage: HTMLImageElement | null = null;
   private kitsuneBgSeamlessCanvas: HTMLCanvasElement | null = null;
   private poseidonBgImage: HTMLImageElement | null = null;
   private poseidonBgSeamlessCanvas: HTMLCanvasElement | null = null;
@@ -237,6 +251,7 @@ export class CartoonRenderer {
     this.loadPharaohSprites();
     this.loadKitsuneSprites();
     this.loadPoseidonSprites();
+    this.loadThorSprites();
     this.loadPlayerSprite();
   }
 
@@ -343,6 +358,57 @@ export class CartoonRenderer {
     bgImg.onload = () => {
       this.kitsuneBgImage = bgImg;
       this.kitsuneBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
+    };
+  }
+
+  private loadThorSprites(): void {
+    if (typeof Image === 'undefined') return;
+
+    const bodyImg = new Image();
+    bodyImg.src = '/sprites/thor-body.png';
+    bodyImg.onload = () => {
+      this.thorBodySprite = bodyImg;
+      this.thorBodyFlashCanvas = this.bakeWhiteFlashCanvas(bodyImg);
+    };
+
+    const noHammerImg = new Image();
+    noHammerImg.src = '/sprites/thor-body-nohammer.png';
+    noHammerImg.onload = () => {
+      this.thorNoHammerSprite = noHammerImg;
+      this.thorNoHammerFlashCanvas = this.bakeWhiteFlashCanvas(noHammerImg);
+    };
+
+    const noArmImg = new Image();
+    noArmImg.src = '/sprites/thor-body-noarm.png?v=3';
+    noArmImg.onload = () => {
+      this.thorNoArmSprite = noArmImg;
+      this.thorNoArmFlashCanvas = this.bakeWhiteFlashCanvas(noArmImg);
+    };
+
+    const rightArmImg = new Image();
+    rightArmImg.src = '/sprites/thor-right-arm.png?v=3';
+    rightArmImg.onload = () => {
+      this.thorRightArmSprite = rightArmImg;
+      this.thorRightArmFlashCanvas = this.bakeWhiteFlashCanvas(rightArmImg);
+    };
+
+    const rightShoulderImg = new Image();
+    rightShoulderImg.src = '/sprites/thor-right-shoulder.png?v=3';
+    rightShoulderImg.onload = () => {
+      this.thorRightShoulderSprite = rightShoulderImg;
+      this.thorRightShoulderFlashCanvas = this.bakeWhiteFlashCanvas(rightShoulderImg);
+    };
+
+    const mjolnirImg = new Image();
+    mjolnirImg.src = '/sprites/thor-mjolnir.png';
+    mjolnirImg.onload = () => {
+      this.thorMjolnirSprite = mjolnirImg;
+    };
+
+    const bgImg = new Image();
+    bgImg.src = '/backgrounds/thor-bg.jpg';
+    bgImg.onload = () => {
+      this.thorBgImage = bgImg;
     };
   }
 
@@ -492,6 +558,8 @@ export class CartoonRenderer {
       );
     } else if (boss.config.slug === 'poseidon') {
       this.drawPoseidonAtlantisBackground(ctx, state.time, state.poseidon, state.parallax);
+    } else if (boss.config.slug === 'thor' && this.thorBgImage) {
+      this.drawThorCustomBackground(ctx, state.time, state.scrollDistance, state.thor, boss);
     } else {
       this.drawSkyAndCelestial(ctx, boss.config, state.time, state.pharaoh);
       this.drawClouds(ctx, boss.config, state.scrollDistance, state.pharaoh, state.parallax);
@@ -513,7 +581,7 @@ export class CartoonRenderer {
     }
 
     // 2. Boss (anchored right side, behind pillars/foreground hazards for depth)
-    this.drawBoss(ctx, boss, state.time, state.pharaoh, state.kitsune, state.poseidon);
+    this.drawBoss(ctx, boss, state.time, state.pharaoh, state.kitsune, state.poseidon, state.thor);
 
     // 2.5. Idle floating Pharaoh Rocket Hands behind/beside boss
     if (state.pharaoh) {
@@ -531,6 +599,9 @@ export class CartoonRenderer {
     if (state.poseidon) {
       this.drawPoseidonGeysers(ctx, state.poseidon, palette.ink, state.time);
       this.drawPoseidonThrowTelegraph(ctx, state.boss, state.poseidon, state.time);
+    }
+    if (state.thor && state.thor.bifrostBeam.active) {
+      this.drawThorBifrostBeam(ctx, state.thor, palette.ink, state.time);
     }
 
     // 4. Modular Stacked Obelisk Pillars
@@ -559,6 +630,12 @@ export class CartoonRenderer {
       this.drawPoseidonFallingRuins(ctx, state.poseidon, palette.ink, state.time);
       this.drawPoseidonRiptideDebris(ctx, state.poseidon, palette.ink, state.time);
       this.drawPoseidonThrownTrident(ctx, state.poseidon, palette.ink, state.time);
+    }
+    if (state.thor) {
+      this.drawThorSkyfallBolts(ctx, state.thor, palette.ink, state.time);
+      this.drawThorStormOrbs(ctx, state.thor, palette.ink, state.time);
+      this.drawThorLightningSpears(ctx, state.thor, palette.ink, state.time);
+      this.drawThorMjolnir(ctx, state.thor, palette.ink, state.time);
     }
 
     // 5.75. Collectible Power-Up Orbs dropped from destroyed obelisk blocks
@@ -1248,7 +1325,7 @@ export class CartoonRenderer {
             ctx.lineTo(x + 205, baseY - 22);
             ctx.lineTo(x + 255, baseY - 115);
             ctx.lineTo(x + span, baseY - 18);
-          } else if (cfg.slug === 'saloon_cactus') {
+          } else if (cfg.slug === 'thor') {
             ctx.lineTo(x + 20, baseY - 20);
             ctx.lineTo(x + 55, baseY - 140);
             ctx.lineTo(x + 165, baseY - 140);
@@ -1465,7 +1542,7 @@ export class CartoonRenderer {
         ctx.quadraticCurveTo(58 + f * 15, -56 + Math.abs(f) * 4, 58 + f * 24, -36 + Math.abs(f) * 6);
         ctx.stroke();
       }
-    } else if (cfg.slug === 'saloon_cactus') {
+    } else if (cfg.slug === 'thor') {
       ctx.beginPath();
       ctx.roundRect(-7, -52, 14, 66, 6);
       ctx.roundRect(-22, -36, 15, 10, 4);
@@ -1492,6 +1569,10 @@ export class CartoonRenderer {
   private drawForegroundGround(ctx: CanvasRenderingContext2D, cfg: BossConfig, scroll: number): void {
     if (cfg.slug === 'kitsune') {
       this.drawKitsuneRockyCliffGround(ctx, cfg.palette.ink, scroll);
+      return;
+    }
+    if (cfg.slug === 'thor') {
+      this.drawThorSnowyCliffGround(ctx, cfg.palette.ink, scroll);
       return;
     }
 
@@ -1637,6 +1718,10 @@ export class CartoonRenderer {
   ): void {
     if (cfg.slug === 'kitsune') {
       this.drawKitsuneToriiPillar(ctx, pillar, cfg, time);
+      return;
+    }
+    if (cfg.slug === 'thor') {
+      this.drawThorRunestonePillar(ctx, pillar, cfg, time);
       return;
     }
     if (cfg.slug === 'poseidon') {
@@ -4230,6 +4315,41 @@ export class CartoonRenderer {
         ctx.arc(proj.radius * 0.45, -1, proj.radius * 0.35, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (proj.shape === 'lightning') {
+      // Glowing Asgardian golden-white lightning orb with crackling electric cyan sparks!
+      const glow = ctx.createRadialGradient(0, 0, proj.radius * 0.15, 0, 0, proj.radius * 2.1);
+      glow.addColorStop(0, 'rgba(255, 252, 210, 0.95)');
+      glow.addColorStop(0.45, 'rgba(102, 240, 255, 0.55)');
+      glow.addColorStop(1, 'rgba(60, 190, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, proj.radius * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core orb
+      ctx.fillStyle = proj.color;
+      ctx.strokeStyle = proj.outlineColor;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, proj.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Hot white center
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-proj.radius * 0.18, -proj.radius * 0.18, proj.radius * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Flickering mini cyan lightning prongs
+      ctx.strokeStyle = '#70f5ff';
+      ctx.lineWidth = 2;
+      const flick = Math.sin(proj.age * 38) * 3;
+      ctx.beginPath();
+      ctx.moveTo(proj.radius * 0.7, -3);
+      ctx.lineTo(proj.radius * 1.35, -5 + flick);
+      ctx.lineTo(proj.radius * 1.75, 1 - flick * 0.5);
+      ctx.stroke();
     } else if (proj.shape === 'scarab') {
       // Glowing Egyptian scarab / solar dart
       ctx.beginPath();
@@ -4575,7 +4695,8 @@ export class CartoonRenderer {
     time: number,
     pharaoh: PharaohRenderState | null,
     kitsune: KitsuneRenderState | null,
-    poseidon: PoseidonRenderState | null
+    poseidon: PoseidonRenderState | null,
+    thor: ThorRenderState | null
   ): void {
     const cfg = boss.config;
     const p = cfg.palette;
@@ -4605,12 +4726,14 @@ export class CartoonRenderer {
         ? pharaoh.bossScale
         : cfg.slug === 'kitsune' && kitsune
           ? kitsune.bossScale
-          : 1;
+          : cfg.slug === 'thor' && thor
+            ? thor.bossScale
+            : 1;
     ctx.rotate(effRotation);
     ctx.scale(bossScale * boss.poseScaleX, bossScale * boss.poseScaleY);
 
     // Subtle enrage aura
-    if (boss.enraged && !boss.defeated && cfg.slug !== 'kitsune' && cfg.slug !== 'poseidon') {
+    if (boss.enraged && !boss.defeated && cfg.slug !== 'kitsune' && cfg.slug !== 'poseidon' && cfg.slug !== 'thor') {
       const pulse = 0.5 + 0.5 * Math.sin(time * 12);
       ctx.save();
       ctx.fillStyle = `rgba(255, 78, 38, ${0.14 + pulse * 0.14})`;
@@ -4636,8 +4759,8 @@ export class CartoonRenderer {
       case 'poseidon':
         this.drawPoseidonBoss(ctx, boss, time, flash, poseidon);
         break;
-      case 'saloon_cactus':
-        this.drawSaloonCactusBoss(ctx, boss, time, flash);
+      case 'thor':
+        this.drawThorBoss(ctx, boss, time, flash, thor);
         break;
       case 'kraken_jazz':
         this.drawKrakenJazzBoss(ctx, boss, time, flash);
@@ -4654,7 +4777,8 @@ export class CartoonRenderer {
     const inTransition =
       (pharaoh && pharaoh.phaseState === 'PHASE2_ABSORB') ||
       (kitsune && kitsune.state === 'TRANSITIONING') ||
-      (poseidon && poseidon.state === 'AWAKENING');
+      (poseidon && poseidon.state === 'AWAKENING') ||
+      (thor && thor.state === 'TRANSITIONING');
     if (!boss.defeated && !inTransition) {
       const wp = cfg.weakPointOffset;
       const wpPulse = 0.5 + 0.5 * Math.sin(time * 9);
@@ -9629,81 +9753,1622 @@ export class CartoonRenderer {
     ctx.restore();
   }
 
-  private drawSaloonCactusBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {
-    const p = boss.config.palette;
-    const green = flash ? this.mixWithWhite(p.bossPrimary, 0.28) : p.bossPrimary;
-    const red = flash ? this.mixWithWhite(p.bossSecondary, 0.28) : p.bossSecondary;
-    const gold = flash ? this.mixWithWhite(p.bossTrim, 0.28) : p.bossTrim;
-    const wp = boss.config.weakPointOffset;
+  // ==================== THOR — GOD OF THUNDER RENDERING ====================
 
-    // Cactus arm holding revolver (thrusts forward with recoil on attack!)
-    const armThrust =
-      boss.pose === 'volley_strike' || boss.pose === 'summon_blade' || boss.pose === 'summon_pillar'
-        ? -26
-        : boss.pose === 'volley_windup'
-          ? 14
-          : 0;
-    const aim = Math.sin(time * 4) * 12 + (boss.pose === 'mortar_launch' ? -24 : 0);
-    ctx.fillStyle = green;
+  private strokeJaggedLightning(
+    ctx: CanvasRenderingContext2D,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    segments: number,
+    jitter: number,
+    seed: number
+  ): void {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
     ctx.beginPath();
-    ctx.roundRect(-114 + armThrust, -20 + aim, 58, 34, 14);
-    ctx.fill();
+    ctx.moveTo(x1, y1);
+    for (let i = 1; i < segments; i++) {
+      const t = i / segments;
+      const offset = Math.sin(seed * 12.9898 + i * 78.233) * jitter;
+      ctx.lineTo(x1 + dx * t + nx * offset, y1 + dy * t + ny * offset);
+    }
+    ctx.lineTo(x2, y2);
     ctx.stroke();
-    if (boss.pose === 'volley_strike' && !flash) {
-      ctx.fillStyle = '#fff599';
+  }
+
+  private drawThorCustomBackground(
+    ctx: CanvasRenderingContext2D,
+    time: number,
+    scrollDistance: number,
+    thor: ThorRenderState | null,
+    boss: BossState
+  ): void {
+    const img = this.thorBgImage;
+    if (!img) return;
+
+    const pad = 16;
+    const targetW = VIRTUAL_WIDTH + pad * 2;
+    const targetH = VIRTUAL_HEIGHT + pad * 2;
+    const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+    const viewAspect = targetW / targetH;
+
+    let drawW = targetW;
+    let drawH = targetH;
+    if (imgAspect > viewAspect) {
+      drawH = targetH;
+      drawW = targetH * imgAspect;
+    } else {
+      drawW = targetW;
+      drawH = targetW / imgAspect;
+    }
+    const dx = -pad - (drawW - targetW) * 0.5;
+    const dy = -pad - (drawH - targetH) * 0.5;
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+
+    const skyDarken = thor ? thor.skyDarken : 0;
+    const bifrostGlow = thor ? thor.bifrostGlow : 0;
+    const stormIntensity = thor ? thor.stormIntensity : 0;
+    const flashAlpha = thor ? thor.lightningFlashAlpha : 0;
+
+    // 1. Stormy indigo-violet tempest sky darkening & heavy rolling thunderclouds in Phase 2!
+    if (skyDarken > 0.01) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
+      grad.addColorStop(0, `rgba(8, 15, 36, ${0.62 * skyDarken})`);
+      grad.addColorStop(0.5, `rgba(16, 28, 58, ${0.38 * skyDarken})`);
+      grad.addColorStop(1, `rgba(8, 16, 36, ${0.22 * skyDarken})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(-pad, -pad, targetW, targetH);
+
+      // Thick, billowing layered comic-inked storm cloud banks rolling in across the Asgard sky!
+      const cloudAlpha = Math.min(1, skyDarken * 1.15);
+      const sheetLightning =
+        Math.sin(time * 5.1) * Math.sin(time * 13.7) > 0.82 ? 0.35 * stormIntensity : 0;
+
+      // Back dense thunderhead ceiling layer (slow ominous drift)
+      const backSpan = 300;
+      const backScroll = (time * 24 + scrollDistance * 0.06) % backSpan;
+      ctx.globalAlpha = cloudAlpha * 0.86;
+      for (let i = -1; i <= 5; i++) {
+        const cx = i * backSpan - backScroll;
+        const cy = 22 + Math.sin(i * 1.9 + time * 0.6) * 10 - (1 - skyDarken) * 70;
+
+        // Internal storm-cloud glow when sheet lightning flickers inside
+        if (sheetLightning > 0.05 && i % 2 === 0) {
+          const lg = ctx.createRadialGradient(cx + 60, cy + 30, 8, cx + 60, cy + 30, 120);
+          lg.addColorStop(0, `rgba(130, 240, 255, ${sheetLightning})`);
+          lg.addColorStop(1, 'rgba(60, 140, 255, 0)');
+          ctx.fillStyle = lg;
+          ctx.beginPath();
+          ctx.arc(cx + 60, cy + 30, 120, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#18243b';
+        ctx.strokeStyle = '#0a101d';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(cx, cy + 16, 62, 0, Math.PI * 2);
+        ctx.arc(cx + 58, cy + 28, 74, 0, Math.PI * 2);
+        ctx.arc(cx + 128, cy + 18, 66, 0, Math.PI * 2);
+        ctx.arc(cx + 195, cy + 30, 72, 0, Math.PI * 2);
+        ctx.arc(cx + 255, cy + 16, 58, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp moonlit slate-blue rim highlight on cloud undersides
+        ctx.fillStyle = 'rgba(72, 108, 152, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(cx + 64, cy + 56, 66, 18, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx + 195, cy + 58, 62, 16, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Mid-sky sweeping storm clouds rolling faster across the horizon!
+      const midSpan = 360;
+      const midScroll = (time * 48 + scrollDistance * 0.14) % midSpan;
+      ctx.globalAlpha = cloudAlpha * 0.72;
+      for (let i = -1; i <= 4; i++) {
+        const cx = i * midSpan - midScroll;
+        const cy = 112 + (i % 2) * 34 + Math.cos(i * 2.3 + time * 0.9) * 8 - (1 - skyDarken) * 90;
+        ctx.fillStyle = '#243552';
+        ctx.strokeStyle = '#0d1524';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+        ctx.arc(cx + 46, cy - 12, 52, 0, Math.PI * 2);
+        ctx.arc(cx + 98, cy - 4, 46, 0, Math.PI * 2);
+        ctx.arc(cx + 144, cy + 6, 36, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Soft glowing blue-silver top rim
+        ctx.fillStyle = 'rgba(130, 195, 245, 0.2)';
+        ctx.beginPath();
+        ctx.ellipse(cx + 62, cy - 26, 48, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    // 2. Living Bifrost Rainbow Bridge shimmer (subtle in P1, blazing prismatic surge in P2!)
+    const bridgePulse = 0.22 + 0.14 * Math.sin(time * 2.8) + bifrostGlow * 0.55;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const prismColors = [
+      'rgba(255, 84, 108, ',
+      'rgba(255, 212, 74, ',
+      'rgba(92, 245, 168, ',
+      'rgba(88, 232, 255, ',
+      'rgba(166, 118, 255, ',
+    ];
+    for (let i = 0; i < prismColors.length; i++) {
+      ctx.strokeStyle = `${prismColors[i]}${(0.16 * bridgePulse).toFixed(3)})`;
+      ctx.lineWidth = 7 + bifrostGlow * 6;
       ctx.beginPath();
-      ctx.arc(-122 + armThrust, -3 + aim, 15, 0, Math.PI * 2);
+      ctx.moveTo(310, 300 + i * 5);
+      ctx.quadraticCurveTo(510, 224 + i * 5, 690, 256 + i * 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. Occasional distant background lightning flicker over Asgard spires
+    const ambientFlicker = Math.sin(time * 3.7) * Math.sin(time * 11.3);
+    if (ambientFlicker > (stormIntensity > 0.4 ? 0.86 : 0.94)) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(190, 246, 255, 0.72)';
+      ctx.lineWidth = 2.6;
+      this.strokeJaggedLightning(ctx, 238, 0, 248, 178, 7, 16, Math.floor(time * 12));
+      ctx.restore();
+    }
+
+    // 4. Phase 2 Transition strikes are now rendered directly onto Mjölnir's raised hammer head in drawThorBoss!
+    void boss;
+
+    // 5. Drifting Nordic Snowflakes & Storm Squall
+    const flakeCount = Math.round(18 + stormIntensity * 24);
+    ctx.save();
+    for (let i = 0; i < flakeCount; i++) {
+      const speedX = (36 + (i % 5) * 16) * (1 + stormIntensity * 1.35);
+      const speedY = (20 + (i % 4) * 9) * (1 + stormIntensity * 0.7);
+      const fx =
+        VIRTUAL_WIDTH +
+        24 -
+        ((scrollDistance * 0.12 + time * speedX + i * 83) % (VIRTUAL_WIDTH + 60));
+      const fy = (time * speedY + i * 57) % (VIRTUAL_HEIGHT - GROUND_HEIGHT + 16);
+      const r = 1.6 + (i % 3) * 1.1;
+      ctx.fillStyle = i % 4 === 0 ? 'rgba(180, 238, 255, 0.8)' : 'rgba(240, 250, 255, 0.72)';
+      ctx.beginPath();
+      ctx.arc(fx, fy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 6. Crisp lightning strike sky flash
+    if (flashAlpha > 0.01) {
+      ctx.save();
+      ctx.fillStyle = `rgba(185, 244, 255, ${Math.min(0.36, flashAlpha * 0.55)})`;
+      ctx.fillRect(-pad, -pad, targetW, targetH);
+      ctx.restore();
+    }
+  }
+
+  private drawThorSnowyCliffGround(
+    ctx: CanvasRenderingContext2D,
+    inkColor: string,
+    scroll: number
+  ): void {
+    const floorY = VIRTUAL_HEIGHT - GROUND_HEIGHT;
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, floorY, 0, VIRTUAL_HEIGHT);
+    grad.addColorStop(0, '#36465c');
+    grad.addColorStop(0.45, '#202b3b');
+    grad.addColorStop(1, '#111824');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-16, floorY, VIRTUAL_WIDTH + 32, GROUND_HEIGHT + 16);
+
+    // Jagged snow-capped Nordic crags scrolling across the ledge
+    const span = 128;
+    const offset = (scroll * 0.9) % span;
+    ctx.beginPath();
+    ctx.moveTo(-span, floorY + 12);
+    for (let i = -1; i <= 9; i++) {
+      const x = i * span - offset;
+      ctx.lineTo(x + 18, floorY - 3);
+      ctx.lineTo(x + 48, floorY + 6);
+      ctx.lineTo(x + 84, floorY - 5);
+      ctx.lineTo(x + 114, floorY + 4);
+      ctx.lineTo(x + 128, floorY + 1);
+    }
+    ctx.lineTo(VIRTUAL_WIDTH + span, VIRTUAL_HEIGHT + 12);
+    ctx.lineTo(-span, VIRTUAL_HEIGHT + 12);
+    ctx.closePath();
+    ctx.fillStyle = '#243142';
+    ctx.fill();
+
+    // Crisp icy snow drift highlight rim
+    ctx.beginPath();
+    for (let i = -1; i <= 9; i++) {
+      const x = i * span - offset;
+      if (i === -1) ctx.moveTo(x, floorY + 2);
+      ctx.lineTo(x + 18, floorY - 3);
+      ctx.lineTo(x + 48, floorY + 6);
+      ctx.lineTo(x + 84, floorY - 5);
+      ctx.lineTo(x + 114, floorY + 4);
+      ctx.lineTo(x + 128, floorY + 1);
+    }
+    ctx.strokeStyle = '#cfe8ff';
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.strokeStyle = inkColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-16, floorY + 1);
+    ctx.lineTo(VIRTUAL_WIDTH + 16, floorY + 1);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Draws an Elder Futhark Nordic rune glyph centered at (cx, cy).
+   */
+  private drawNordicRuneGlyph(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    glyphIdx: number,
+    size: number
+  ): void {
+    const s = size;
+    ctx.beginPath();
+    switch (glyphIdx % 6) {
+      case 0: // ᚦ Thurisaz (Thor's rune!)
+        ctx.moveTo(cx - s * 0.25, cy - s);
+        ctx.lineTo(cx - s * 0.25, cy + s);
+        ctx.moveTo(cx - s * 0.25, cy - s * 0.48);
+        ctx.lineTo(cx + s * 0.55, cy);
+        ctx.lineTo(cx - s * 0.25, cy + s * 0.48);
+        break;
+      case 1: // ᚠ Fehu
+        ctx.moveTo(cx - s * 0.35, cy + s);
+        ctx.lineTo(cx - s * 0.35, cy - s);
+        ctx.moveTo(cx - s * 0.35, cy - s * 0.45);
+        ctx.lineTo(cx + s * 0.52, cy - s * 0.95);
+        ctx.moveTo(cx - s * 0.35, cy + s * 0.08);
+        ctx.lineTo(cx + s * 0.46, cy - s * 0.42);
+        break;
+      case 2: // ᚱ Raido
+        ctx.moveTo(cx - s * 0.35, cy - s);
+        ctx.lineTo(cx - s * 0.35, cy + s);
+        ctx.moveTo(cx - s * 0.35, cy - s);
+        ctx.lineTo(cx + s * 0.45, cy - s * 0.42);
+        ctx.lineTo(cx - s * 0.35, cy + s * 0.04);
+        ctx.lineTo(cx + s * 0.48, cy + s);
+        break;
+      case 3: // ᛉ Algiz (Protection)
+        ctx.moveTo(cx, cy + s);
+        ctx.lineTo(cx, cy - s);
+        ctx.moveTo(cx, cy - s * 0.15);
+        ctx.lineTo(cx - s * 0.55, cy - s * 0.85);
+        ctx.moveTo(cx, cy - s * 0.15);
+        ctx.lineTo(cx + s * 0.55, cy - s * 0.85);
+        break;
+      case 4: // ᛋ Sowilo (Lightning / Sun)
+        ctx.moveTo(cx + s * 0.42, cy - s);
+        ctx.lineTo(cx - s * 0.38, cy - s * 0.08);
+        ctx.lineTo(cx + s * 0.38, cy + s * 0.08);
+        ctx.lineTo(cx - s * 0.42, cy + s);
+        break;
+      default: // ᛏ Tiwaz
+        ctx.moveTo(cx, cy + s);
+        ctx.lineTo(cx, cy - s);
+        ctx.moveTo(cx - s * 0.55, cy - s * 0.38);
+        ctx.lineTo(cx, cy - s);
+        ctx.lineTo(cx + s * 0.55, cy - s * 0.38);
+        break;
+    }
+    ctx.stroke();
+  }
+
+  /**
+   * Ethereal Aurora Borealis wisps (emerald, violet, cyan) streaming from Thor's Cosmic Obelisk tips!
+   */
+  private drawThorObeliskAuroraWisps(
+    ctx: CanvasRenderingContext2D,
+    tipX: number,
+    tipY: number,
+    dirY: -1 | 1,
+    time: number,
+    seed: number
+  ): void {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const colors = [
+      'rgba(78, 245, 168, 0.34)', // Aurora Emerald
+      'rgba(104, 240, 255, 0.38)', // Bifrost Ice-Cyan
+      'rgba(182, 110, 255, 0.30)', // Cosmic Violet
+    ];
+    for (let i = 0; i < 3; i++) {
+      const sway1 = Math.sin(time * (2.2 + i * 0.5) + seed + i * 1.9) * 11;
+      const sway2 = Math.cos(time * (1.8 + i * 0.4) + seed + i * 2.4) * 14;
+      const len = 34 + i * 11;
+      const startX = tipX + (i - 1) * 7;
+
+      const grad = ctx.createLinearGradient(startX, tipY, startX + sway2, tipY + dirY * len);
+      grad.addColorStop(0, colors[i]);
+      grad.addColorStop(0.55, colors[(i + 1) % colors.length]);
+      grad.addColorStop(1, 'rgba(80, 220, 255, 0)');
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 7 - i * 1.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(startX, tipY);
+      ctx.quadraticCurveTo(
+        startX + sway1,
+        tipY + dirY * (len * 0.52),
+        startX + sway2,
+        tipY + dirY * len
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Asgardian Cosmic Bifrost Obelisks for Thor:
+   * Dark chiseled obsidian-slate monoliths with ornate gold Norse filigree arches,
+   * starry cosmic lightning windows, vertical glowing cyan/gold Elder Futhark runes,
+   * and swirling Aurora Borealis wisps rising from the pointed pyramidion tips!
+   */
+  private drawThorRunestonePillar(
+    ctx: CanvasRenderingContext2D,
+    pillar: PillarObstacle,
+    cfg: BossConfig,
+    time: number
+  ): void {
+    const p = cfg.palette;
+    const x = pillar.x;
+    const w = pillar.width;
+    const runePulse = 0.72 + 0.28 * Math.sin(time * 5.8);
+    const bevelW = 14;
+    const frontW = w - bevelW;
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    for (let i = 0; i < pillar.segments.length; i++) {
+      const seg = pillar.segments[i];
+
+      if (seg.destroyed) {
+        if (seg.isGroundBase) {
+          // Crumbled obsidian-and-gold Asgardian stone rubble on the snowy ledge
+          const gy = seg.y + seg.height;
+          ctx.fillStyle = '#212a38';
+          ctx.strokeStyle = p.ink;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(x - 6, gy);
+          ctx.lineTo(x + 8, gy - 14);
+          ctx.lineTo(x + 26, gy - 9);
+          ctx.lineTo(x + 44, gy - 17);
+          ctx.lineTo(x + w + 5, gy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Broken gold filigree shard
+          ctx.fillStyle = '#e6bd56';
+          ctx.fillRect(x + 14, gy - 9, 14, 4);
+        }
+        continue;
+      }
+
+      const isDestructible = seg.destructible;
+      const hpRatio = isDestructible ? Math.max(0, seg.hp / Math.max(1, seg.maxHp)) : 1;
+      const damageStage = !isDestructible ? 0 : hpRatio < 0.38 ? 2 : hpRatio < 0.72 ? 1 : 0;
+      const hitWhite = seg.hitFlash > 0;
+      const jitterX = damageStage === 2 ? Math.sin(time * 55 + seg.rubbleSeed) * 1.4 : 0;
+      const bx = x + jitterX;
+      const by = seg.y;
+      const bh = seg.height;
+      const cx = bx + frontW * 0.5;
+      const isTipUp = seg.blockKind === 'pyramidion_up';
+      const isTipDown = seg.blockKind === 'pyramidion_down';
+      const isBase = seg.blockKind === 'cat_base' || seg.blockKind === 'ceiling_base';
+
+      // Palette: Deep volcanic obsidian-slate (destructible has a luminous frost-cyan recessed core!)
+      const frontDark = hitWhite ? '#ffffff' : isDestructible ? '#23354d' : '#1b2333';
+      const frontMid = hitWhite ? '#f0fbff' : isDestructible ? '#345275' : '#283347';
+      const sideShade = hitWhite ? '#dceeff' : isDestructible ? '#162436' : '#101622';
+      const goldMain = hitWhite ? '#fff8d6' : '#e0b348';
+      const goldBright = hitWhite ? '#ffffff' : '#ffe48c';
+
+      if (isTipUp || isTipDown) {
+        // ===== POINTED ASGARDIAN PYRAMIDION OBELISK TIP + COSMIC WINDOW + AURORA WISPS =====
+        const tipX = bx + w * 0.45;
+        const tipY = isTipUp ? by - 12 : by + bh + 12;
+        const shoulderY = isTipUp ? by + Math.min(26, bh * 0.36) : by + bh - Math.min(26, bh * 0.36);
+        const flatEdgeY = isTipUp ? by + bh : by;
+
+        // Ethereal Aurora Borealis wisps streaming off the obelisk tip!
+        this.drawThorObeliskAuroraWisps(
+          ctx,
+          tipX,
+          tipY,
+          isTipUp ? -1 : 1,
+          time,
+          seg.rubbleSeed
+        );
+
+        // Front faceted obsidian obelisk body
+        const grad = ctx.createLinearGradient(bx, by, bx + frontW, by);
+        grad.addColorStop(0, frontMid);
+        grad.addColorStop(0.7, frontDark);
+        grad.addColorStop(1, sideShade);
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = p.ink;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(bx + frontW, shoulderY);
+        ctx.lineTo(bx + frontW, flatEdgeY);
+        ctx.lineTo(bx, flatEdgeY);
+        ctx.lineTo(bx, shoulderY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Shaded 3D right facet
+        ctx.fillStyle = sideShade;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(bx + w, shoulderY + (isTipUp ? 4 : -4));
+        ctx.lineTo(bx + w, flatEdgeY);
+        ctx.lineTo(bx + frontW, flatEdgeY);
+        ctx.lineTo(bx + frontW, shoulderY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Ornate Gold Norse Filigree Peak Trim along the pointed cap
+        ctx.strokeStyle = goldMain;
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.moveTo(bx + 4, shoulderY + (isTipUp ? 2 : -2));
+        ctx.lineTo(tipX, tipY + (isTipUp ? 5 : -5));
+        ctx.lineTo(bx + frontW - 3, shoulderY + (isTipUp ? 2 : -2));
+        ctx.stroke();
+
+        // Cosmic Starfield & Bifrost Lightning Window recessed inside the gold filigree arch!
+        const winTop = isTipUp ? shoulderY + 3 : by + 6;
+        const winBot = isTipUp ? by + bh - 6 : shoulderY - 3;
+        const winH = Math.max(18, winBot - winTop);
+        const winW = frontW - 18;
+        const winX = bx + 9;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(winX, winTop, winW, winH, 9);
+        ctx.clip();
+
+        // Deep cosmic starry nebula gradient
+        const cosGrad = ctx.createLinearGradient(winX, winTop, winX + winW, winTop + winH);
+        cosGrad.addColorStop(0, '#0a1029');
+        cosGrad.addColorStop(0.5, isDestructible ? '#193b63' : '#1b1640');
+        cosGrad.addColorStop(1, '#080e24');
+        ctx.fillStyle = cosGrad;
+        ctx.fillRect(winX, winTop, winW, winH);
+
+        // Twinkling cosmic stars inside the window
+        for (let s = 0; s < 6; s++) {
+          const sx = winX + 6 + ((s * 17 + seg.rubbleSeed * 13) % Math.max(8, winW - 12));
+          const sy = winTop + 5 + ((s * 23 + seg.rubbleSeed * 7) % Math.max(8, winH - 10));
+          const twinkle = 0.5 + 0.5 * Math.sin(time * 7 + s * 2.1 + seg.rubbleSeed);
+          ctx.fillStyle = s % 2 === 0 ? `rgba(255, 240, 175, ${twinkle})` : `rgba(115, 246, 255, ${twinkle})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 1.3 + (s % 2) * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Jagged golden-cyan Bifrost lightning vein inside the cosmic window
+        ctx.strokeStyle = isDestructible ? '#72f6ff' : '#ffd86b';
+        ctx.lineWidth = 1.9;
+        this.strokeJaggedLightning(
+          ctx,
+          cx,
+          winTop + 3,
+          cx + (isTipUp ? 2 : -2),
+          winTop + winH - 3,
+          4,
+          5,
+          Math.floor(time * 8) + seg.rubbleSeed
+        );
+        ctx.restore();
+
+        // Gilded Gold Norse Filigree Frame around the cosmic window
+        ctx.strokeStyle = isDestructible ? '#7cf7ff' : goldBright;
+        ctx.lineWidth = isDestructible ? 2.6 : 2.8;
+        ctx.beginPath();
+        ctx.roundRect(winX, winTop, winW, winH, 9);
+        ctx.stroke();
+
+        // Decorative gold Norse cross-ribbons over the window arch
+        ctx.strokeStyle = goldMain;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(winX + 3, winTop + winH * 0.3);
+        ctx.lineTo(winX + winW - 3, winTop + winH * 0.72);
+        ctx.moveTo(winX + winW - 3, winTop + winH * 0.3);
+        ctx.lineTo(winX + 3, winTop + winH * 0.72);
+        ctx.stroke();
+      } else {
+        // ===== SHAFT / PEDESTAL BASE OBELISK BLOCK =====
+        const flare = isBase ? 5 : 0;
+        const grad = ctx.createLinearGradient(bx - flare, by, bx + frontW, by);
+        grad.addColorStop(0, frontMid);
+        grad.addColorStop(0.75, frontDark);
+        grad.addColorStop(1, sideShade);
+
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = p.ink;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.rect(bx - flare, by, frontW + flare, bh);
+        ctx.fill();
+        ctx.stroke();
+
+        // 3D right shaded obsidian facet
+        ctx.fillStyle = sideShade;
+        ctx.beginPath();
+        ctx.rect(bx + frontW, by, bevelW + flare * 0.5, bh);
+        ctx.fill();
+        ctx.stroke();
+
+        // Chiseled rocky edge highlights along left face
+        ctx.strokeStyle = 'rgba(185, 222, 255, 0.22)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(bx - flare + 3, by + 3);
+        ctx.lineTo(bx - flare + 3, by + bh - 3);
+        ctx.stroke();
+
+        if (isBase) {
+          // Ornate Gilded Gold Norse Knotwork Pedestal Arch (matches bottom cuffs of reference obelisks!)
+          ctx.strokeStyle = goldMain;
+          ctx.lineWidth = 3.2;
+          ctx.strokeRect(bx - flare + 5, by + 5, frontW + flare - 10, bh - 10);
+
+          // Pointed Norse gold chevron/knotwork arch
+          const archY = seg.blockKind === 'cat_base' ? by + 12 : by + bh - 12;
+          const archBaseY = seg.blockKind === 'cat_base' ? by + bh - 6 : by + 6;
+          ctx.fillStyle = 'rgba(224, 179, 72, 0.22)';
+          ctx.strokeStyle = goldBright;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(bx - flare + 8, archBaseY);
+          ctx.lineTo(bx - flare + 8, (archY + archBaseY) * 0.5);
+          ctx.quadraticCurveTo(cx, archY - (seg.blockKind === 'cat_base' ? 4 : -4), bx + frontW - 8, (archY + archBaseY) * 0.5);
+          ctx.lineTo(bx + frontW - 8, archBaseY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Glowing rune sigil centered inside the gold pedestal arch
+          ctx.strokeStyle = isDestructible
+            ? `rgba(110, 248, 255, ${runePulse})`
+            : `rgba(255, 222, 120, ${0.75 + runePulse * 0.2})`;
+          ctx.lineWidth = 2.8;
+          this.drawNordicRuneGlyph(ctx, cx, by + bh * 0.5, Math.floor(seg.rubbleSeed), 11);
+        } else {
+          // Recessed vertical rune channel framed in ornate gold filigree!
+          const chX = bx + 11;
+          const chW = frontW - 22;
+          ctx.fillStyle = hitWhite ? '#e6faff' : isDestructible ? '#11263d' : '#0f1624';
+          ctx.fillRect(chX, by + 4, chW, bh - 8);
+
+          // Ornate gold filigree side rails framing the rune channel
+          ctx.strokeStyle = isDestructible ? '#70f5ff' : goldMain;
+          ctx.lineWidth = isDestructible ? 2.4 : 2.6;
+          ctx.beginPath();
+          ctx.moveTo(chX, by + 3);
+          ctx.lineTo(chX, by + bh - 3);
+          ctx.moveTo(chX + chW, by + 3);
+          ctx.lineTo(chX + chW, by + bh - 3);
+          ctx.stroke();
+
+          // Stacked vertical glowing Elder Futhark runes (2 runes per tall block!)
+          const runeCount = bh >= 62 ? 2 : 1;
+          for (let r = 0; r < runeCount; r++) {
+            const ry = by + ((r + 0.5) / runeCount) * bh;
+            const gIdx = Math.floor(seg.rubbleSeed) + i * 2 + r;
+
+            if (isDestructible) {
+              // Blazing electric-cyan rune glow (instant visual cue: SHOOT TO BREAK!)
+              ctx.save();
+              ctx.strokeStyle = `rgba(92, 242, 255, ${0.38 * runePulse})`;
+              ctx.lineWidth = 7.5;
+              this.drawNordicRuneGlyph(ctx, cx, ry, gIdx, 9.5);
+              ctx.strokeStyle = hitWhite ? '#ffffff' : `rgba(145, 252, 255, ${0.95})`;
+              ctx.lineWidth = 2.8;
+              this.drawNordicRuneGlyph(ctx, cx, ry, gIdx, 9.5);
+              ctx.restore();
+            } else {
+              // Armored solid block: glowing warm gold & ice-cyan inlaid Norse runes
+              ctx.save();
+              ctx.strokeStyle = r % 2 === 0 ? `rgba(255, 214, 102, ${0.85})` : `rgba(110, 232, 255, ${0.72})`;
+              ctx.lineWidth = 2.6;
+              this.drawNordicRuneGlyph(ctx, cx, ry, gIdx, 9);
+              ctx.restore();
+            }
+          }
+
+          // Glowing golden filigree vein accents on solid stones
+          if (!isDestructible && !hitWhite) {
+            ctx.strokeStyle = 'rgba(245, 206, 98, 0.55)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(bx + 3, by + bh * 0.25);
+            ctx.lineTo(chX, by + bh * 0.35);
+            ctx.moveTo(bx + frontW - 3, by + bh * 0.7);
+            ctx.lineTo(chX + chW, by + bh * 0.62);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Glowing cyan-gold fracture cracks on damaged destructible obelisk blocks!
+      if (isDestructible && damageStage >= 1) {
+        ctx.save();
+        ctx.strokeStyle = damageStage >= 2 ? '#fff4a8' : '#8ef8ff';
+        ctx.lineWidth = damageStage >= 2 ? 2.6 : 2.0;
+        ctx.beginPath();
+        ctx.moveTo(bx + 6, by + 10);
+        ctx.lineTo(cx - 2, by + bh * 0.45);
+        ctx.lineTo(bx + frontW - 8, by + bh - 12);
+        if (damageStage >= 2) {
+          ctx.moveTo(bx + frontW - 6, by + 12);
+          ctx.lineTo(cx + 3, by + bh * 0.55);
+          ctx.lineTo(bx + 8, by + bh - 10);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawThorArticulatedHammerArm(
+    ctx: CanvasRenderingContext2D,
+    sx: number,
+    sy: number,
+    armAngle: number,
+    hammerHeld: boolean,
+    animState: ThorRenderState['animState'],
+    inkColor: string,
+    time: number,
+    flash: boolean
+  ): void {
+    // True high-socket shoulder rig: arm pivots at the anatomical shoulder ball (-63.4, -64.9)
+    // with natural scapular lift as the arm rises, and Thor's white fur shoulder pauldron shrugs with it!
+    const spriteAngle = armAngle - 0.289;
+    const elevY = -Math.max(0, spriteAngle) * 3.8;
+    const elevX = Math.max(0, spriteAngle) * 1.4;
+
+    ctx.save();
+    ctx.translate(sx + elevX, sy + elevY);
+    ctx.rotate(spriteAngle);
+
+    const armW = 63;
+    const armH = 131;
+    const pivotX = 44.6;
+    const pivotY = 19.1;
+    const fistX = -26.6;
+    const fistY = 89.2;
+
+    // 1. If holding Mjölnir, draw Mjölnir gripped cleanly through Thor's real inked fingers!
+    if (hammerHeld) {
+      ctx.save();
+      ctx.translate(fistX, fistY);
+      ctx.rotate(Math.PI + 0.28);
+      if (this.thorMjolnirSprite) {
+        const aspect =
+          this.thorMjolnirSprite.naturalWidth / Math.max(1, this.thorMjolnirSprite.naturalHeight);
+        const drawH = 88;
+        const drawW = drawH * aspect;
+        ctx.drawImage(this.thorMjolnirSprite, -drawW * 0.5, -drawH * 0.72, drawW, drawH);
+      } else {
+        ctx.fillStyle = '#4e5d70';
+        ctx.strokeStyle = inkColor;
+        ctx.lineWidth = 3;
+        ctx.fillRect(-26, -64, 52, 34);
+        ctx.strokeRect(-26, -64, 52, 34);
+      }
+
+      // Attack-specific hammer head energy glow!
+      const headY = -46;
+      if (
+        animState === 'SKYFALL_CAST' ||
+        animState === 'PHASE_2_TRANSITION' ||
+        animState === 'MJOLNIR_WINDUP'
+      ) {
+        const g = ctx.createRadialGradient(0, headY, 6, 0, headY, 54);
+        g.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+        g.addColorStop(0.45, 'rgba(102, 244, 255, 0.72)');
+        g.addColorStop(1, 'rgba(60, 180, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, headY, 54, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (animState === 'BIFROST_CHARGE' || animState === 'BIFROST_FIRE') {
+        const g = ctx.createRadialGradient(0, headY, 6, 0, headY, 58);
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.4, 'rgba(255, 224, 102, 0.8)');
+        g.addColorStop(0.7, 'rgba(110, 245, 255, 0.55)');
+        g.addColorStop(1, 'rgba(190, 90, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, headY, 58, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (animState === 'ORB_SUMMON') {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 24);
+        ctx.strokeStyle = `rgba(110, 245, 255, ${0.7 + pulse * 0.3})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, headY, 34 + pulse * 10, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2. Draw Thor's EXACT hand-drawn comic-inked right arm & fur-trimmed steel/gold gauntlet!
+    if (this.thorRightArmSprite) {
+      ctx.drawImage(this.thorRightArmSprite, -pivotX, -pivotY, armW, armH);
+      if (flash && this.thorRightArmFlashCanvas) {
+        ctx.save();
+        ctx.globalAlpha = 0.24;
+        ctx.drawImage(this.thorRightArmFlashCanvas, -pivotX, -pivotY, armW, armH);
+        ctx.restore();
+      }
+    } else {
+      ctx.fillStyle = '#e7b398';
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.roundRect(-14, -6, 28, 76, 12);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Main tall Saguaro trunk
-    ctx.beginPath();
-    ctx.roundRect(-58, -108, 126, 250, 56);
-    ctx.fill();
-    ctx.stroke();
+    // 3. Outstretched empty hand electric recall vortex while Mjölnir is mid-flight!
+    if (!hammerHeld) {
+      ctx.save();
+      ctx.translate(fistX, fistY);
+      const rg = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
+      rg.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      rg.addColorStop(0.45, 'rgba(94, 242, 255, 0.75)');
+      rg.addColorStop(1, 'rgba(60, 180, 255, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Bandana
-    ctx.fillStyle = red;
-    ctx.beginPath();
-    ctx.moveTo(-60, 14);
-    ctx.lineTo(66, 14);
-    ctx.lineTo(0, 74);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+      ctx.rotate(time * 10);
+      ctx.strokeStyle = '#9cf8ff';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
-    // Giant Sombrero (pops up excitedly on roar & mortar launch!)
-    const hatLift = boss.pose === 'roar' || boss.pose === 'mortar_launch' ? -22 : 0;
-    ctx.fillStyle = gold;
-    ctx.beginPath();
-    ctx.ellipse(4, -104 + hatLift, 108, 26, -0.06, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = red;
-    ctx.beginPath();
-    ctx.arc(4, -108 + hatLift, 48, Math.PI, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    ctx.restore();
+  }
 
-    // Glowing Pink Cactus-Blossom WEAK POINT
-    ctx.fillStyle = boss.weakPointFlashTimer > 0 ? '#ffffff' : p.bossWeakPoint;
-    ctx.beginPath();
-    ctx.arc(wp.x, wp.y, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+  private drawThorBoss(
+    ctx: CanvasRenderingContext2D,
+    boss: BossState,
+    time: number,
+    flash: boolean,
+    thor: ThorRenderState | null
+  ): void {
+    const p = boss.config.palette;
+    const isP2 = thor ? thor.state === 'PHASE_2' : false;
+    const hammerHeld = thor ? thor.hammerHeld : true;
+    const runeGlow = thor ? thor.runeGlow : 0.5;
+    const eyeFlare = thor ? thor.eyeFlashIntensity : 0;
+    const animState = thor ? thor.animState : 'IDLE';
+    const useArticulatedArm = thor ? thor.useArticulatedArm : false;
+    const armAngle = thor ? thor.armAngle : 0.22;
 
-    // Angry outlaw eyes
-    ctx.fillStyle = '#fff9e6';
+    // 1. Storm Aura behind Thor (electric indigo-cyan corona in Phase 1, blazing tempest in Phase 2!)
+    ctx.save();
+    const auraPulse = 0.5 + 0.5 * Math.sin(time * (isP2 ? 10 : 5));
+    const auraR = (isP2 ? 195 : 155) + auraPulse * 14;
+    const aura = ctx.createRadialGradient(-10, -10, 24, -10, -10, auraR);
+    aura.addColorStop(0, isP2 ? 'rgba(110, 242, 255, 0.42)' : 'rgba(92, 224, 255, 0.24)');
+    aura.addColorStop(0.55, isP2 ? 'rgba(98, 152, 255, 0.22)' : 'rgba(62, 130, 235, 0.1)');
+    aura.addColorStop(1, 'rgba(30, 80, 190, 0)');
+    ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.ellipse(-28, -14, 16, 12, 0, 0, Math.PI * 2);
+    ctx.arc(-10, -10, auraR, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+
+    const drawW = 340;
+    const drawH = 325;
+    const dx = -175;
+    const dy = -168;
+    // True anatomical high shoulder joint (-63.4, -64.9) & moving fur pauldron hinge (-54.9, -71.3)!
+    const shoulderX = -63.4;
+    const shoulderY = -64.9;
+    const spriteAngle = armAngle - 0.289;
+    const elevY = -Math.max(0, spriteAngle) * 3.8;
+    const elevX = Math.max(0, spriteAngle) * 1.4;
+
+    // 2. Render Articulated Arm + Moving Shoulder Fur Pauldron BEHIND Thor's torso/clasp!
+    const activeArticulated =
+      useArticulatedArm &&
+      this.thorNoArmSprite !== null &&
+      this.thorRightArmSprite !== null &&
+      this.thorRightShoulderSprite !== null;
+    if (activeArticulated) {
+      this.drawThorArticulatedHammerArm(
+        ctx,
+        shoulderX,
+        shoulderY,
+        armAngle,
+        hammerHeld,
+        animState,
+        p.ink,
+        time,
+        flash
+      );
+
+      // Moving white shaggy fur shoulder pauldron rotating & shrugging smoothly WITH the shoulder!
+      if (this.thorRightShoulderSprite) {
+        const furAngle = spriteAngle * 0.36;
+        ctx.save();
+        ctx.translate(-54.9, -71.3 + elevY * 0.5);
+        ctx.rotate(furAngle);
+        ctx.drawImage(this.thorRightShoulderSprite, -29.8, -41.4, 40, 64);
+        if (flash && this.thorRightShoulderFlashCanvas) {
+          ctx.save();
+          ctx.globalAlpha = 0.24;
+          ctx.drawImage(this.thorRightShoulderFlashCanvas, -29.8, -41.4, 40, 64);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // Blazing vertical sky-lightning channeling straight into raised Mjölnir during Skyfall & Phase 2 Hammer Strikes!
+      const strikeBoltAlpha = thor ? thor.hammerStrikeBoltAlpha : 0;
+      const strikeFlash = thor ? thor.hammerStrikeFlash : 0;
+      if (animState === 'SKYFALL_CAST' || animState === 'PHASE_2_TRANSITION') {
+        const aimAngle = Math.PI / 2 + armAngle + 0.015;
+        const hammerTipX = shoulderX + elevX + Math.cos(aimAngle) * 136;
+        const hammerTipY = shoulderY + elevY + Math.sin(aimAngle) * 136;
+        const seed = Math.floor(time * 28);
+        const isHardStrike = animState === 'PHASE_2_TRANSITION' && strikeBoltAlpha > 0.02;
+
+        ctx.save();
+        if (isHardStrike) {
+          // COLOSSAL HARD THUNDERBOLT SLAMMING DIRECTLY ONTO MJÖLNIR'S RAISED HEAD!
+          ctx.globalAlpha = Math.min(1, strikeBoltAlpha * 1.15);
+
+          // Wide cyan sky-to-hammer corona
+          ctx.strokeStyle = 'rgba(92, 240, 255, 0.65)';
+          ctx.lineWidth = 34 * strikeBoltAlpha + 10;
+          this.strokeJaggedLightning(ctx, hammerTipX - 18, hammerTipY - 340, hammerTipX, hammerTipY, 9, 22, seed);
+
+          // Main electric cyan bolt
+          ctx.strokeStyle = '#6cf4ff';
+          ctx.lineWidth = 14 * strikeBoltAlpha + 5;
+          this.strokeJaggedLightning(ctx, hammerTipX - 18, hammerTipY - 340, hammerTipX, hammerTipY, 9, 17, seed);
+
+          // Blinding white core slamming onto Mjölnir
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 6.5 * strikeBoltAlpha + 2;
+          this.strokeJaggedLightning(ctx, hammerTipX - 18, hammerTipY - 340, hammerTipX, hammerTipY, 9, 12, seed);
+
+          // 3 forked thunder branches blasting outward from Mjölnir's impact point!
+          ctx.strokeStyle = '#9cf9ff';
+          ctx.lineWidth = 4;
+          this.strokeJaggedLightning(ctx, hammerTipX, hammerTipY, hammerTipX - 78, hammerTipY - 62, 5, 11, seed + 5);
+          this.strokeJaggedLightning(ctx, hammerTipX, hammerTipY, hammerTipX + 68, hammerTipY - 48, 5, 11, seed + 13);
+          this.strokeJaggedLightning(ctx, hammerTipX, hammerTipY, hammerTipX - 58, hammerTipY + 52, 5, 10, seed + 21);
+
+          // Expanding electric shock ring + blinding impact flash directly on Mjölnir's head!
+          const ringR = 26 + (1 - strikeFlash) * 95;
+          ctx.strokeStyle = `rgba(140, 252, 255, ${strikeFlash * 0.95})`;
+          ctx.lineWidth = 6 * strikeFlash + 1.5;
+          ctx.beginPath();
+          ctx.arc(hammerTipX, hammerTipY, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          const flare = ctx.createRadialGradient(hammerTipX, hammerTipY, 4, hammerTipX, hammerTipY, 72 * strikeFlash + 18);
+          flare.addColorStop(0, 'rgba(255, 255, 255, 1)');
+          flare.addColorStop(0.45, `rgba(110, 248, 255, ${0.85 * strikeFlash})`);
+          flare.addColorStop(1, 'rgba(60, 180, 255, 0)');
+          ctx.fillStyle = flare;
+          ctx.beginPath();
+          ctx.arc(hammerTipX, hammerTipY, 72 * strikeFlash + 18, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Steady sky-lightning channel during Skyfall Thunderbolts (or between Phase 2 strikes)
+          ctx.strokeStyle = 'rgba(102, 244, 255, 0.55)';
+          ctx.lineWidth = 18;
+          this.strokeJaggedLightning(ctx, hammerTipX, hammerTipY - 260, hammerTipX, hammerTipY, 7, 14, seed);
+          ctx.strokeStyle = '#6cf4ff';
+          ctx.lineWidth = 8;
+          this.strokeJaggedLightning(ctx, hammerTipX, hammerTipY - 260, hammerTipX, hammerTipY, 7, 11, seed);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3.5;
+          this.strokeJaggedLightning(ctx, hammerTipX, hammerTipY - 260, hammerTipX, hammerTipY, 7, 8, seed);
+        }
+        ctx.restore();
+      }
+    }
+
+    // 3. Render Thor Body Sprite (no-arm variant during articulated poses, hammerless during throw, full at idle!)
+    const sprite = activeArticulated
+      ? this.thorNoArmSprite
+      : hammerHeld
+        ? this.thorBodySprite
+        : (this.thorNoHammerSprite ?? this.thorBodySprite);
+    const flashCanvas = activeArticulated
+      ? this.thorNoArmFlashCanvas
+      : hammerHeld
+        ? this.thorBodyFlashCanvas
+        : (this.thorNoHammerFlashCanvas ?? this.thorBodyFlashCanvas);
+
+    if (sprite) {
+      ctx.drawImage(sprite, dx, dy, drawW, drawH);
+
+      // Soft readable hit-flash overlay
+      if (flash && flashCanvas) {
+        ctx.save();
+        ctx.globalAlpha = 0.24;
+        ctx.drawImage(flashCanvas, dx, dy, drawW, drawH);
+        ctx.restore();
+      }
+
+      // Glowing Cyan Lightning Eyes flare during casts & Phase 2!
+      const eyeAlpha = Math.min(1, eyeFlare * 0.9 + (isP2 ? 0.55 : 0.25) * runeGlow);
+      if (eyeAlpha > 0.15) {
+        const leftEyeX = dx + 0.412 * drawW;
+        const rightEyeX = dx + 0.456 * drawW;
+        const eyeY = dy + 0.162 * drawH;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const ex of [leftEyeX, rightEyeX]) {
+          const eg = ctx.createRadialGradient(ex, eyeY, 1, ex, eyeY, 13 + eyeFlare * 8);
+          eg.addColorStop(0, `rgba(255, 255, 255, ${eyeAlpha})`);
+          eg.addColorStop(0.45, `rgba(92, 240, 255, ${eyeAlpha * 0.75})`);
+          eg.addColorStop(1, 'rgba(60, 180, 255, 0)');
+          ctx.fillStyle = eg;
+          ctx.beginPath();
+          ctx.arc(ex, eyeY, 13 + eyeFlare * 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Phase 2 Grab-Lightning visual: swirling aura bolts snapping straight into Thor's clenched left fist!
+      if (animState === 'LIGHTNING_GRAB') {
+        const fistX = dx + 0.656 * drawW;
+        const fistY = dy + 0.506 * drawH;
+        const seed = Math.floor(time * 28);
+        ctx.save();
+        for (let k = 0; k < 3; k++) {
+          const a = time * 4 + k * 2.1;
+          const sx = fistX + Math.cos(a) * 84;
+          const sy = fistY + Math.sin(a) * 84;
+          ctx.strokeStyle = '#6cf4ff';
+          ctx.lineWidth = 4;
+          this.strokeJaggedLightning(ctx, sx, sy, fistX, fistY, 5, 10, seed + k * 17);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.8;
+          this.strokeJaggedLightning(ctx, sx, sy, fistX, fistY, 5, 7, seed + k * 17);
+        }
+        const fg = ctx.createRadialGradient(fistX, fistY, 2, fistX, fistY, 34);
+        fg.addColorStop(0, '#ffffff');
+        fg.addColorStop(0.5, 'rgba(102, 244, 255, 0.85)');
+        fg.addColorStop(1, 'rgba(60, 180, 255, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(fistX, fistY, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      ctx.fillStyle = flash ? '#ffffff' : p.bossPrimary;
+      ctx.beginPath();
+      ctx.roundRect(-62, -120, 124, 240, 32);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 4. Live crackling lightning arcs around Thor's shoulders, crown & gauntlets!
+    const arcCount = isP2 ? 5 : 3;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < arcCount; i++) {
+      const ang1 = time * (2.6 + i * 0.5) + i * 1.9;
+      const ang2 = ang1 + 0.85 + Math.sin(time * 6 + i) * 0.35;
+      const r1 = 82 + (i % 2) * 34;
+      const r2 = 104 + ((i + 1) % 2) * 28;
+      const x1 = -16 + Math.cos(ang1) * r1;
+      const y1 = -24 + Math.sin(ang1) * (r1 * 1.15);
+      const x2 = -16 + Math.cos(ang2) * r2;
+      const y2 = -24 + Math.sin(ang2) * (r2 * 1.15);
+      const seed = Math.floor(time * 18) + i * 31;
+
+      ctx.strokeStyle = isP2 ? 'rgba(102, 244, 255, 0.85)' : 'rgba(92, 232, 255, 0.65)';
+      ctx.lineWidth = isP2 ? 4 : 3;
+      this.strokeJaggedLightning(ctx, x1, y1, x2, y2, 5, 10, seed);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      this.strokeJaggedLightning(ctx, x1, y1, x2, y2, 5, 7, seed);
+    }
+    ctx.restore();
+
+    // 5. Phase 2 Transition Thunder Shockwave Ring!
+    if (thor && thor.shockwaveProgress > 0.01) {
+      const sp = thor.shockwaveProgress;
+      const ringR = 45 + sp * 460;
+      const alpha = Math.max(0, 1 - sp);
+      ctx.save();
+      ctx.strokeStyle = `rgba(108, 244, 255, ${alpha * 0.9})`;
+      ctx.lineWidth = 14 * (1 - sp * 0.7);
+      ctx.beginPath();
+      ctx.arc(-15, -10, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 234, 128, ${alpha * 0.75})`;
+      ctx.lineWidth = 5 * (1 - sp * 0.6);
+      ctx.beginPath();
+      ctx.arc(-15, -10, ringR * 0.88, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawThorMjolnir(
+    ctx: CanvasRenderingContext2D,
+    thor: ThorRenderState,
+    inkColor: string,
+    time: number
+  ): void {
+    const m = thor.mjolnir;
+    if (m.phase === 'held') return;
+
+    ctx.save();
+    if (m.phase === 'telegraph') {
+      // Clear glowing cyan trajectory line + target apex reticle!
+      const pulse = 0.55 + 0.45 * Math.sin(time * 24);
+      ctx.strokeStyle = `rgba(102, 242, 255, ${0.38 + pulse * 0.35})`;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.moveTo(m.handX, m.handY);
+      ctx.lineTo(m.targetX, m.targetY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Target apex warning cross-ring
+      ctx.strokeStyle = `rgba(140, 248, 255, ${0.5 + pulse * 0.45})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(m.targetX, m.targetY, 24 * (1.2 - m.telegraphProgress * 0.35), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // Recall lightning tether connecting Thor's hand to returning Mjölnir!
+    if (m.phase === 'returning') {
+      const seed = Math.floor(time * 24);
+      ctx.strokeStyle = 'rgba(102, 242, 255, 0.65)';
+      ctx.lineWidth = 5.5;
+      this.strokeJaggedLightning(ctx, m.handX, m.handY, m.x, m.y, 7, 10, seed);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      this.strokeJaggedLightning(ctx, m.handX, m.handY, m.x, m.y, 7, 6, seed);
+    }
+
+    // Swirling electric vortex aura behind spinning Mjölnir
+    ctx.translate(m.x, m.y);
+    const aura = ctx.createRadialGradient(0, 0, 8, 0, 0, 48);
+    aura.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+    aura.addColorStop(0.45, 'rgba(92, 240, 255, 0.55)');
+    aura.addColorStop(1, 'rgba(40, 160, 255, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Spinning electric ring
+    ctx.save();
+    ctx.rotate(time * 16);
+    ctx.strokeStyle = m.hitFlashTimer > 0 ? '#fff6a3' : '#7ef7ff';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([14, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 32, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = p.ink;
-    ctx.beginPath();
-    ctx.arc(-33, -14, 6.5, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.restore();
+
+    // Spinning Mjölnir sprite!
+    ctx.rotate(m.rotation);
+    if (this.thorMjolnirSprite) {
+      const aspect =
+        this.thorMjolnirSprite.naturalWidth / Math.max(1, this.thorMjolnirSprite.naturalHeight);
+      const drawH = 74;
+      const drawW = drawH * aspect;
+      ctx.drawImage(this.thorMjolnirSprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    } else {
+      ctx.fillStyle = '#4e5d70';
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 3;
+      ctx.fillRect(-20, -24, 40, 26);
+      ctx.strokeRect(-20, -24, 40, 26);
+      ctx.fillStyle = '#78482c';
+      ctx.fillRect(-5, 2, 10, 24);
+      ctx.strokeRect(-5, 2, 10, 24);
+    }
+
+    if (m.hitFlashTimer > 0) {
+      ctx.fillStyle = 'rgba(255, 250, 180, 0.55)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  private drawThorSkyfallBolts(
+    ctx: CanvasRenderingContext2D,
+    thor: ThorRenderState,
+    inkColor: string,
+    time: number
+  ): void {
+    const floorY = VIRTUAL_HEIGHT - GROUND_HEIGHT;
+
+    for (const bolt of thor.skyfallBolts) {
+      if (!bolt.active || bolt.delay > 0) continue;
+
+      ctx.save();
+      if (bolt.phase === 'telegraph') {
+        const prog = Math.min(1, bolt.timer / Math.max(0.01, bolt.duration));
+        const pulse = 0.5 + 0.5 * Math.sin(time * 28);
+        const halfW = bolt.width * 0.5;
+
+        // Vertical danger corridor wash
+        const colGrad = ctx.createLinearGradient(bolt.x - halfW, 0, bolt.x + halfW, 0);
+        colGrad.addColorStop(0, 'rgba(80, 230, 255, 0)');
+        colGrad.addColorStop(0.5, `rgba(108, 244, 255, ${0.14 + prog * 0.22 + pulse * 0.08})`);
+        colGrad.addColorStop(1, 'rgba(80, 230, 255, 0)');
+        ctx.fillStyle = colGrad;
+        ctx.fillRect(bolt.x - halfW * 1.2, 0, bolt.width * 1.2, floorY);
+
+        // Crisp pulsing dashed edge warning lines
+        ctx.strokeStyle = `rgba(175, 250, 255, ${0.45 + prog * 0.5})`;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath();
+        ctx.moveTo(bolt.x - halfW, 0);
+        ctx.lineTo(bolt.x - halfW, floorY);
+        ctx.moveTo(bolt.x + halfW, 0);
+        ctx.lineTo(bolt.x + halfW, floorY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Overhead gathering thunderhead crackle crown
+        const cloudR = 20 + prog * 18;
+        const cg = ctx.createRadialGradient(bolt.x, 12, 2, bolt.x, 12, cloudR);
+        cg.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+        cg.addColorStop(0.5, 'rgba(102, 242, 255, 0.7)');
+        cg.addColorStop(1, 'rgba(40, 140, 255, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(bolt.x, 12, cloudR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Warning ground target ring
+        ctx.strokeStyle = `rgba(255, 244, 150, ${0.55 + prog * 0.45})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(bolt.x, floorY - 2, halfW * (1.2 - prog * 0.35), 7, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Active STRIKING or FADING colossal Asgardian Lightning Bolt!
+        const alpha =
+          bolt.phase === 'striking'
+            ? 1
+            : Math.max(0, 1 - bolt.timer / Math.max(0.01, bolt.duration));
+        const seed = bolt.seed + Math.floor(time * 32);
+
+        ctx.globalAlpha = alpha;
+        // Wide cyan outer corona
+        ctx.strokeStyle = 'rgba(72, 232, 255, 0.45)';
+        ctx.lineWidth = bolt.width * 1.15;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        this.strokeJaggedLightning(ctx, bolt.x, -8, bolt.x, floorY, 10, 14, seed);
+
+        // Dark cartoon comic outline for pop
+        ctx.strokeStyle = inkColor;
+        ctx.lineWidth = 17;
+        this.strokeJaggedLightning(ctx, bolt.x, -8, bolt.x, floorY, 10, 13, seed);
+
+        // Electric cyan bolt body
+        ctx.strokeStyle = '#6cf4ff';
+        ctx.lineWidth = 12;
+        this.strokeJaggedLightning(ctx, bolt.x, -8, bolt.x, floorY, 10, 13, seed);
+
+        // Blinding white core
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 5.5;
+        this.strokeJaggedLightning(ctx, bolt.x, -8, bolt.x, floorY, 10, 10, seed);
+
+        // Two dramatic forked side branches
+        ctx.strokeStyle = '#9ef8ff';
+        ctx.lineWidth = 3;
+        this.strokeJaggedLightning(ctx, bolt.x, 110, bolt.x - 36, 215, 4, 9, seed + 7);
+        this.strokeJaggedLightning(ctx, bolt.x, 220, bolt.x + 38, 330, 4, 9, seed + 13);
+
+        // Ground impact shock blast
+        const ig = ctx.createRadialGradient(bolt.x, floorY - 2, 4, bolt.x, floorY - 2, 42);
+        ig.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+        ig.addColorStop(0.45, 'rgba(98, 242, 255, 0.72)');
+        ig.addColorStop(1, 'rgba(60, 180, 255, 0)');
+        ctx.fillStyle = ig;
+        ctx.beginPath();
+        ctx.ellipse(bolt.x, floorY - 2, 44, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawThorStormOrbs(
+    ctx: CanvasRenderingContext2D,
+    thor: ThorRenderState,
+    inkColor: string,
+    time: number
+  ): void {
+    const activeOrbs = thor.stormOrbs.filter((o) => o.active);
+    if (activeOrbs.length === 0) return;
+
+    ctx.save();
+
+    // 1. INSTANT Advancing Protective Lightning Shield Wall between active Storm Orbs!
+    if (thor.orbChainActive && activeOrbs.length >= 2) {
+      const shieldFlash = thor.shieldWallFlashTimer > 0;
+      for (let i = 0; i < activeOrbs.length - 1; i++) {
+        const a = activeOrbs[i];
+        const b = activeOrbs[i + 1];
+        const topY = Math.min(a.y, b.y);
+        const botY = Math.max(a.y, b.y);
+        const midX = (a.x + b.x) * 0.5;
+        const wallH = Math.max(10, botY - topY);
+
+        // Translucent electric barrier panel (blocks player shots & advances horizontally!)
+        const panelGrad = ctx.createLinearGradient(midX - 18, 0, midX + 18, 0);
+        panelGrad.addColorStop(0, 'rgba(60, 220, 255, 0)');
+        panelGrad.addColorStop(
+          0.5,
+          shieldFlash ? 'rgba(255, 255, 255, 0.72)' : 'rgba(92, 240, 255, 0.34)'
+        );
+        panelGrad.addColorStop(1, 'rgba(60, 220, 255, 0)');
+        ctx.fillStyle = panelGrad;
+        ctx.fillRect(midX - 18, topY, 36, wallH);
+
+        // Subtle curved shield-front arc on the left edge (shows it's a shield pushing leftward!)
+        ctx.strokeStyle = shieldFlash ? '#ffffff' : 'rgba(145, 250, 255, 0.75)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(a.x - 10, a.y);
+        ctx.quadraticCurveTo(midX - 20, (a.y + b.y) * 0.5, b.x - 10, b.y);
+        ctx.stroke();
+
+        // Live crackling lightning bolts racing continuously between the shield orbs!
+        const seed = Math.floor(time * 34) + i * 19;
+        ctx.strokeStyle = 'rgba(102, 244, 255, 0.6)';
+        ctx.lineWidth = 14;
+        this.strokeJaggedLightning(ctx, a.x, a.y, b.x, b.y, 8, 10, seed);
+        ctx.strokeStyle = '#6cf4ff';
+        ctx.lineWidth = 6.5;
+        this.strokeJaggedLightning(ctx, a.x, a.y, b.x, b.y, 8, 8, seed);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.8;
+        this.strokeJaggedLightning(ctx, a.x, a.y, b.x, b.y, 8, 5, seed);
+      }
+    }
+
+    // 2. Shootable Storm Conductor Orbs (shoot these to shatter Thor's advancing shield!)
+    for (const orb of activeOrbs) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 11 + orb.pulsePhase);
+      const r = orb.radius;
+
+      ctx.save();
+      ctx.translate(orb.x, orb.y);
+
+      // Outer electric aura
+      const aura = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 2.15);
+      aura.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      aura.addColorStop(0.5, 'rgba(92, 242, 255, 0.52)');
+      aura.addColorStop(1, 'rgba(30, 120, 255, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating golden Asgardian rune bezel (clearly signals shootable weak anchor!)
+      ctx.save();
+      ctx.rotate(time * 3.2 + orb.pulsePhase);
+      ctx.strokeStyle = '#f5cb52';
+      ctx.lineWidth = 3.8;
+      ctx.setLineDash([10, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Forged orb body
+      ctx.fillStyle = orb.hitFlashTimer > 0 ? '#ffffff' : '#3ee4ff';
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner glowing core
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * (0.48 + pulse * 0.14), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Shootable HP bar right below orb once damaged
+      if (orb.hp < orb.maxHp) {
+        const hpRatio = Math.max(0, orb.hp / orb.maxHp);
+        const bw = 36;
+        ctx.fillStyle = 'rgba(12, 18, 28, 0.88)';
+        ctx.fillRect(-bw * 0.5, r + 8, bw, 5.5);
+        ctx.fillStyle = '#5ef2ff';
+        ctx.fillRect(-bw * 0.5 + 1, r + 9, (bw - 2) * hpRatio, 3.5);
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private drawThorLightningSpears(
+    ctx: CanvasRenderingContext2D,
+    thor: ThorRenderState,
+    inkColor: string,
+    time: number
+  ): void {
+    for (const spear of thor.lightningSpears) {
+      if (!spear.active) continue;
+
+      ctx.save();
+      if (spear.phase === 'grabbing') {
+        const prog = spear.grabProgress;
+        const pulse = 0.5 + 0.5 * Math.sin(time * 28);
+
+        // Fixed straight-line aim vector to the LOCKED non-tracking player spot!
+        ctx.strokeStyle = `rgba(255, 236, 128, ${0.32 + prog * 0.45})`;
+        ctx.lineWidth = 2.8;
+        ctx.setLineDash([12, 9]);
+        ctx.beginPath();
+        ctx.moveTo(spear.originX, spear.originY);
+        ctx.lineTo(spear.lockedTargetX, spear.lockedTargetY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Locked target diamond reticle at the fixed spot (proves zero tracking!)
+        const rx = spear.lockedTargetX;
+        const ry = spear.lockedTargetY;
+        const dr = 18 * (1.25 - prog * 0.35);
+        ctx.strokeStyle = `rgba(110, 248, 255, ${0.55 + pulse * 0.45})`;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry - dr);
+        ctx.lineTo(rx + dr, ry);
+        ctx.lineTo(rx, ry + dr);
+        ctx.lineTo(rx - dr, ry);
+        ctx.closePath();
+        ctx.stroke();
+
+        // Condensing Lightning Spear held right in Thor's fist along that locked angle!
+        const curLen = spear.length * (0.45 + 0.55 * prog);
+        const tipX = spear.x + Math.cos(spear.angle) * (curLen * 0.65);
+        const tipY = spear.y + Math.sin(spear.angle) * (curLen * 0.65);
+        const tailX = spear.x - Math.cos(spear.angle) * (curLen * 0.35);
+        const tailY = spear.y - Math.sin(spear.angle) * (curLen * 0.35);
+        const seed = spear.seed + Math.floor(time * 32);
+
+        ctx.strokeStyle = 'rgba(102, 244, 255, 0.65)';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        this.strokeJaggedLightning(ctx, tailX, tailY, tipX, tipY, 6, 8, seed);
+        ctx.strokeStyle = '#74f5ff';
+        ctx.lineWidth = 6.5;
+        this.strokeJaggedLightning(ctx, tailX, tailY, tipX, tipY, 6, 6, seed);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        this.strokeJaggedLightning(ctx, tailX, tailY, tipX, tipY, 6, 4, seed);
+      } else {
+        // Flying blazing straight Lightning Spear!
+        const tailX = spear.x - Math.cos(spear.angle) * spear.length;
+        const tailY = spear.y - Math.sin(spear.angle) * spear.length;
+        const seed = spear.seed + Math.floor(time * 36);
+
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Wide cyan electric aura trail
+        ctx.strokeStyle = 'rgba(84, 238, 255, 0.55)';
+        ctx.lineWidth = 22;
+        this.strokeJaggedLightning(ctx, tailX, tailY, spear.x, spear.y, 7, 9, seed);
+
+        // Dark comic ink outline
+        ctx.strokeStyle = inkColor;
+        ctx.lineWidth = 13;
+        this.strokeJaggedLightning(ctx, tailX, tailY, spear.x, spear.y, 7, 8, seed);
+
+        // Blazing cyan shaft
+        ctx.strokeStyle = '#6cf4ff';
+        ctx.lineWidth = 8.5;
+        this.strokeJaggedLightning(ctx, tailX, tailY, spear.x, spear.y, 7, 8, seed);
+
+        // White-hot core
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.8;
+        this.strokeJaggedLightning(ctx, tailX, tailY, spear.x, spear.y, 7, 5, seed);
+
+        // Sharp glowing golden-white lightning spearhead at the leading tip!
+        ctx.translate(spear.x, spear.y);
+        ctx.rotate(spear.angle);
+        ctx.fillStyle = '#fff9c4';
+        ctx.strokeStyle = inkColor;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(18, 0);
+        ctx.lineTo(-8, -9);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-8, 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawThorBifrostBeam(
+    ctx: CanvasRenderingContext2D,
+    thor: ThorRenderState,
+    inkColor: string,
+    time: number
+  ): void {
+    const beam = thor.bifrostBeam;
+    if (!beam.active) return;
+
+    const beamLen = 1150;
+    const halfH = beam.height * 0.5;
+
+    ctx.save();
+    // Anchor directly at Mjölnir's hammer head and rotate along Mjölnir's live guided aim angle!
+    ctx.translate(beam.originX, beam.originY);
+    ctx.rotate(beam.angle);
+
+    if (beam.phase === 'telegraph') {
+      const prog = Math.min(1, beam.timer / Math.max(0.01, beam.duration));
+      const pulse = 0.5 + 0.5 * Math.sin(time * 26);
+
+      // Shimmering rainbow Bifrost warning strip shooting straight out of Mjölnir!
+      const warnGrad = ctx.createLinearGradient(0, -halfH, 0, halfH);
+      warnGrad.addColorStop(0, `rgba(255, 88, 110, ${0.18 + prog * 0.18})`);
+      warnGrad.addColorStop(0.25, `rgba(255, 220, 82, ${0.22 + prog * 0.2})`);
+      warnGrad.addColorStop(0.5, `rgba(98, 245, 255, ${0.28 + prog * 0.24})`);
+      warnGrad.addColorStop(0.75, `rgba(130, 140, 255, ${0.22 + prog * 0.2})`);
+      warnGrad.addColorStop(1, `rgba(210, 105, 255, ${0.18 + prog * 0.18})`);
+      ctx.fillStyle = warnGrad;
+      ctx.fillRect(0, -halfH, beamLen, beam.height);
+
+      // Dashed crisp boundary lines
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + pulse * 0.45})`;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.moveTo(0, -halfH);
+      ctx.lineTo(beamLen, -halfH);
+      ctx.moveTo(0, halfH);
+      ctx.lineTo(beamLen, halfH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Charging prism star right on Mjölnir's head
+      const flareR = 18 + prog * 30;
+      const fg = ctx.createRadialGradient(0, 0, 2, 0, 0, flareR);
+      fg.addColorStop(0, '#ffffff');
+      fg.addColorStop(0.5, 'rgba(110, 244, 255, 0.85)');
+      fg.addColorStop(1, 'rgba(180, 90, 255, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(0, 0, flareR, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const alpha =
+        beam.phase === 'firing'
+          ? 1
+          : Math.max(0, 1 - beam.timer / Math.max(0.01, beam.duration));
+      const wobble = Math.sin(time * 42) * 3.5;
+      const curHalfH = (halfH + wobble) * alpha;
+
+      ctx.globalAlpha = alpha;
+      // Outer Bifrost rainbow glow
+      const glowGrad = ctx.createLinearGradient(0, -curHalfH * 1.65, 0, curHalfH * 1.65);
+      glowGrad.addColorStop(0, 'rgba(255, 80, 120, 0)');
+      glowGrad.addColorStop(0.22, 'rgba(255, 92, 118, 0.58)');
+      glowGrad.addColorStop(0.38, 'rgba(255, 224, 92, 0.76)');
+      glowGrad.addColorStop(0.5, 'rgba(110, 248, 255, 0.96)');
+      glowGrad.addColorStop(0.62, 'rgba(120, 145, 255, 0.76)');
+      glowGrad.addColorStop(0.78, 'rgba(206, 108, 255, 0.58)');
+      glowGrad.addColorStop(1, 'rgba(180, 80, 255, 0)');
+      ctx.fillStyle = glowGrad;
+      ctx.fillRect(0, -curHalfH * 1.65, beamLen, curHalfH * 3.3);
+
+      // Crisp dark ink comic edges
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -curHalfH);
+      ctx.lineTo(beamLen, -curHalfH);
+      ctx.moveTo(0, curHalfH);
+      ctx.lineTo(beamLen, curHalfH);
+      ctx.stroke();
+
+      // Blinding white inner prism core
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, -curHalfH * 0.42, beamLen, curHalfH * 0.84);
+
+      // Jagged electric cyan arcs racing straight out from Mjölnir along the Bifrost beam!
+      const seed = Math.floor(time * 30);
+      ctx.strokeStyle = '#74f5ff';
+      ctx.lineWidth = 3.2;
+      this.strokeJaggedLightning(ctx, 0, -curHalfH * 0.75, beamLen, -curHalfH * 0.75, 16, 7, seed);
+      this.strokeJaggedLightning(ctx, 0, curHalfH * 0.75, beamLen, curHalfH * 0.75, 16, 7, seed + 11);
+
+      // Blazing origin blast flare directly on Mjölnir's hammer head!
+      const og = ctx.createRadialGradient(0, 0, 4, 0, 0, 46);
+      og.addColorStop(0, '#ffffff');
+      og.addColorStop(0.45, 'rgba(110, 245, 255, 0.92)');
+      og.addColorStop(1, 'rgba(180, 110, 255, 0)');
+      ctx.fillStyle = og;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawKrakenJazzBoss(ctx: CanvasRenderingContext2D, boss: BossState, time: number, flash: boolean): void {

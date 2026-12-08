@@ -258,7 +258,7 @@ export const PARALLAX_PROFILES: Record<BossArchetype, readonly ParallaxLayerConf
     { id: 'near_currents', scroll: 0.78, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.72, variantCount: 3, seed: 239 },
     { id: 'foreground', scroll: 1.35, chunkWidth: 320, ahead: 3, stripWidth: 960, pieceDensity: 0.6, variantCount: 3, seed: 251 },
   ],
-  saloon_cactus: [
+  thor: [
     { id: 'clouds', scroll: 0.14, chunkWidth: 240, ahead: 2, stripWidth: 960, pieceDensity: 0.85, variantCount: 3, seed: 307 },
     { id: 'far', scroll: 0.22, chunkWidth: 320, ahead: 2, stripWidth: 960, variantCount: 3, seed: 311 },
     { id: 'mid', scroll: 0.48, chunkWidth: 240, ahead: 2, stripWidth: 960, variantCount: 2, seed: 317 },
