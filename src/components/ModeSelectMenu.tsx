@@ -88,57 +88,27 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
           </div>
         </div>
 
-        {/* DYNAMICALLY SIZED MENU PANEL (fills ~58% width x ~76% height on landscape/PC, fluid full-width dock on mobile) */}
-        <div className="flex w-full sm:flex-1 sm:max-h-[82%] flex-col items-stretch gap-[clamp(0.45rem,1.3vh,0.9rem)] mt-auto sm:mt-0 min-h-0">
-          {/* MAIN BOSS MENU CARD (24% translucent cream background so temple/realm art shows through) */}
-          <div className="cartoon-card flex w-full sm:flex-1 flex-col justify-between rounded-2xl bg-[#fff4d8]/24 backdrop-blur-[2px] p-[clamp(0.65rem,2.1vmin,1.5rem)] text-[#1b110a] gap-[clamp(0.5rem,1.5vh,1.1rem)] min-h-0">
-            {/* CENTERED BOSS NAME HEADER */}
-            <div className="flex flex-col items-center justify-center text-center shrink-0 gap-[clamp(0.2rem,0.6vh,0.45rem)]">
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.65rem,1.4vmin,0.9rem)] font-bold uppercase tracking-widest text-[#ffe57f]">
-                  {isChoiceDayActive ? 'DAY 5' : schedule.dayName}
-                </span>
-                <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.625rem,1.35vmin,0.85rem)] font-bold text-[#ffe57f]">
-                  {boss.themeName}
-                </span>
-              </div>
-              <h1 className="w-full truncate font-display text-[clamp(2rem,6.4vmin,4.5rem)] leading-none tracking-wider text-[#ffe066] cartoon-text-shadow">
-                {boss.name}
-              </h1>
+        {/* DYNAMICALLY SIZED MENU PANEL: upper boss-name box + open backdrop + lower controls box */}
+        <div className="flex w-full sm:flex-1 sm:max-h-[82%] flex-col items-stretch justify-between gap-[clamp(0.45rem,1.3vh,0.9rem)] mt-auto sm:mt-0 min-h-0">
+          {/* UPPER BOX: Centered Boss Name Header */}
+          <div className="cartoon-card flex w-full shrink-0 flex-col items-center justify-center rounded-2xl bg-[#fff4d8]/24 backdrop-blur-[2px] px-[clamp(0.75rem,2.1vmin,1.5rem)] py-[clamp(0.55rem,1.6vmin,1.1rem)] text-center text-[#1b110a] gap-[clamp(0.2rem,0.6vh,0.45rem)]">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.65rem,1.4vmin,0.9rem)] font-bold uppercase tracking-widest text-[#ffe57f]">
+                {isChoiceDayActive ? 'DAY 5' : schedule.dayName}
+              </span>
+              <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.625rem,1.35vmin,0.85rem)] font-bold text-[#ffe57f]">
+                {boss.themeName}
+              </span>
             </div>
+            <h1 className="w-full truncate font-display text-[clamp(2rem,6.4vmin,4.5rem)] leading-none tracking-wider text-[#ffe066] cartoon-text-shadow">
+              {boss.name}
+            </h1>
+          </div>
 
-            {/* BOTTOM CONTROLS GROUP: Boss Selector directly above the two Mode Buttons */}
-            <div className="mt-auto flex w-full flex-col gap-[clamp(0.45rem,1.2vh,0.85rem)] shrink-0">
-              {/* DAY 5 PLAYER'S CHOICE BOSS SELECTOR */}
-              {isChoiceDayActive && (
-                <div className="rounded-xl border-2 border-[#1b110a] bg-[#241810]/95 p-[clamp(0.3rem,0.9vmin,0.6rem)]">
-                  <div className="grid grid-cols-4 gap-[clamp(0.25rem,0.8vmin,0.55rem)]">
-                    {BOSS_CONFIGS.map((b) => {
-                      const isPicked = selectedBossId === b.id;
-                      return (
-                        <button
-                          key={b.id}
-                          type="button"
-                          onClick={() => onChooseDay5Boss(b.id)}
-                          className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-[clamp(0.35rem,1.1vh,0.7rem)] text-[clamp(0.7rem,1.6vmin,1rem)] font-bold border-2 transition ${
-                            isPicked
-                              ? 'border-[#ffe55c] bg-[#ffe066] text-[#1b110a]'
-                              : 'border-[#1b110a] bg-[#36261c] text-[#fff2d6] hover:bg-[#4c3628]'
-                          }`}
-                        >
-                          <span
-                            className="inline-block h-[clamp(0.45rem,1vmin,0.65rem)] w-[clamp(0.45rem,1vmin,0.65rem)] shrink-0 rounded-full border border-[#1b110a]"
-                            style={{ backgroundColor: b.badgeColor }}
-                          />
-                          <span className="truncate">{b.name.split(' ')[0]}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Two Dynamic Mode Selection Buttons docked at bottom of menu */}
+          {/* LOWER SECTION: Controls Box (2 Mode Buttons on top + Boss Selection underneath) + 5-Day Strip */}
+          <div className="flex w-full shrink-0 flex-col gap-[clamp(0.45rem,1.2vh,0.85rem)]">
+            <div className="cartoon-card flex w-full flex-col rounded-2xl bg-[#fff4d8]/24 backdrop-blur-[2px] p-[clamp(0.6rem,1.9vmin,1.35rem)] text-[#1b110a] gap-[clamp(0.45rem,1.2vh,0.85rem)]">
+              {/* Two Dynamic Mode Selection Buttons */}
               <div className="grid grid-cols-2 gap-[clamp(0.5rem,1.4vmin,1rem)]">
                 <button
                   type="button"
@@ -176,10 +146,38 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                   </p>
                 </button>
               </div>
-            </div>
-          </div>
 
-          {/* DYNAMIC 5-DAY CYCLE STRIP */}
+              {/* DAY 5 PLAYER'S CHOICE BOSS SELECTOR (underneath the two mode buttons) */}
+              {isChoiceDayActive && (
+                <div className="rounded-xl border-2 border-[#1b110a] bg-[#241810]/95 p-[clamp(0.3rem,0.9vmin,0.6rem)]">
+                  <div className="grid grid-cols-4 gap-[clamp(0.25rem,0.8vmin,0.55rem)]">
+                    {BOSS_CONFIGS.map((b) => {
+                      const isPicked = selectedBossId === b.id;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => onChooseDay5Boss(b.id)}
+                          className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-[clamp(0.35rem,1.1vh,0.7rem)] text-[clamp(0.7rem,1.6vmin,1rem)] font-bold border-2 transition ${
+                            isPicked
+                              ? 'border-[#ffe55c] bg-[#ffe066] text-[#1b110a]'
+                              : 'border-[#1b110a] bg-[#36261c] text-[#fff2d6] hover:bg-[#4c3628]'
+                          }`}
+                        >
+                          <span
+                            className="inline-block h-[clamp(0.45rem,1vmin,0.65rem)] w-[clamp(0.45rem,1vmin,0.65rem)] shrink-0 rounded-full border border-[#1b110a]"
+                            style={{ backgroundColor: b.badgeColor }}
+                          />
+                          <span className="truncate">{b.name.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* DYNAMIC 5-DAY CYCLE STRIP */}
           <div className="cartoon-card shrink-0 w-full rounded-xl bg-[#241810]/90 p-[clamp(0.35rem,1vmin,0.7rem)]">
             <div className="grid grid-cols-5 gap-[clamp(0.25rem,0.8vmin,0.55rem)]">
               {schedule.cycleOrder.map((bId, idx) => {
@@ -216,6 +214,7 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                 );
               })}
             </div>
+          </div>
           </div>
         </div>
       </div>
