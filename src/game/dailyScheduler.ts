@@ -5,8 +5,8 @@ export const DAY_NAMES = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5'] as const;
 
 const ALL_BOSS_IDS: readonly BossId[] = [0, 1, 2, 3];
 const MS_PER_DAY = 86_400_000;
-// Fixed UTC epoch (2026-01-01) for deterministic 5-day boss cycles
-const CYCLE_EPOCH_UTC_DAY = Math.floor(Date.UTC(2026, 0, 1) / MS_PER_DAY);
+// Fixed UTC launch epoch (2026-12-08) for deterministic 5-day boss cycles
+const CYCLE_EPOCH_UTC_DAY = Math.floor(Date.UTC(2026, 11, 8) / MS_PER_DAY);
 
 /**
  * Deterministic 32-bit FNV-1a string hash used to seed cycle PRNG.
@@ -70,7 +70,7 @@ export function getUtcCycleInfo(date: Date = new Date()): {
  */
 export function getCycleBossOrder(cycleKey: string): (BossId | null)[] {
   const ids: BossId[] = [...ALL_BOSS_IDS];
-  const seed = hashStringFnv1a(`daily-boss-blitz::5day::${cycleKey}`);
+  const seed = hashStringFnv1a(`daily-boss-blitz::5day::v1::${cycleKey}`);
   const rng = mulberry32(seed);
 
   for (let i = ids.length - 1; i > 0; i--) {

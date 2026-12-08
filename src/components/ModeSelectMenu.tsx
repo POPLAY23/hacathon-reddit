@@ -69,70 +69,67 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
   return (
     <div className="touch-pan-y absolute inset-0 z-10 flex flex-col bg-gradient-to-b from-[#1b110a]/55 via-transparent to-[#1b110a]/65 sm:bg-gradient-to-r sm:from-[#1b110a]/70 sm:via-[#1b110a]/20 sm:to-transparent p-[clamp(0.5rem,1.6vmin,1.25rem)] overflow-y-auto">
       <div className="flex w-full sm:w-[58%] flex-1 flex-col items-stretch justify-between gap-[clamp(0.45rem,1.3vh,1rem)] sm:pb-[7vh]">
-        {/* DYNAMICALLY SIZED MENU PANEL: upper RA box + settings on right, open backdrop, lower controls box */}
+        {/* DYNAMICALLY SIZED MENU PANEL: upper boss box (with left strips + right settings/help), open backdrop, lower controls box */}
         <div className="flex w-full flex-1 sm:max-h-[90%] flex-col items-stretch justify-between gap-[clamp(0.45rem,1.3vh,0.9rem)] min-h-0">
-          {/* UPPER ROW: RA Box (Boss Name + Countdown + Horizontal Leaderboard + Vertical DAILY BOSS BLITZ at far right) + Settings button right of DAILY BOSS BLITZ */}
-          <div className="flex w-full shrink-0 items-stretch gap-[clamp(0.35rem,0.9vmin,0.65rem)]">
-            {/* UPPER BOX (RA BOX): Vertical DAILY BOSS BLITZ + Vertical LEADERBOARD on left, Boss Name + Countdown centered */}
-            <div className="cartoon-card flex flex-1 min-w-0 items-stretch justify-between rounded-2xl bg-[#fff4d8]/24 backdrop-blur-[2px] pl-[clamp(0.35rem,0.9vmin,0.65rem)] pr-[clamp(0.65rem,2vmin,1.4rem)] py-[clamp(0.45rem,1.3vmin,0.9rem)] text-[#1b110a] gap-[clamp(0.35rem,1vmin,0.75rem)]">
-              {/* LEFT VERTICAL STRIP GROUP: DAILY BOSS BLITZ + LEADERBOARD side-by-side */}
-              <div className="flex shrink-0 items-stretch gap-[clamp(0.25rem,0.65vmin,0.45rem)]">
-                <div
-                  className="cartoon-card flex shrink-0 items-center justify-center rounded-xl bg-[#e0483e] px-[clamp(0.25rem,0.7vmin,0.5rem)] py-[clamp(0.4rem,1vmin,0.75rem)]"
-                  style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
-                >
-                  <span className="font-display text-[clamp(0.68rem,1.65vmin,1.05rem)] leading-none tracking-widest text-[#fff4d4] whitespace-nowrap">
-                    DAILY BOSS BLITZ
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={onOpenLeaderboard}
-                  className="cartoon-btn flex shrink-0 items-center justify-center rounded-xl bg-[#ffe078] px-[clamp(0.25rem,0.7vmin,0.5rem)] py-[clamp(0.4rem,1vmin,0.75rem)] font-display text-[clamp(0.68rem,1.65vmin,1.05rem)] leading-none tracking-widest text-[#1b110a] whitespace-nowrap"
-                  style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
-                >
-                  🏆 LEADERBOARD
-                </button>
+          {/* UPPER BOX (BOSS BOX): Left vertical DAILY BOSS BLITZ + LEADERBOARD | Center Boss Name + Countdown | Rightmost Settings + How-to-Play */}
+          <div className="cartoon-card flex w-full shrink-0 items-stretch justify-between rounded-2xl bg-[#fff4d8]/24 backdrop-blur-[2px] px-[clamp(0.35rem,0.9vmin,0.65rem)] py-[clamp(0.45rem,1.3vmin,0.9rem)] text-[#1b110a] gap-[clamp(0.35rem,1vmin,0.75rem)]">
+            {/* LEFT VERTICAL STRIP GROUP: DAILY BOSS BLITZ + LEADERBOARD side-by-side */}
+            <div className="flex shrink-0 items-stretch gap-[clamp(0.25rem,0.65vmin,0.45rem)]">
+              <div
+                className="cartoon-card flex shrink-0 items-center justify-center rounded-xl bg-[#e0483e] px-[clamp(0.25rem,0.7vmin,0.5rem)] py-[clamp(0.4rem,1vmin,0.75rem)]"
+                style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
+              >
+                <span className="font-display text-[clamp(0.68rem,1.65vmin,1.05rem)] leading-none tracking-widest text-[#fff4d4] whitespace-nowrap">
+                  DAILY BOSS BLITZ
+                </span>
               </div>
 
-              {/* CENTERED BOSS NAME + COUNTDOWN */}
-              <div className="flex flex-1 min-w-0 flex-col items-center justify-center text-center gap-[clamp(0.2rem,0.6vh,0.45rem)]">
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.6rem,1.3vmin,0.85rem)] font-bold uppercase tracking-widest text-[#ffe57f]">
-                    {isChoiceDayActive ? 'DAY 5' : schedule.dayName}
-                  </span>
-                  <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.6rem,1.3vmin,0.85rem)] font-bold text-[#ffe57f]">
-                    {boss.themeName}
-                  </span>
-                </div>
+              <button
+                type="button"
+                onClick={onOpenLeaderboard}
+                className="cartoon-btn flex shrink-0 items-center justify-center rounded-xl bg-[#ffe078] px-[clamp(0.25rem,0.7vmin,0.5rem)] py-[clamp(0.4rem,1vmin,0.75rem)] font-display text-[clamp(0.68rem,1.65vmin,1.05rem)] leading-none tracking-widest text-[#1b110a] whitespace-nowrap"
+                style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
+              >
+                🏆 LEADERBOARD
+              </button>
+            </div>
 
-                <h1 className="w-full truncate font-display text-[clamp(2rem,6.4vmin,4.5rem)] leading-none tracking-wider text-[#ffe066] cartoon-text-shadow">
-                  {boss.name}
-                </h1>
+            {/* CENTERED BOSS NAME + COUNTDOWN */}
+            <div className="flex flex-1 min-w-0 flex-col items-center justify-center text-center gap-[clamp(0.2rem,0.6vh,0.45rem)]">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.6rem,1.3vmin,0.85rem)] font-bold uppercase tracking-widest text-[#ffe57f]">
+                  {isChoiceDayActive ? 'DAY 5' : schedule.dayName}
+                </span>
+                <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.6rem,1.3vmin,0.85rem)] font-bold text-[#ffe57f]">
+                  {boss.themeName}
+                </span>
+              </div>
 
-                {/* Open Choice Countdown + Streak directly under boss name */}
-                <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-md bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.58rem,1.25vmin,0.82rem)] font-bold text-[#ffe082] border border-[#ffe082]/35">
-                  {profile.currentStreak > 0 && (
-                    <span className="text-[#ff9c47]">🔥 {profile.currentStreak}d</span>
-                  )}
-                  {profile.slainToday && (
-                    <span className="rounded bg-[#52a845] px-1 text-[8px] text-white">✓</span>
-                  )}
-                  <span>
-                    {schedule.cycleLabel} · {schedule.countdownFormatted}
+              <h1 className="w-full truncate font-display text-[clamp(2rem,6.4vmin,4.5rem)] leading-none tracking-wider text-[#ffe066] cartoon-text-shadow">
+                {boss.name}
+              </h1>
+
+              {/* Open Choice / Cycle Countdown + Streak directly under boss name */}
+              <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-md bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.58rem,1.25vmin,0.82rem)] font-bold text-[#ffe082] border border-[#ffe082]/35">
+                {profile.currentStreak > 0 && (
+                  <span className="text-[#ff9c47]">🔥 {profile.currentStreak}d</span>
+                )}
+                {profile.slainToday && (
+                  <span className="rounded bg-[#52a845] px-1 text-[8px] text-white">✓</span>
+                )}
+                <span>
+                  {schedule.cycleLabel} · {schedule.countdownFormatted}
+                </span>
+                {profile.communitySlaysToday > 0 && (
+                  <span className="text-[#6bf0ff]">
+                    ⚔️ {profile.communitySlaysToday.toLocaleString()}
                   </span>
-                  {profile.communitySlaysToday > 0 && (
-                    <span className="text-[#6bf0ff]">
-                      ⚔️ {profile.communitySlaysToday.toLocaleString()}
-                    </span>
-                  )}
-                </div>
+                )}
               </div>
             </div>
 
-            {/* SETTINGS & HOW-TO-PLAY BUTTONS TO THE RIGHT OF BOSS BOX */}
-            <div ref={settingsRef} className="relative shrink-0 flex flex-col items-center gap-[clamp(0.25rem,0.7vmin,0.5rem)]">
+            {/* RIGHTMOST SETTINGS & HOW-TO-PLAY BUTTONS INSIDE BOSS BOX */}
+            <div ref={settingsRef} className="relative shrink-0 flex flex-col items-center justify-center gap-[clamp(0.25rem,0.7vmin,0.5rem)]">
               <button
                 type="button"
                 onClick={() => {
