@@ -28,7 +28,7 @@ Every UTC day features a globally synchronized boss across a **5-day cycle**:
 - **Day 5 (Wildcard):** **Player's Choice Day** — pick any of the 4 mythological legends for a rematch and compete across all 4 boss leaderboards!
 
 ### The 4 Mythological Bosses (15,000 Total HP · 2 Phases Each)
-1. **Pharaoh Pillar** *(Egyptian — Sunlit Dune Ruins)*: Sand obelisks, Khopesh volleys, homing Rocket Hands, and a Solar Awakening Phase 2 (`5,000 HP → 10,000 HP`) with a moving personal Sun Ray.
+1. **Ra** *(Egyptian — Sunlit Dune Ruins)*: Sand obelisks, Khopesh volleys, homing Rocket Hands, and a Solar Awakening Phase 2 (`5,000 HP → 10,000 HP`) with a moving personal Sun Ray.
 2. **Kitsune** *(Japanese — Moonlit Pine Shrine)*: Torii shrine gates, Tracking Small Moons, Wolf Bite, and a 9-Tailed Spirit Awakening with shootable tail-tip spirit orbs and Sequential Orb Lasers.
 3. **Poseidon** *(Greek — Sunken Atlantis Abyss)*: Subaquatic buoyancy physics, Splitting Boomerang Trident, Diagonal Fish Swarms, Earthshaker Falling Ruins, Riptide Jets, and *Wrath of the Aegean* Phase 2.
 4. **Thor** *(Norse — Storm Over Asgard)*: Articulated shoulder-arm Mjölnir Boomerang Throws, Skyfall Thunderbolts, advancing Storm Orb Shield Walls, Phase 2 Lightning Spears, and a Mjölnir-guided Bifrost Prismatic Beam.

@@ -4,7 +4,7 @@ export const BOSS_CONFIGS: readonly BossConfig[] = [
   {
     id: 0,
     slug: 'pharaoh_pillar',
-    name: 'Pharaoh Pillar',
+    name: 'Ra',
     title: 'Sovereign of Shifting Sands',
     tagline: '"Kneel before the Golden Obelisk, little dragon rider!"',
     themeName: 'Sunlit Dune Ruins',
