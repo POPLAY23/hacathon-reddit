@@ -1385,7 +1385,7 @@ export class GameEngine {
     const decelRate = underwater ? 14 * 0.85 : 14;
     const pointerIdleDamp = underwater ? 0.745 : 0.7;
 
-    // Keyboard 8-directional vector
+    // Keyboard 8-directional vector (or analog mobile touch joystick)
     let ix = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
     let iy = (this.input.down ? 1 : 0) - (this.input.up ? 1 : 0);
     const joyMag = Math.hypot(this.input.joyX, this.input.joyY);

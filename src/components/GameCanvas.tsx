@@ -177,6 +177,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, [active]);
 
+  // Non-passive touch scroll-lock on gameplay stage so mobile Reddit WebView never scrolls or pulls-to-refresh while steering
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const preventMobileScroll = (e: TouchEvent) => {
+      if (activeRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    container.addEventListener('touchmove', preventMobileScroll, { passive: false });
+    return () => {
+      container.removeEventListener('touchmove', preventMobileScroll);
+    };
+  }, []);
+
   // Start / restart game whenever runNonce increments while active
   useEffect(() => {
     const engine = engineRef.current;
