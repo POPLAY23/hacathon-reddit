@@ -69,9 +69,30 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
         <div className="flex w-full flex-1 sm:max-h-[90%] flex-col items-stretch justify-between gap-[clamp(0.45rem,1.3vh,0.9rem)] min-h-0">
           {/* UPPER ROW: RA Box (Boss Name + Countdown + Horizontal Leaderboard + Vertical DAILY BOSS BLITZ at far right) + Settings button right of DAILY BOSS BLITZ */}
           <div className="flex w-full shrink-0 items-stretch gap-[clamp(0.35rem,0.9vmin,0.65rem)]">
-            {/* UPPER BOX (RA BOX) */}
-            <div className="cartoon-card flex flex-1 min-w-0 items-stretch justify-between rounded-2xl bg-[#fff4d8]/24 backdrop-blur-[2px] pl-[clamp(0.65rem,2vmin,1.4rem)] pr-[clamp(0.35rem,0.9vmin,0.65rem)] py-[clamp(0.45rem,1.3vmin,0.9rem)] text-[#1b110a] gap-[clamp(0.4rem,1.2vmin,0.9rem)]">
-              {/* CENTERED BOSS NAME + HORIZONTAL LEADERBOARD RIGHT OF BOSS NAME + COUNTDOWN UNDER BOSS NAME */}
+            {/* UPPER BOX (RA BOX): Vertical DAILY BOSS BLITZ + Vertical LEADERBOARD on left, Boss Name + Countdown centered */}
+            <div className="cartoon-card flex flex-1 min-w-0 items-stretch justify-between rounded-2xl bg-[#fff4d8]/24 backdrop-blur-[2px] pl-[clamp(0.35rem,0.9vmin,0.65rem)] pr-[clamp(0.65rem,2vmin,1.4rem)] py-[clamp(0.45rem,1.3vmin,0.9rem)] text-[#1b110a] gap-[clamp(0.35rem,1vmin,0.75rem)]">
+              {/* LEFT VERTICAL STRIP GROUP: DAILY BOSS BLITZ + LEADERBOARD side-by-side */}
+              <div className="flex shrink-0 items-stretch gap-[clamp(0.25rem,0.65vmin,0.45rem)]">
+                <div
+                  className="cartoon-card flex shrink-0 items-center justify-center rounded-xl bg-[#e0483e] px-[clamp(0.25rem,0.7vmin,0.5rem)] py-[clamp(0.4rem,1vmin,0.75rem)]"
+                  style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
+                >
+                  <span className="font-display text-[clamp(0.68rem,1.65vmin,1.05rem)] leading-none tracking-widest text-[#fff4d4] whitespace-nowrap">
+                    DAILY BOSS BLITZ
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onOpenLeaderboard}
+                  className="cartoon-btn flex shrink-0 items-center justify-center rounded-xl bg-[#ffe078] px-[clamp(0.25rem,0.7vmin,0.5rem)] py-[clamp(0.4rem,1vmin,0.75rem)] font-display text-[clamp(0.68rem,1.65vmin,1.05rem)] leading-none tracking-widest text-[#1b110a] whitespace-nowrap"
+                  style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
+                >
+                  🏆 LEADERBOARD
+                </button>
+              </div>
+
+              {/* CENTERED BOSS NAME + COUNTDOWN */}
               <div className="flex flex-1 min-w-0 flex-col items-center justify-center text-center gap-[clamp(0.2rem,0.6vh,0.45rem)]">
                 <div className="flex flex-wrap items-center justify-center gap-1.5">
                   <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.6rem,1.3vmin,0.85rem)] font-bold uppercase tracking-widest text-[#ffe57f]">
@@ -82,19 +103,9 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                   </span>
                 </div>
 
-                {/* Boss Name + Horizontal Leaderboard button immediately to its right */}
-                <div className="flex w-full items-center justify-center gap-[clamp(0.45rem,1.4vmin,1rem)]">
-                  <h1 className="truncate font-display text-[clamp(2rem,6.4vmin,4.5rem)] leading-none tracking-wider text-[#ffe066] cartoon-text-shadow">
-                    {boss.name}
-                  </h1>
-                  <button
-                    type="button"
-                    onClick={onOpenLeaderboard}
-                    className="cartoon-btn shrink-0 whitespace-nowrap rounded-lg bg-[#ffe078] px-[clamp(0.5rem,1.4vmin,1rem)] py-[clamp(0.25rem,0.7vmin,0.5rem)] font-display text-[clamp(0.75rem,1.8vmin,1.15rem)] leading-none tracking-wide text-[#1b110a]"
-                  >
-                    🏆 LEADERBOARD
-                  </button>
-                </div>
+                <h1 className="w-full truncate font-display text-[clamp(2rem,6.4vmin,4.5rem)] leading-none tracking-wider text-[#ffe066] cartoon-text-shadow">
+                  {boss.name}
+                </h1>
 
                 {/* Open Choice Countdown + Streak directly under boss name */}
                 <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-md bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.58rem,1.25vmin,0.82rem)] font-bold text-[#ffe082] border border-[#ffe082]/35">
@@ -113,16 +124,6 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                     </span>
                   )}
                 </div>
-              </div>
-
-              {/* VERTICAL DAILY BOSS BLITZ BADGE INSIDE THE RA BOX AT THE MOST RIGHT */}
-              <div
-                className="cartoon-card flex shrink-0 items-center justify-center rounded-xl bg-[#e0483e] px-[clamp(0.25rem,0.7vmin,0.5rem)] py-[clamp(0.4rem,1vmin,0.75rem)]"
-                style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
-              >
-                <span className="font-display text-[clamp(0.7rem,1.7vmin,1.1rem)] leading-none tracking-widest text-[#fff4d4] whitespace-nowrap">
-                  DAILY BOSS BLITZ
-                </span>
               </div>
             </div>
 
