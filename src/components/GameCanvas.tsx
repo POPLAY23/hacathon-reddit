@@ -93,14 +93,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const mobileUa = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    return coarse || mobileUa;
   });
 
   useEffect(() => {
     const updateTouchMode = () => {
       const coarse =
         typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-      setIsTouchDevice(touchedRef.current || coarse);
+      const mobileUa = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      setIsTouchDevice(touchedRef.current || coarse || mobileUa);
     };
     const onFirstTouch = () => {
       touchedRef.current = true;
