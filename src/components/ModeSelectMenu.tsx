@@ -42,13 +42,13 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
   const effectiveDayIndex = simulateDay5 ? 4 : schedule.dayIndex;
 
   return (
-    <div className="touch-pan-y absolute inset-0 z-10 flex flex-col bg-gradient-to-b from-[#1b110a]/55 via-transparent to-[#1b110a]/65 sm:bg-gradient-to-r sm:from-[#1b110a]/70 sm:via-[#1b110a]/20 sm:to-transparent p-2 sm:p-2.5 overflow-y-auto">
-      <div className="flex w-full flex-1 flex-col items-start justify-between sm:justify-start sm:max-w-[325px] gap-1">
-        {/* TOP-LEFT COMPACT MENU BAR */}
-        <div className="flex w-full flex-wrap items-center justify-between sm:justify-start gap-1">
-          <div className="flex items-center gap-1">
-            <div className="cartoon-card rounded-lg bg-[#e0483e] px-2 py-0.5">
-              <span className="font-display text-sm sm:text-base tracking-wider text-[#fff4d4]">
+    <div className="touch-pan-y absolute inset-0 z-10 flex flex-col bg-gradient-to-b from-[#1b110a]/55 via-transparent to-[#1b110a]/65 sm:bg-gradient-to-r sm:from-[#1b110a]/70 sm:via-[#1b110a]/20 sm:to-transparent p-[clamp(0.5rem,1.6vmin,1.25rem)] overflow-y-auto">
+      <div className="flex w-full sm:w-[58%] flex-1 flex-col items-stretch justify-between sm:justify-start gap-[clamp(0.45rem,1.3vh,1rem)] sm:pb-[7vh]">
+        {/* TOP COMPACT MENU BAR */}
+        <div className="flex w-full flex-wrap items-center justify-between sm:justify-start gap-[clamp(0.35rem,0.9vmin,0.75rem)] shrink-0">
+          <div className="flex items-center gap-1.5">
+            <div className="cartoon-card rounded-lg bg-[#e0483e] px-[clamp(0.5rem,1.2vmin,0.9rem)] py-[clamp(0.2rem,0.5vmin,0.35rem)]">
+              <span className="font-display text-[clamp(0.85rem,2vmin,1.25rem)] tracking-wider text-[#fff4d4]">
                 DAILY BOSS BLITZ
               </span>
             </div>
@@ -56,7 +56,7 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
             <button
               type="button"
               onClick={onOpenLeaderboard}
-              className="cartoon-btn rounded-lg bg-[#ffe078] px-2 py-0.5 font-display text-[11px] sm:text-xs text-[#1b110a]"
+              className="cartoon-btn rounded-lg bg-[#ffe078] px-[clamp(0.5rem,1.2vmin,0.85rem)] py-[clamp(0.2rem,0.5vmin,0.35rem)] font-display text-[clamp(0.7rem,1.6vmin,1rem)] text-[#1b110a]"
             >
               🏆 BOARD
             </button>
@@ -70,7 +70,7 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
           />
 
           {/* Compact Streak + Timer Pill */}
-          <div className="flex items-center gap-1 rounded-md bg-[#1b110a]/85 px-1.5 py-0.5 text-[9px] font-bold text-[#ffe082] border border-[#ffe082]/35">
+          <div className="flex items-center gap-1.5 rounded-md bg-[#1b110a]/85 px-2 py-0.5 text-[clamp(0.6rem,1.25vmin,0.8rem)] font-bold text-[#ffe082] border border-[#ffe082]/35">
             {profile.currentStreak > 0 && (
               <span className="text-[#ff9c47]">🔥 {profile.currentStreak}d</span>
             )}
@@ -88,28 +88,29 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
           </div>
         </div>
 
-        {/* BOTTOM DOCK ON MOBILE (leaves entire center open to see the boss!) / TOP-LEFT PANEL ON DESKTOP */}
-        <div className="flex w-full flex-col items-start gap-1 mt-auto sm:mt-0">
-          {/* ULTRA-COMPACT BOSS MENU CARD */}
-          <div className="cartoon-card w-full rounded-xl bg-[#fff4d8]/92 sm:bg-[#fff4d8]/95 p-1.5 sm:p-2 text-[#1b110a]">
-            <div className="flex items-center justify-between gap-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h1 className="truncate font-display text-lg sm:text-2xl leading-none text-[#ffe066] cartoon-text-shadow">
-                  {boss.name}
-                </h1>
-                <span className="hidden sm:inline-block truncate text-[8px] font-bold uppercase tracking-wider text-[#9c441c]">
+        {/* DYNAMICALLY SIZED MENU PANEL (fills ~58% width x ~76% height on landscape/PC, fluid full-width dock on mobile) */}
+        <div className="flex w-full sm:flex-1 sm:max-h-[82%] flex-col items-stretch gap-[clamp(0.45rem,1.3vh,0.9rem)] mt-auto sm:mt-0 min-h-0">
+          {/* MAIN BOSS MENU CARD */}
+          <div className="cartoon-card flex w-full sm:flex-1 flex-col justify-between rounded-2xl bg-[#fff4d8]/92 sm:bg-[#fff4d8]/95 p-[clamp(0.65rem,2.1vmin,1.6rem)] text-[#1b110a] gap-[clamp(0.5rem,1.5vh,1.1rem)] min-h-0">
+            {/* CENTERED BOSS NAME HEADER */}
+            <div className="flex flex-col items-center justify-center text-center shrink-0 gap-[clamp(0.2rem,0.6vh,0.45rem)]">
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <span className="text-[clamp(0.65rem,1.4vmin,0.9rem)] font-bold uppercase tracking-widest text-[#9c441c]">
                   {isChoiceDayActive ? 'DAY 5' : schedule.dayName}
                 </span>
+                <span className="rounded-full bg-[#1b110a] px-2.5 py-0.5 text-[clamp(0.625rem,1.35vmin,0.85rem)] font-bold text-[#ffe57f]">
+                  {boss.themeName}
+                </span>
               </div>
-              <span className="shrink-0 rounded-full bg-[#1b110a] px-1.5 py-0.5 text-[8px] font-bold text-[#ffe57f]">
-                {boss.themeName}
-              </span>
+              <h1 className="w-full truncate font-display text-[clamp(2rem,6.4vmin,4.5rem)] leading-none tracking-wider text-[#ffe066] cartoon-text-shadow">
+                {boss.name}
+              </h1>
             </div>
 
             {/* DAY 5 PLAYER'S CHOICE BOSS SELECTOR */}
             {isChoiceDayActive && (
-              <div className="mt-1 sm:mt-1.5 rounded-lg border border-[#1b110a] bg-[#241810] p-1">
-                <div className="grid grid-cols-4 gap-1">
+              <div className="shrink-0 rounded-xl border-2 border-[#1b110a] bg-[#241810] p-[clamp(0.3rem,0.9vmin,0.65rem)]">
+                <div className="grid grid-cols-4 gap-[clamp(0.25rem,0.8vmin,0.6rem)]">
                   {BOSS_CONFIGS.map((b) => {
                     const isPicked = selectedBossId === b.id;
                     return (
@@ -117,14 +118,14 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                         key={b.id}
                         type="button"
                         onClick={() => onChooseDay5Boss(b.id)}
-                        className={`flex items-center justify-center gap-1 rounded px-1 py-0.5 text-[9px] font-bold border transition ${
+                        className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-[clamp(0.35rem,1.2vh,0.8rem)] text-[clamp(0.7rem,1.65vmin,1.05rem)] font-bold border-2 transition ${
                           isPicked
                             ? 'border-[#ffe55c] bg-[#ffe066] text-[#1b110a]'
                             : 'border-[#1b110a] bg-[#36261c] text-[#fff2d6] hover:bg-[#4c3628]'
                         }`}
                       >
                         <span
-                          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full border border-[#1b110a]"
+                          className="inline-block h-[clamp(0.45rem,1vmin,0.7rem)] w-[clamp(0.45rem,1vmin,0.7rem)] shrink-0 rounded-full border border-[#1b110a]"
                           style={{ backgroundColor: b.badgeColor }}
                         />
                         <span className="truncate">{b.name.split(' ')[0]}</span>
@@ -135,20 +136,20 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
               </div>
             )}
 
-            {/* Two Compact Mode Selection Buttons */}
-            <div className="mt-1 sm:mt-1.5 grid grid-cols-2 gap-1.5">
+            {/* Two Dynamic Mode Selection Buttons */}
+            <div className="grid sm:flex-1 grid-cols-2 gap-[clamp(0.5rem,1.5vmin,1.1rem)] min-h-0">
               <button
                 type="button"
                 onClick={(e) => onStartMode('boss_hunt', e)}
-                className="cartoon-btn group flex flex-col items-start rounded-lg bg-gradient-to-b from-[#ffce52] to-[#f09b24] px-2 py-1 sm:py-1.5 text-left text-[#1b110a]"
+                className="cartoon-btn group flex flex-col items-center justify-center gap-[clamp(0.3rem,1.2vmin,0.85rem)] rounded-xl bg-gradient-to-b from-[#ffce52] to-[#f09b24] p-[clamp(0.65rem,2vmin,1.4rem)] text-center text-[#1b110a]"
               >
-                <div className="flex w-full items-center justify-between gap-1">
-                  <span className="font-display text-sm sm:text-base leading-none tracking-wide">BOSS HUNT</span>
-                  <span className="rounded bg-[#1b110a] px-1 py-0.2 text-[7px] font-bold text-[#ffe078]">
-                    2 PHASES
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[8px] sm:text-[9px] font-semibold leading-tight text-[#3d220a]">
+                <span className="rounded-md bg-[#1b110a] px-2 py-0.5 text-[clamp(0.58rem,1.35vmin,0.9rem)] font-bold tracking-wider text-[#ffe078]">
+                  2 PHASES
+                </span>
+                <span className="font-display text-[clamp(1.25rem,4.4vmin,3rem)] leading-none tracking-wide">
+                  BOSS HUNT
+                </span>
+                <p className="text-[clamp(0.68rem,1.75vmin,1.15rem)] font-bold leading-snug text-[#3d220a]">
                   {BOSS_TOTAL_HP.toLocaleString()} HP · Speedrun
                 </p>
               </button>
@@ -156,24 +157,24 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
               <button
                 type="button"
                 onClick={(e) => onStartMode('endless_fury', e)}
-                className="cartoon-btn group flex flex-col items-start rounded-lg bg-gradient-to-b from-[#f05848] to-[#c42c23] px-2 py-1 sm:py-1.5 text-left text-white"
+                className="cartoon-btn group flex flex-col items-center justify-center gap-[clamp(0.3rem,1.2vmin,0.85rem)] rounded-xl bg-gradient-to-b from-[#f05848] to-[#c42c23] p-[clamp(0.65rem,2vmin,1.4rem)] text-center text-white"
               >
-                <div className="flex w-full items-center justify-between gap-1">
-                  <span className="font-display text-sm sm:text-base leading-none tracking-wide">ENDLESS FURY</span>
-                  <span className="rounded bg-[#1b110a] px-1 py-0.2 text-[7px] font-bold text-[#ff8f6b]">
-                    SCORE
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[8px] sm:text-[9px] font-medium leading-tight text-[#ffe8dc]">
+                <span className="rounded-md bg-[#1b110a] px-2 py-0.5 text-[clamp(0.58rem,1.35vmin,0.9rem)] font-bold tracking-wider text-[#ff8f6b]">
+                  SCORE
+                </span>
+                <span className="font-display text-[clamp(1.25rem,4.4vmin,3rem)] leading-none tracking-wide">
+                  ENDLESS FURY
+                </span>
+                <p className="text-[clamp(0.68rem,1.75vmin,1.15rem)] font-semibold leading-snug text-[#ffe8dc]">
                   Immortal · Max DMG
                 </p>
               </button>
             </div>
           </div>
 
-          {/* SLIM 5-DAY CYCLE STRIP */}
-          <div className="cartoon-card w-full rounded-lg bg-[#241810]/90 px-1.5 py-0.5 sm:py-1">
-            <div className="grid grid-cols-5 gap-1">
+          {/* DYNAMIC 5-DAY CYCLE STRIP */}
+          <div className="cartoon-card shrink-0 w-full rounded-xl bg-[#241810]/90 p-[clamp(0.35rem,1vmin,0.7rem)]">
+            <div className="grid grid-cols-5 gap-[clamp(0.25rem,0.8vmin,0.55rem)]">
               {schedule.cycleOrder.map((bId, idx) => {
                 const isPast = idx < effectiveDayIndex;
                 const isToday = idx === effectiveDayIndex;
@@ -184,7 +185,7 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                 return (
                   <div
                     key={idx}
-                    className={`flex flex-col items-center justify-center rounded px-0.5 py-0.5 text-center border transition ${
+                    className={`flex flex-col items-center justify-center rounded-lg px-1 py-[clamp(0.3rem,1vh,0.65rem)] text-center border transition ${
                       isToday
                         ? isChoiceSlot
                           ? 'border-[#6bf0ff] bg-[#1e3a47] text-[#fff6d6]'
@@ -196,12 +197,12 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                             : 'border-[#1b110a] bg-[#1a110b]/80 text-[#d4bc9e]'
                     } ${isSelected && isDevOverride && !simulateDay5 ? 'ring-1 ring-[#6bf0ff]' : ''}`}
                   >
-                    <div className="flex items-center gap-0.5 text-[7px] font-bold uppercase leading-none">
+                    <div className="flex items-center gap-0.5 text-[clamp(0.55rem,1.2vmin,0.8rem)] font-bold uppercase leading-none">
                       <span>D{idx + 1}</span>
                       {isPast && <span className="text-[#72d665]">✓</span>}
                       {isToday && <span className="text-[#ffe55c]">★</span>}
                     </div>
-                    <div className="mt-0.5 w-full truncate text-[8px] font-semibold leading-none">
+                    <div className="mt-1 w-full truncate text-[clamp(0.65rem,1.4vmin,0.9rem)] font-semibold leading-none">
                       {isChoiceSlot ? (isToday && cfg ? cfg.name.split(' ')[0] : 'Pick') : cfg!.name.split(' ')[0]}
                     </div>
                   </div>
