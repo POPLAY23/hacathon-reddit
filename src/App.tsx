@@ -132,7 +132,7 @@ export const App: React.FC = () => {
         return;
       }
       const prog = engine.getBossAssetProgress(activeBossId);
-      const timedOut = Date.now() - startedAt > 6000;
+      const timedOut = Date.now() - startedAt > 12000;
       setAssetProgress(timedOut ? { ...prog, ready: true } : prog);
     };
     check();

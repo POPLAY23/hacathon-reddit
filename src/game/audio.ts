@@ -117,9 +117,10 @@ export class RetroAudio {
   private brownNoiseBuffer: AudioBuffer | null = null;
   private softClipCurve: Float32Array<ArrayBuffer> | null = null;
 
-  // Decoded MP3 AudioBuffers for signature Pharaoh, Kitsune, and obstacle destruction SFX
+  // Decoded MP3 AudioBuffers for signature boss & obstacle SFX (loaded lazily per boss)
   private sampleBuffers: Partial<Record<SampleKey, AudioBuffer>> = {};
-  private samplesLoading = false;
+  private loadedAudioBosses = new Set<number>();
+  private activeBossId = 0;
 
   private volume: number = DEFAULT_VOLUME; // 0..100
   private muted: boolean = false;
@@ -251,6 +252,14 @@ export class RetroAudio {
     this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.02);
   }
 
+  /** Sets the active boss and lazily preloads only its MP3 samples once AudioContext is unlocked. */
+  public setActiveBoss(bossId: number): void {
+    this.activeBossId = bossId;
+    if (this.ctx) {
+      this.preloadBossSamples(this.ctx, bossId);
+    }
+  }
+
   /**
    * Safely unlocks/resumes AudioContext on user gesture (click/keypress) without throwing autoplay errors.
    */
@@ -280,7 +289,7 @@ export class RetroAudio {
         this.masterGain.connect(this.ctx.destination);
 
         this.initNoiseBuffers(this.ctx);
-        this.preloadSamples(this.ctx);
+        this.preloadBossSamples(this.ctx, this.activeBossId);
       } catch {
         this.ctx = null;
         this.compressor = null;
@@ -407,68 +416,79 @@ export class RetroAudio {
     this.softClipCurve = this.makeSoftClipCurve(22);
   }
 
-  private preloadSamples(ctx: AudioContext): void {
-    if (this.samplesLoading || typeof fetch === 'undefined') return;
-    this.samplesLoading = true;
+  private preloadBossSamples(ctx: AudioContext, bossId: number): void {
+    if (this.loadedAudioBosses.has(bossId) || typeof fetch === 'undefined') return;
+    this.loadedAudioBosses.add(bossId);
 
-    const entries: { key: SampleKey; url: string }[] = [
-      { key: 'sunlightBeam', url: '/audio/sunlight-beam.mp3' },
-      { key: 'absorbingSun', url: '/audio/absorbing-the-sun.mp3' },
-      { key: 'bossRoar', url: '/audio/boss-roar.mp3' },
-      { key: 'kitsuneHowl', url: '/audio/kitsune-howl.mp3' },
-      { key: 'kitsuneTransformBurst', url: '/audio/kitsune-transform-burst.mp3' },
-      { key: 'kitsuneBiteTelegraph', url: '/audio/kitsune-bite-telegraph.mp3' },
-      { key: 'kitsuneBiteSnap', url: '/audio/kitsune-bite-snap.mp3' },
-      { key: 'kitsuneTailRayCharge', url: '/audio/kitsune-tail-ray-charge.mp3' },
-      { key: 'kitsuneTailRayFire', url: '/audio/kitsune-tail-ray-fire.mp3' },
-      { key: 'kitsuneFireballVolley', url: '/audio/kitsune-fireball-volley.mp3' },
-      { key: 'kitsuneMoonBlade', url: '/audio/kitsune-moon-blade.mp3' },
-      { key: 'kitsuneToriiDestroy', url: '/sfx/kitsune/kitsune_wood_collapse.mp3' },
-      { key: 'obstacleStoneDestroy', url: '/audio/obstacle-stone-destroy.mp3' },
-      { key: 'kitsuneMoonLaunch', url: '/sfx/kitsune/kitsune_moon_launch.mp3' },
-      { key: 'kitsuneOrbLaser', url: '/sfx/kitsune/kitsune_orb_laser.mp3' },
-      { key: 'kitsuneOrbCharge', url: '/sfx/kitsune/kitsune_orb_charge.mp3' },
-      { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
-      { key: 'kitsuneAmbience', url: '/sfx/kitsune/kitsune_ambience.mp3' },
-      { key: 'poseidonAmbience', url: '/sfx/poseidon/poseidon_ambience.mp3' },
-      { key: 'poseidonTridentCharge', url: '/sfx/poseidon/poseidon_trident_charge.mp3' },
-      { key: 'poseidonTridentSwirl', url: '/sfx/poseidon/poseidon_trident_swirl.mp3' },
-      { key: 'poseidonTridentCatch', url: '/sfx/poseidon/poseidon_trident_catch.mp3' },
-      { key: 'poseidonTridentCommand', url: '/sfx/poseidon/poseidon_trident_command.mp3' },
-      { key: 'poseidonFishWave', url: '/sfx/poseidon/poseidon_fish_wave.mp3' },
-      { key: 'poseidonEarthshakerSlam', url: '/sfx/poseidon/poseidon_earthshaker_slam.mp3' },
-      { key: 'poseidonRiptideJet', url: '/sfx/poseidon/poseidon_riptide_jet.mp3' },
-      { key: 'poseidonDebrisBreak', url: '/sfx/poseidon/poseidon_debris_break.mp3' },
-      { key: 'poseidonAwaken', url: '/sfx/poseidon/poseidon_awaken.mp3' },
-      { key: 'poseidonPhase2Roar', url: '/sfx/poseidon/poseidon_phase2_roar.mp3' },
-      { key: 'poseidonDefeat', url: '/sfx/poseidon/poseidon_defeat.mp3' },
-      { key: 'poseidonThunder', url: '/sfx/poseidon/poseidon_thunder.mp3' },
-      { key: 'thorAmbience', url: '/sfx/thor/thor_ambience.mp3' },
-      { key: 'thorMjolnirTelegraph', url: '/sfx/thor/thor_mjolnir_telegraph.mp3' },
-      { key: 'thorMjolnirThrow', url: '/sfx/thor/thor_mjolnir_throw.mp3' },
-      { key: 'thorMjolnirApex', url: '/sfx/thor/thor_mjolnir_apex.mp3' },
-      { key: 'thorMjolnirDeflect', url: '/sfx/thor/thor_mjolnir_deflect.mp3' },
-      { key: 'thorMjolnirCatch', url: '/sfx/thor/thor_mjolnir_catch.mp3' },
-      { key: 'thorSkyfallTelegraph', url: '/sfx/thor/thor_skyfall_telegraph.mp3' },
-      { key: 'thorThunderStrike', url: '/sfx/thor/thor_thunder_strike.mp3' },
-      { key: 'thorShieldSummon', url: '/sfx/thor/thor_shield_summon.mp3' },
-      { key: 'thorShieldShatter', url: '/sfx/thor/thor_shield_shatter.mp3' },
-      { key: 'thorLightningGrab', url: '/sfx/thor/thor_lightning_grab.mp3' },
-      { key: 'thorLightningThrow', url: '/sfx/thor/thor_lightning_throw.mp3' },
-      { key: 'thorBifrostCharge', url: '/sfx/thor/thor_bifrost_charge.mp3' },
-      { key: 'thorBifrostFire', url: '/sfx/thor/thor_bifrost_fire.mp3' },
-      { key: 'thorPhase2Awakening', url: '/sfx/thor/thor_phase2_awakening.mp3' },
-      { key: 'thorPhase2Laugh', url: '/sfx/thor/thor_phase2_laugh.mp3' },
-      { key: 'thorGlassHit', url: '/sfx/thor/thor_glass_hit.mp3' },
-      { key: 'thorGlassShatter', url: '/sfx/thor/thor_glass_shatter.mp3' },
-      { key: 'thorSnowyWind', url: '/sfx/thor/thor_snowy_wind.mp3' },
-      { key: 'thorPhase2Storm', url: '/sfx/thor/thor_phase2_storm.mp3' },
-      { key: 'thorHardThunder', url: '/sfx/thor/thor_hard_thunder.mp3' },
-      { key: 'raSunFlare', url: '/audio/ra-sun-flare.mp3' },
-      { key: 'raLittleSun', url: '/audio/ra-little-sun.mp3' },
-    ];
+    const byBoss: Record<number, { key: SampleKey; url: string }[]> = {
+      0: [
+        { key: 'sunlightBeam', url: '/audio/sunlight-beam.mp3' },
+        { key: 'absorbingSun', url: '/audio/absorbing-the-sun.mp3' },
+        { key: 'bossRoar', url: '/audio/boss-roar.mp3' },
+        { key: 'obstacleStoneDestroy', url: '/audio/obstacle-stone-destroy.mp3' },
+        { key: 'raSunFlare', url: '/audio/ra-sun-flare.mp3' },
+        { key: 'raLittleSun', url: '/audio/ra-little-sun.mp3' },
+      ],
+      1: [
+        { key: 'kitsuneHowl', url: '/audio/kitsune-howl.mp3' },
+        { key: 'kitsuneTransformBurst', url: '/audio/kitsune-transform-burst.mp3' },
+        { key: 'kitsuneBiteTelegraph', url: '/audio/kitsune-bite-telegraph.mp3' },
+        { key: 'kitsuneBiteSnap', url: '/audio/kitsune-bite-snap.mp3' },
+        { key: 'kitsuneTailRayCharge', url: '/audio/kitsune-tail-ray-charge.mp3' },
+        { key: 'kitsuneTailRayFire', url: '/audio/kitsune-tail-ray-fire.mp3' },
+        { key: 'kitsuneFireballVolley', url: '/audio/kitsune-fireball-volley.mp3' },
+        { key: 'kitsuneMoonBlade', url: '/audio/kitsune-moon-blade.mp3' },
+        { key: 'kitsuneToriiDestroy', url: '/sfx/kitsune/kitsune_wood_collapse.mp3' },
+        { key: 'kitsuneMoonLaunch', url: '/sfx/kitsune/kitsune_moon_launch.mp3' },
+        { key: 'kitsuneOrbLaser', url: '/sfx/kitsune/kitsune_orb_laser.mp3' },
+        { key: 'kitsuneOrbCharge', url: '/sfx/kitsune/kitsune_orb_charge.mp3' },
+        { key: 'kitsunePhase2Burst', url: '/sfx/kitsune/kitsune_phase2_burst.mp3' },
+        { key: 'kitsuneAmbience', url: '/sfx/kitsune/kitsune_ambience.mp3' },
+      ],
+      2: [
+        { key: 'poseidonAmbience', url: '/sfx/poseidon/poseidon_ambience.mp3' },
+        { key: 'poseidonTridentCharge', url: '/sfx/poseidon/poseidon_trident_charge.mp3' },
+        { key: 'poseidonTridentSwirl', url: '/sfx/poseidon/poseidon_trident_swirl.mp3' },
+        { key: 'poseidonTridentCatch', url: '/sfx/poseidon/poseidon_trident_catch.mp3' },
+        { key: 'poseidonTridentCommand', url: '/sfx/poseidon/poseidon_trident_command.mp3' },
+        { key: 'poseidonFishWave', url: '/sfx/poseidon/poseidon_fish_wave.mp3' },
+        { key: 'poseidonEarthshakerSlam', url: '/sfx/poseidon/poseidon_earthshaker_slam.mp3' },
+        { key: 'poseidonRiptideJet', url: '/sfx/poseidon/poseidon_riptide_jet.mp3' },
+        { key: 'poseidonDebrisBreak', url: '/sfx/poseidon/poseidon_debris_break.mp3' },
+        { key: 'poseidonAwaken', url: '/sfx/poseidon/poseidon_awaken.mp3' },
+        { key: 'poseidonPhase2Roar', url: '/sfx/poseidon/poseidon_phase2_roar.mp3' },
+        { key: 'poseidonDefeat', url: '/sfx/poseidon/poseidon_defeat.mp3' },
+        { key: 'poseidonThunder', url: '/sfx/poseidon/poseidon_thunder.mp3' },
+      ],
+      3: [
+        { key: 'thorAmbience', url: '/sfx/thor/thor_ambience.mp3' },
+        { key: 'thorMjolnirTelegraph', url: '/sfx/thor/thor_mjolnir_telegraph.mp3' },
+        { key: 'thorMjolnirThrow', url: '/sfx/thor/thor_mjolnir_throw.mp3' },
+        { key: 'thorMjolnirApex', url: '/sfx/thor/thor_mjolnir_apex.mp3' },
+        { key: 'thorMjolnirDeflect', url: '/sfx/thor/thor_mjolnir_deflect.mp3' },
+        { key: 'thorMjolnirCatch', url: '/sfx/thor/thor_mjolnir_catch.mp3' },
+        { key: 'thorSkyfallTelegraph', url: '/sfx/thor/thor_skyfall_telegraph.mp3' },
+        { key: 'thorThunderStrike', url: '/sfx/thor/thor_thunder_strike.mp3' },
+        { key: 'thorShieldSummon', url: '/sfx/thor/thor_shield_summon.mp3' },
+        { key: 'thorShieldShatter', url: '/sfx/thor/thor_shield_shatter.mp3' },
+        { key: 'thorLightningGrab', url: '/sfx/thor/thor_lightning_grab.mp3' },
+        { key: 'thorLightningThrow', url: '/sfx/thor/thor_lightning_throw.mp3' },
+        { key: 'thorBifrostCharge', url: '/sfx/thor/thor_bifrost_charge.mp3' },
+        { key: 'thorBifrostFire', url: '/sfx/thor/thor_bifrost_fire.mp3' },
+        { key: 'thorPhase2Awakening', url: '/sfx/thor/thor_phase2_awakening.mp3' },
+        { key: 'thorPhase2Laugh', url: '/sfx/thor/thor_phase2_laugh.mp3' },
+        { key: 'thorGlassHit', url: '/sfx/thor/thor_glass_hit.mp3' },
+        { key: 'thorGlassShatter', url: '/sfx/thor/thor_glass_shatter.mp3' },
+        { key: 'thorSnowyWind', url: '/sfx/thor/thor_snowy_wind.mp3' },
+        { key: 'thorPhase2Storm', url: '/sfx/thor/thor_phase2_storm.mp3' },
+        { key: 'thorHardThunder', url: '/sfx/thor/thor_hard_thunder.mp3' },
+        { key: 'obstacleStoneDestroy', url: '/audio/obstacle-stone-destroy.mp3' },
+      ],
+    };
 
+    const entries = byBoss[bossId] ?? byBoss[0];
     for (const entry of entries) {
+      if (this.sampleBuffers[entry.key]) continue;
       void fetch(entry.url)
         .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
         .then((buf) => ctx.decodeAudioData(buf))
@@ -586,7 +606,7 @@ export class RetroAudio {
     }
     if (!this.whiteNoiseBuffer || !this.pinkNoiseBuffer || !this.brownNoiseBuffer) {
       this.initNoiseBuffers(this.ctx);
-      this.preloadSamples(this.ctx);
+      this.preloadBossSamples(this.ctx, this.activeBossId);
     }
     return { ctx: this.ctx, bus: this.compressor };
   }

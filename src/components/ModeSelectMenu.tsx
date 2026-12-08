@@ -312,9 +312,9 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
         </div>
       </div>
 
-      {/* Signed-in Reddit identity badge (visible on all viewports, tucked neatly bottom-right) */}
+      {/* Signed-in Reddit identity badge (desktop corner only so mobile portrait D5 strip stays unobstructed) */}
       {profile.authenticated && (
-        <div className="pointer-events-none flex fixed right-2 sm:right-3 bottom-2 sm:bottom-3 items-center gap-1.5 sm:gap-2 rounded-lg bg-[#1b110a]/85 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] text-[#ffeec7] border border-[#ffeec7]/30">
+        <div className="pointer-events-none hidden sm:flex fixed right-3 bottom-3 items-center gap-2 rounded-lg bg-[#1b110a]/85 px-2.5 py-1 text-[11px] text-[#ffeec7] border border-[#ffeec7]/30">
           {profile.snoovatarUrl && (
             <img
               src={profile.snoovatarUrl}

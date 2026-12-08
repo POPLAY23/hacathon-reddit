@@ -212,6 +212,8 @@ export class GameEngine {
     this.thorCallbacks = this.createThorCallbacks();
     this.player = this.createInitialPlayer();
     this.boss = this.createInitialBoss(initialBossId, 'boss_hunt');
+    this.renderer.ensureBossAssetsLoaded(initialBossId);
+    retroAudio.setActiveBoss(initialBossId);
     this.parallaxManager.setBossArchetype(this.boss.config.slug);
     this.updateParallaxAfterCamera();
     if (this.isPharaohBoss()) {
@@ -951,6 +953,8 @@ export class GameEngine {
     retroAudio.stopThorAmbience();
     this.underwaterBuoyancyPrev = 0;
     this.boss = this.createInitialBoss(bossId, this.mode);
+    this.renderer.ensureBossAssetsLoaded(bossId);
+    retroAudio.setActiveBoss(bossId);
     this.parallaxManager.setBossArchetype(this.boss.config.slug);
     this.updateParallaxAfterCamera();
     if (this.isPharaohBoss()) {
@@ -973,6 +977,8 @@ export class GameEngine {
 
   public start(mode: GameMode, bossId: BossId): void {
     if (this.destroyed) return;
+    this.renderer.ensureBossAssetsLoaded(bossId);
+    retroAudio.setActiveBoss(bossId);
     retroAudio.unlock();
     this.mode = mode;
     this.worldPaceScale = getWorldPaceScale();

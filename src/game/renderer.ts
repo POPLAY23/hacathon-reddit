@@ -76,35 +76,35 @@ interface PharaohPoseDrawSpec {
 
 const PHARAOH_POSE_SPECS: Record<PharaohSpritePose, PharaohPoseDrawSpec> = {
   idle: {
-    src: '/sprites/pharaoh-body.png',
+    src: '/sprites/pharaoh-body.webp',
     drawW: 212,
     drawH: 262,
     dx: -136,
     dy: -122,
   },
   volley: {
-    src: '/sprites/pharaoh-pose-volley.png',
+    src: '/sprites/pharaoh-pose-volley.webp',
     drawW: 331,
     drawH: 246,
     dx: -238,
     dy: -88,
   },
   beam: {
-    src: '/sprites/pharaoh-pose-beam.png',
+    src: '/sprites/pharaoh-pose-beam.webp',
     drawW: 262,
     drawH: 262,
     dx: -150,
     dy: -122,
   },
   summon: {
-    src: '/sprites/pharaoh-pose-summon.png',
+    src: '/sprites/pharaoh-pose-summon.webp',
     drawW: 342,
     drawH: 250,
     dx: -246,
     dy: -108,
   },
   roar: {
-    src: '/sprites/pharaoh-pose-roar.png',
+    src: '/sprites/pharaoh-pose-roar.webp',
     drawW: 341,
     drawH: 256,
     dx: -197,
@@ -232,8 +232,7 @@ export class CartoonRenderer {
     bite: 0,
     awakening: 0,
   };
-  private playerDragonSprite: HTMLImageElement | null = null;
-  private playerDragonFlashCanvas: HTMLCanvasElement | null = null;
+  private loadedBossSets = new Set<number>();
   private playerFireballSprite: HTMLImageElement | null = null;
   private dragonBodySprite: HTMLImageElement | null = null;
   private dragonBodyFlashCanvas: HTMLCanvasElement | null = null;
@@ -252,15 +251,51 @@ export class CartoonRenderer {
   };
 
   constructor() {
-    this.loadPharaohSprites();
-    this.loadKitsuneSprites();
-    this.loadPoseidonSprites();
-    this.loadThorSprites();
+    // Only preload lightweight player sprites up front; each boss loads lazily on demand
     this.loadPlayerSprite();
+  }
+
+  /** Lazily triggers sprite & background downloads for one boss only (safe to call repeatedly). */
+  public ensureBossAssetsLoaded(bossId: number): void {
+    if (this.loadedBossSets.has(bossId)) return;
+    this.loadedBossSets.add(bossId);
+    if (bossId === 0) {
+      this.loadPharaohSprites();
+    } else if (bossId === 1) {
+      this.loadKitsuneSprites();
+    } else if (bossId === 2) {
+      this.loadPoseidonSprites();
+    } else if (bossId === 3) {
+      this.loadThorSprites();
+    }
+  }
+
+  private loadImageWithRetry(
+    src: string,
+    onLoad: (img: HTMLImageElement) => void,
+    maxRetries = 3
+  ): void {
+    if (typeof Image === 'undefined') return;
+    let attempt = 0;
+    const tryLoad = () => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => onLoad(img);
+      img.onerror = () => {
+        if (attempt < maxRetries && typeof window !== 'undefined') {
+          attempt += 1;
+          window.setTimeout(tryLoad, 350 * attempt);
+        }
+      };
+      const sep = src.includes('?') ? '&' : '?';
+      img.src = attempt === 0 ? src : `${src}${sep}retry=${attempt}`;
+    };
+    tryLoad();
   }
 
   /** Reports how many required sprites & backgrounds are loaded for the active boss + player. */
   public getBossAssetProgress(bossId: number): { loaded: number; total: number; ready: boolean } {
+    this.ensureBossAssetsLoaded(bossId);
     const required: (HTMLImageElement | null)[] = [
       this.dragonBodySprite,
       this.dragonWingSprite,
@@ -315,13 +350,16 @@ export class CartoonRenderer {
   }
 
   private bakeWhiteFlashCanvas(img: HTMLImageElement): HTMLCanvasElement | null {
-    if (typeof document === 'undefined') return null;
+    if (typeof document === 'undefined' || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+    // Cap offscreen hit-flash bitmaps to 512px max to avoid Android WebView GPU memory pressure
+    const maxDim = Math.max(img.naturalWidth, img.naturalHeight);
+    const scale = maxDim > 512 ? 512 / maxDim : 1;
     const off = document.createElement('canvas');
-    off.width = img.naturalWidth;
-    off.height = img.naturalHeight;
+    off.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    off.height = Math.max(1, Math.round(img.naturalHeight * scale));
     const octx = off.getContext('2d');
     if (!octx) return null;
-    octx.drawImage(img, 0, 0);
+    octx.drawImage(img, 0, 0, off.width, off.height);
     octx.globalCompositeOperation = 'source-in';
     octx.fillStyle = '#ffffff';
     octx.fillRect(0, 0, off.width, off.height);
@@ -395,221 +433,142 @@ export class CartoonRenderer {
   }
 
   private loadKitsuneSprites(): void {
-    if (typeof Image === 'undefined') return;
-
     // Load clean tailless Kitsune body sprites so all 5/9 animated wind-driven tails are 100% live vector art
-    const img = new Image();
-    img.src = '/sprites/kitsune-body-notails.png';
-    img.onload = () => {
+    this.loadImageWithRetry('/sprites/kitsune-body-notails.webp', (img) => {
       this.kitsuneBodySprite = img;
       this.kitsuneBodyFlashCanvas = this.bakeWhiteFlashCanvas(img);
-    };
+    });
 
-    const phase1Img = new Image();
-    phase1Img.src = '/sprites/kitsune-phase1-notails.png';
-    phase1Img.onload = () => {
+    this.loadImageWithRetry('/sprites/kitsune-phase1-notails.webp', (phase1Img) => {
       this.kitsunePhase1Sprite = phase1Img;
       this.kitsunePhase1FlashCanvas = this.bakeWhiteFlashCanvas(phase1Img);
-    };
+    });
 
-    const bgImg = new Image();
-    bgImg.src = '/backgrounds/kitsune-bg.jpg';
-    bgImg.onload = () => {
+    this.loadImageWithRetry('/backgrounds/kitsune-bg.webp', (bgImg) => {
       this.kitsuneBgImage = bgImg;
       this.kitsuneBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
-    };
+    });
   }
 
   private loadThorSprites(): void {
-    if (typeof Image === 'undefined') return;
-
-    const bodyImg = new Image();
-    bodyImg.src = '/sprites/thor-body.png';
-    bodyImg.onload = () => {
+    this.loadImageWithRetry('/sprites/thor-body.webp', (bodyImg) => {
       this.thorBodySprite = bodyImg;
       this.thorBodyFlashCanvas = this.bakeWhiteFlashCanvas(bodyImg);
-    };
+    });
 
-    const noHammerImg = new Image();
-    noHammerImg.src = '/sprites/thor-body-nohammer.png';
-    noHammerImg.onload = () => {
+    this.loadImageWithRetry('/sprites/thor-body-nohammer.webp', (noHammerImg) => {
       this.thorNoHammerSprite = noHammerImg;
       this.thorNoHammerFlashCanvas = this.bakeWhiteFlashCanvas(noHammerImg);
-    };
+    });
 
-    const noArmImg = new Image();
-    noArmImg.src = '/sprites/thor-body-noarm.png?v=3';
-    noArmImg.onload = () => {
+    this.loadImageWithRetry('/sprites/thor-body-noarm.webp', (noArmImg) => {
       this.thorNoArmSprite = noArmImg;
       this.thorNoArmFlashCanvas = this.bakeWhiteFlashCanvas(noArmImg);
-    };
+    });
 
-    const rightArmImg = new Image();
-    rightArmImg.src = '/sprites/thor-right-arm.png?v=3';
-    rightArmImg.onload = () => {
+    this.loadImageWithRetry('/sprites/thor-right-arm.webp', (rightArmImg) => {
       this.thorRightArmSprite = rightArmImg;
       this.thorRightArmFlashCanvas = this.bakeWhiteFlashCanvas(rightArmImg);
-    };
+    });
 
-    const rightShoulderImg = new Image();
-    rightShoulderImg.src = '/sprites/thor-right-shoulder.png?v=3';
-    rightShoulderImg.onload = () => {
+    this.loadImageWithRetry('/sprites/thor-right-shoulder.webp', (rightShoulderImg) => {
       this.thorRightShoulderSprite = rightShoulderImg;
       this.thorRightShoulderFlashCanvas = this.bakeWhiteFlashCanvas(rightShoulderImg);
-    };
+    });
 
-    const mjolnirImg = new Image();
-    mjolnirImg.src = '/sprites/thor-mjolnir.png';
-    mjolnirImg.onload = () => {
+    this.loadImageWithRetry('/sprites/thor-mjolnir.webp', (mjolnirImg) => {
       this.thorMjolnirSprite = mjolnirImg;
-    };
+    });
 
-    const bgImg = new Image();
-    bgImg.src = '/backgrounds/thor-bg.jpg';
-    bgImg.onload = () => {
+    this.loadImageWithRetry('/backgrounds/thor-bg.webp', (bgImg) => {
       this.thorBgImage = bgImg;
-    };
+    });
   }
 
   private loadPoseidonSprites(): void {
-    if (typeof Image === 'undefined') return;
-
-    const bgImg = new Image();
-    bgImg.src = '/backgrounds/poseidon-bg.jpg';
-    bgImg.onload = () => {
+    this.loadImageWithRetry('/backgrounds/poseidon-bg.webp', (bgImg) => {
       this.poseidonBgImage = bgImg;
       this.poseidonBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
-    };
+    });
 
-    const bodyImg = new Image();
-    bodyImg.src = '/sprites/poseidon-body.png';
-    bodyImg.onload = () => {
+    this.loadImageWithRetry('/sprites/poseidon-body.webp', (bodyImg) => {
       this.poseidonBodySprite = bodyImg;
       this.poseidonBodyFlashCanvas = this.bakeWhiteFlashCanvas(bodyImg);
-    };
+    });
 
-    const emptyImg = new Image();
-    emptyImg.src = '/sprites/poseidon-body-empty.png';
-    emptyImg.onload = () => {
+    this.loadImageWithRetry('/sprites/poseidon-body-empty.webp', (emptyImg) => {
       this.poseidonEmptySprite = emptyImg;
       this.poseidonEmptyFlashCanvas = this.bakeWhiteFlashCanvas(emptyImg);
-    };
+    });
 
-    const castImg = new Image();
-    castImg.src = '/sprites/poseidon-pose-cast.png';
-    castImg.onload = () => {
+    this.loadImageWithRetry('/sprites/poseidon-pose-cast.webp', (castImg) => {
       this.poseidonCastSprite = castImg;
       this.poseidonCastFlashCanvas = this.bakeWhiteFlashCanvas(castImg);
-    };
+    });
 
-    const slamImg = new Image();
-    slamImg.src = '/sprites/poseidon-pose-slam.png';
-    slamImg.onload = () => {
+    this.loadImageWithRetry('/sprites/poseidon-pose-slam.webp', (slamImg) => {
       this.poseidonSlamSprite = slamImg;
       this.poseidonSlamFlashCanvas = this.bakeWhiteFlashCanvas(slamImg);
-    };
+    });
 
-    const tridentImg = new Image();
-    tridentImg.src = '/sprites/poseidon-trident.png';
-    tridentImg.onload = () => {
+    this.loadImageWithRetry('/sprites/poseidon-trident.webp', (tridentImg) => {
       this.poseidonTridentSprite = tridentImg;
-    };
+    });
   }
 
   private loadPlayerSprite(): void {
-    if (typeof Image === 'undefined') return;
-
-    // Fallback static composite sprite while modular rig loads
-    const fallbackImg = new Image();
-    fallbackImg.src = '/sprites/player-dragon-rider.png';
-    fallbackImg.onload = () => {
-      this.playerDragonSprite = fallbackImg;
-      this.playerDragonFlashCanvas = this.bakeWhiteFlashCanvas(fallbackImg);
-    };
-
     // Swirling fiery dragon breath fireball projectile sprite
-    const fireballImg = new Image();
-    fireballImg.src = '/sprites/player-fireball.png';
-    fireballImg.onload = () => {
+    this.loadImageWithRetry('/sprites/player-fireball.webp', (fireballImg) => {
       this.playerFireballSprite = fireballImg;
-    };
+    });
 
     // Modular animated dragon body
-    const bodyImg = new Image();
-    bodyImg.src = '/sprites/player-dragon-body.png';
-    bodyImg.onload = () => {
+    this.loadImageWithRetry('/sprites/player-dragon-body.webp', (bodyImg) => {
       this.dragonBodySprite = bodyImg;
       this.dragonBodyFlashCanvas = this.bakeWhiteFlashCanvas(bodyImg);
-    };
+    });
 
     // Modular animated dragon wing (front + shaded back wing)
-    const wingImg = new Image();
-    wingImg.src = '/sprites/player-dragon-wing.png';
-    wingImg.onload = () => {
+    this.loadImageWithRetry('/sprites/player-dragon-wing.webp', (wingImg) => {
       this.dragonWingSprite = wingImg;
       this.dragonWingFlashCanvas = this.bakeWhiteFlashCanvas(wingImg);
       this.dragonWingBackCanvas = this.bakeShadedBackWingCanvas(wingImg);
-    };
+    });
 
     // Modular rider pose sprites (normal, heroic command, hurt recoil)
     const riderPoses: RiderAnimPose[] = ['normal', 'command', 'hurt'];
     for (const pose of riderPoses) {
-      const rImg = new Image();
-      rImg.src = `/sprites/player-rider-${pose}.png`;
-      rImg.onload = () => {
+      this.loadImageWithRetry(`/sprites/player-rider-${pose}.webp`, (rImg) => {
         this.riderPoseSprites[pose] = rImg;
         this.riderPoseFlashCanvases[pose] = this.bakeWhiteFlashCanvas(rImg);
-      };
+      });
     }
   }
 
   private loadPharaohSprites(): void {
-    if (typeof Image === 'undefined') return;
-
-    const bgImg = new Image();
-    bgImg.src = '/backgrounds/ra-bg.jpg';
-    bgImg.onload = () => {
+    this.loadImageWithRetry('/backgrounds/ra-bg.webp', (bgImg) => {
       this.pharaohBgImage = bgImg;
       this.pharaohBgSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgImg);
-    };
+    });
 
-    const bgNoSunImg = new Image();
-    bgNoSunImg.src = '/backgrounds/ra-bg-nosun.jpg';
-    bgNoSunImg.onload = () => {
+    this.loadImageWithRetry('/backgrounds/ra-bg-nosun.webp', (bgNoSunImg) => {
       this.pharaohBgNoSunImage = bgNoSunImg;
       this.pharaohBgNoSunSeamlessCanvas = this.bakeSeamlessLoopCanvas(bgNoSunImg);
-    };
+    });
 
     const poses: PharaohSpritePose[] = ['idle', 'volley', 'beam', 'summon', 'roar'];
     for (const pose of poses) {
-      const img = new Image();
-      img.src = PHARAOH_POSE_SPECS[pose].src;
-      img.onload = () => {
+      this.loadImageWithRetry(PHARAOH_POSE_SPECS[pose].src, (img) => {
         this.pharaohPoseSprites[pose] = img;
-        // Pre-bake a crisp white hit-flash silhouette canvas (zero per-frame overhead)
-        if (typeof document !== 'undefined') {
-          const off = document.createElement('canvas');
-          off.width = img.naturalWidth;
-          off.height = img.naturalHeight;
-          const octx = off.getContext('2d');
-          if (octx) {
-            octx.drawImage(img, 0, 0);
-            octx.globalCompositeOperation = 'source-in';
-            octx.fillStyle = '#ffffff';
-            octx.fillRect(0, 0, off.width, off.height);
-            this.pharaohPoseFlashCanvases[pose] = off;
-          }
-        }
-      };
+        this.pharaohPoseFlashCanvases[pose] = this.bakeWhiteFlashCanvas(img);
+      });
     }
 
     for (let i = 0; i < 3; i++) {
-      const armImg = new Image();
-      armImg.src = `/sprites/pharaoh-arm-${i}.png`;
       const idx = i;
-      armImg.onload = () => {
+      this.loadImageWithRetry(`/sprites/pharaoh-arm-${i}.webp`, (armImg) => {
         this.pharaohArmSprites[idx] = armImg;
-      };
+      });
     }
   }
 
@@ -4234,29 +4193,6 @@ export class CartoonRenderer {
 
     if (modularDragonReady) {
       this.drawAnimatedDragonRider(ctx, player, ink, time, hitWhite, underwater);
-    } else if (this.playerDragonSprite) {
-      // Static fallback while modular rig finishes loading
-      const targetH = 94;
-      const aspect = this.playerDragonSprite.naturalWidth / Math.max(1, this.playerDragonSprite.naturalHeight);
-      const targetW = targetH * aspect;
-      const bobY = Math.sin(time * 8) * 1.6;
-
-      if (hitWhite && this.playerDragonFlashCanvas) {
-        ctx.drawImage(this.playerDragonFlashCanvas, -targetW * 0.5, -targetH * 0.52 + bobY, targetW, targetH);
-      } else {
-        ctx.drawImage(this.playerDragonSprite, -targetW * 0.5, -targetH * 0.52 + bobY, targetW, targetH);
-      }
-
-      // Muzzle flash burst at dragon's mouth
-      if (player.muzzleFlashTimer > 0) {
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 2.8;
-        ctx.fillStyle = '#fff599';
-        ctx.beginPath();
-        ctx.arc(targetW * 0.48, 4 + bobY, 7.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
     } else {
       const bodyRed = hitWhite ? '#ffffff' : '#e6392e';
       const bodyCream = hitWhite ? '#ffffff' : '#fff2cf';
@@ -4369,7 +4305,7 @@ export class CartoonRenderer {
       const expiring = player.shieldTimer < 2.5;
       const flicker = expiring ? 0.52 + 0.48 * Math.sin(time * 24) : 1;
       const pulse = 0.5 + 0.5 * Math.sin(time * 7);
-      const shieldR = (this.playerDragonSprite ? 48 : 39) + pulse * 2;
+      const shieldR = (this.dragonBodySprite ? 48 : 39) + pulse * 2;
       const rot = time * 2.4;
 
       ctx.save();
