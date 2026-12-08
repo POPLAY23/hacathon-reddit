@@ -38,6 +38,26 @@ interface ActiveJoystick {
 }
 
 const JOYSTICK_MAX_RADIUS = 44;
+const JOYSTICK_DEADZONE = 0.12;
+const JOYSTICK_FULL_SPEED_RATIO = 0.8;
+
+function computeJoystickVector(dx: number, dy: number, maxRadius: number) {
+  const dist = Math.hypot(dx, dy);
+  if (dist === 0 || maxRadius <= 0) {
+    return { joyX: 0, joyY: 0, knobX: 0, knobY: 0 };
+  }
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const clamped = Math.min(maxRadius, dist);
+  const knobX = nx * clamped;
+  const knobY = ny * clamped;
+  const rawMag = clamped / maxRadius;
+  if (rawMag <= JOYSTICK_DEADZONE) {
+    return { joyX: 0, joyY: 0, knobX, knobY };
+  }
+  const mag = Math.min(1, (rawMag - JOYSTICK_DEADZONE) / (JOYSTICK_FULL_SPEED_RATIO - JOYSTICK_DEADZONE));
+  return { joyX: nx * mag, joyY: ny * mag, knobX, knobY };
+}
 
 export const GameCanvas: React.FC<GameCanvasProps> = ({
   active,
@@ -65,6 +85,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   });
   const joystickRef = useRef<ActiveJoystick | null>(null);
   const mousePointerIdRef = useRef<number | null>(null);
+  const touchedRef = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
   const callbacksRef = useRef({ onHudUpdate, onRunComplete, onEngineReady, onToggleMute });
@@ -74,9 +95,27 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (typeof window === 'undefined') return false;
     return (
       (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
-      'ontouchstart' in window
+      window.innerWidth < 900
     );
   });
+
+  useEffect(() => {
+    const updateTouchMode = () => {
+      const coarse =
+        typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      setIsTouchDevice(touchedRef.current || coarse || window.innerWidth < 900);
+    };
+    const onFirstTouch = () => {
+      touchedRef.current = true;
+      setIsTouchDevice(true);
+    };
+    window.addEventListener('resize', updateTouchMode);
+    window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('resize', updateTouchMode);
+      window.removeEventListener('touchstart', onFirstTouch);
+    };
+  }, []);
 
   const resetJoystickVisual = () => {
     if (joyKnobRef.current) {
@@ -306,19 +345,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const engine = engineRef.current;
     if (!joy || !engine) return;
 
-    const dx = clientX - joy.originX;
-    const dy = clientY - joy.originY;
-    const dist = Math.hypot(dx, dy);
-    const clampedDist = Math.min(JOYSTICK_MAX_RADIUS, dist);
-    const angle = Math.atan2(dy, dx);
-    const kx = dist > 0.5 ? Math.cos(angle) * clampedDist : 0;
-    const ky = dist > 0.5 ? Math.sin(angle) * clampedDist : 0;
-
-    engine.input.joyX = kx / JOYSTICK_MAX_RADIUS;
-    engine.input.joyY = ky / JOYSTICK_MAX_RADIUS;
+    const vec = computeJoystickVector(clientX - joy.originX, clientY - joy.originY, JOYSTICK_MAX_RADIUS);
+    engine.input.pointerActive = false;
+    engine.input.joyX = vec.joyX;
+    engine.input.joyY = vec.joyY;
 
     if (joyKnobRef.current) {
-      joyKnobRef.current.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+      joyKnobRef.current.style.transform = `translate3d(${vec.knobX.toFixed(1)}px, ${vec.knobY.toFixed(1)}px, 0px)`;
     }
   };
 
@@ -340,26 +373,36 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const engine = engineRef.current;
     if (!engine || engine.isPaused()) return;
 
-    // Touch -> responsive 360-degree Virtual Analog Joystick (multi-touch safe by pointerId!)
-    if (e.pointerType === 'touch') {
-      if (!isTouchDevice) setIsTouchDevice(true);
-      if (joystickRef.current !== null) return;
+    let insideJoyRing = false;
+    let ringCenterX = e.clientX;
+    let ringCenterY = e.clientY;
+    if (joyBaseRef.current) {
+      const jRect = joyBaseRef.current.getBoundingClientRect();
+      const cx = jRect.left + jRect.width * 0.5;
+      const cy = jRect.top + jRect.height * 0.5;
+      if (Math.hypot(e.clientX - cx, e.clientY - cy) <= jRect.width * 0.72) {
+        insideJoyRing = true;
+        ringCenterX = cx;
+        ringCenterY = cy;
+      }
+    }
 
-      // If user tapped inside the visible joystick ring, pivot from ring center; otherwise float-anchor at touch point!
-      let originX = e.clientX;
-      let originY = e.clientY;
+    // Touch anywhere OR pointer pressed inside the visible joystick ring -> responsive 360° analog joystick
+    if (e.pointerType === 'touch' || (insideJoyRing && (e.pointerType !== 'mouse' || e.button === 0))) {
+      if (e.pointerType === 'touch' && !isTouchDevice) {
+        touchedRef.current = true;
+        setIsTouchDevice(true);
+      }
+      if (joystickRef.current !== null) return;
       if (joyBaseRef.current) {
-        const jRect = joyBaseRef.current.getBoundingClientRect();
-        const cx = jRect.left + jRect.width * 0.5;
-        const cy = jRect.top + jRect.height * 0.5;
-        if (Math.hypot(e.clientX - cx, e.clientY - cy) <= jRect.width * 0.72) {
-          originX = cx;
-          originY = cy;
-        }
         joyBaseRef.current.style.opacity = '1';
       }
 
-      joystickRef.current = { pointerId: e.pointerId, originX, originY };
+      joystickRef.current = {
+        pointerId: e.pointerId,
+        originX: insideJoyRing ? ringCenterX : e.clientX,
+        originY: insideJoyRing ? ringCenterY : e.clientY,
+      };
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -439,6 +482,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onLostPointerCapture={handlePointerUp}
+      onContextMenu={(e) => e.preventDefault()}
       className="relative h-full w-full overflow-hidden touch-none select-none"
     >
       {/* Full-bleed 100% viewport game canvas — zero brown bars on mobile or PC! */}
@@ -449,11 +493,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         className="block h-full w-full cursor-crosshair touch-none select-none"
       />
 
-      {/* Sleek Translucent Mobile Virtual Analog Joystick (bottom-left on touch devices during gameplay) */}
+      {/* Sleek Translucent Mobile Virtual Analog Joystick (bottom-left on touch/mobile viewports during gameplay) */}
       {active && isTouchDevice && (
         <div
           ref={joyBaseRef}
-          className="pointer-events-none absolute left-4 bottom-4 z-10 flex h-28 w-28 items-center justify-center rounded-full border-[3px] border-[#ffe078]/70 bg-[#140d08]/45 shadow-[0_4px_14px_rgba(0,0,0,0.45)] backdrop-blur-[2px] transition-opacity duration-150"
+          aria-label="Movement Joystick"
+          className="pointer-events-none absolute left-4 bottom-4 z-10 flex h-28 w-28 items-center justify-center rounded-full border-[3px] border-[#ffe078]/75 bg-[#140d08]/50 shadow-[0_4px_14px_rgba(0,0,0,0.45)] backdrop-blur-[2px] transition-opacity duration-150"
           style={{ opacity: 0.82 }}
         >
           {/* Subtle directional chevrons */}

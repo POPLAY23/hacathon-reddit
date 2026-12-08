@@ -237,7 +237,7 @@ export const App: React.FC = () => {
   }, []);
 
   return (
-    <main className="safe-area-pad relative flex h-[100dvh] w-[100dvw] items-center justify-center bg-[#140e0a] overflow-hidden">
+    <main className="safe-area-pad relative flex h-[100dvh] w-[100dvw] items-center justify-center bg-[#140e0a] overflow-hidden select-none">
       {/* Full-viewport stage wrapper: 16:9 canvas centered + full-screen touch drag support on portrait mobile */}
       <GameCanvas
         active={screen === 'playing'}
