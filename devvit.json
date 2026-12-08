@@ -38,6 +38,6 @@
     "build": "npm run build:devvit"
   },
   "dev": {
-    "subreddit": "boss_blitz_dev"
+    "subreddit": "BossBlitz"
   }
 }

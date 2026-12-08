@@ -75,6 +75,7 @@ export const App: React.FC = () => {
   const [hud, setHud] = useState<EngineStateSnapshot>(INITIAL_HUD);
   const [lastResult, setLastResult] = useState<RunResult | null>(null);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [assetProgress, setAssetProgress] = useState({ loaded: 0, total: 1, ready: false });
   const [volume, setVolume] = useState(() => retroAudio.getVolume());
   const [muted, setMuted] = useState(() => retroAudio.isMuted());
   const [username, setUsername] = useState<string>(() => {
@@ -91,6 +92,30 @@ export const App: React.FC = () => {
   const activeBossId: BossId = isChoiceDayActive
     ? day5ChosenBossId
     : (devBossOverride ?? schedule.todayBossId);
+  const activeBossConfig = BOSS_CONFIGS[activeBossId] ?? BOSS_CONFIGS[0];
+
+  // Poll active boss + player sprite/background loading until all level resources are ready
+  useEffect(() => {
+    let cancelled = false;
+    const startedAt = Date.now();
+    const check = () => {
+      if (cancelled) return;
+      const engine = engineRef.current;
+      if (!engine) {
+        setAssetProgress({ loaded: 0, total: 1, ready: false });
+        return;
+      }
+      const prog = engine.getBossAssetProgress(activeBossId);
+      const timedOut = Date.now() - startedAt > 6000;
+      setAssetProgress(timedOut ? { ...prog, ready: true } : prog);
+    };
+    check();
+    const timer = window.setInterval(check, 80);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeBossId]);
 
   const handleChooseDay5Boss = useCallback(
     (bossId: BossId) => {
@@ -196,6 +221,32 @@ export const App: React.FC = () => {
           onRunComplete={handleRunComplete}
           onEngineReady={handleEngineReady}
         />
+
+        {!assetProgress.ready && (
+          <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#140e0a]/95 p-6 text-center text-[#fff3d6]">
+            <span className="text-xs font-bold uppercase tracking-[0.22em] text-[#f5b038]">
+              LOADING LEVEL RESOURCES
+            </span>
+            <h2 className="mt-1 font-display text-3xl sm:text-4xl text-[#ffe58f]">
+              {activeBossConfig.name}
+            </h2>
+            <p className="mt-0.5 text-xs font-semibold text-[#d9bfa0]">
+              {activeBossConfig.title}
+            </p>
+            <div className="mt-4 h-5 w-64 overflow-hidden rounded-full border-2 border-[#fff3d6] bg-[#2a1b12]">
+              <div
+                className="h-full bg-[#f5b038] transition-[width] duration-150"
+                style={{
+                  width: `${Math.round((assetProgress.loaded / Math.max(1, assetProgress.total)) * 100)}%`,
+                }}
+              />
+            </div>
+            <div className="mt-2 text-xs font-bold tabular-nums text-[#ffe58f]">
+              {Math.round((assetProgress.loaded / Math.max(1, assetProgress.total)) * 100)}% (
+              {assetProgress.loaded}/{assetProgress.total} assets)
+            </div>
+          </div>
+        )}
 
         {screen === 'menu' && (
           <ModeSelectMenu

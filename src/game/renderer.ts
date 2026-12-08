@@ -255,6 +255,59 @@ export class CartoonRenderer {
     this.loadPlayerSprite();
   }
 
+  /** Reports how many required sprites & backgrounds are loaded for the active boss + player. */
+  public getBossAssetProgress(bossId: number): { loaded: number; total: number; ready: boolean } {
+    const required: (HTMLImageElement | null)[] = [
+      this.dragonBodySprite,
+      this.dragonWingSprite,
+      this.playerFireballSprite,
+      this.riderPoseSprites.normal,
+      this.riderPoseSprites.command,
+      this.riderPoseSprites.hurt,
+    ];
+
+    if (bossId === 0) {
+      required.push(
+        this.pharaohPoseSprites.idle,
+        this.pharaohPoseSprites.volley,
+        this.pharaohPoseSprites.beam,
+        this.pharaohPoseSprites.summon,
+        this.pharaohPoseSprites.roar,
+        this.pharaohArmSprites[0],
+        this.pharaohArmSprites[1],
+        this.pharaohArmSprites[2]
+      );
+    } else if (bossId === 1) {
+      required.push(this.kitsuneBgImage, this.kitsuneBodySprite, this.kitsunePhase1Sprite);
+    } else if (bossId === 2) {
+      required.push(
+        this.poseidonBgImage,
+        this.poseidonBodySprite,
+        this.poseidonEmptySprite,
+        this.poseidonCastSprite,
+        this.poseidonSlamSprite,
+        this.poseidonTridentSprite
+      );
+    } else if (bossId === 3) {
+      required.push(
+        this.thorBgImage,
+        this.thorBodySprite,
+        this.thorNoHammerSprite,
+        this.thorNoArmSprite,
+        this.thorRightArmSprite,
+        this.thorRightShoulderSprite,
+        this.thorMjolnirSprite
+      );
+    }
+
+    const total = required.length;
+    let loaded = 0;
+    for (let i = 0; i < total; i++) {
+      if (required[i]) loaded += 1;
+    }
+    return { loaded, total, ready: loaded >= total };
+  }
+
   private bakeWhiteFlashCanvas(img: HTMLImageElement): HTMLCanvasElement | null {
     if (typeof document === 'undefined') return null;
     const off = document.createElement('canvas');
