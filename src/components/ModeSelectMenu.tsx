@@ -90,15 +90,15 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
 
         {/* DYNAMICALLY SIZED MENU PANEL (fills ~58% width x ~76% height on landscape/PC, fluid full-width dock on mobile) */}
         <div className="flex w-full sm:flex-1 sm:max-h-[82%] flex-col items-stretch gap-[clamp(0.45rem,1.3vh,0.9rem)] mt-auto sm:mt-0 min-h-0">
-          {/* MAIN BOSS MENU CARD */}
-          <div className="cartoon-card flex w-full sm:flex-1 flex-col justify-between rounded-2xl bg-[#fff4d8]/92 sm:bg-[#fff4d8]/95 p-[clamp(0.65rem,2.1vmin,1.6rem)] text-[#1b110a] gap-[clamp(0.5rem,1.5vh,1.1rem)] min-h-0">
+          {/* MAIN BOSS MENU CARD (24% translucent cream background so temple/realm art shows through) */}
+          <div className="cartoon-card flex w-full sm:flex-1 flex-col justify-between rounded-2xl bg-[#fff4d8]/24 backdrop-blur-[2px] p-[clamp(0.65rem,2.1vmin,1.5rem)] text-[#1b110a] gap-[clamp(0.5rem,1.5vh,1.1rem)] min-h-0">
             {/* CENTERED BOSS NAME HEADER */}
             <div className="flex flex-col items-center justify-center text-center shrink-0 gap-[clamp(0.2rem,0.6vh,0.45rem)]">
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <span className="text-[clamp(0.65rem,1.4vmin,0.9rem)] font-bold uppercase tracking-widest text-[#9c441c]">
+                <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.65rem,1.4vmin,0.9rem)] font-bold uppercase tracking-widest text-[#ffe57f]">
                   {isChoiceDayActive ? 'DAY 5' : schedule.dayName}
                 </span>
-                <span className="rounded-full bg-[#1b110a] px-2.5 py-0.5 text-[clamp(0.625rem,1.35vmin,0.85rem)] font-bold text-[#ffe57f]">
+                <span className="rounded-full bg-[#1b110a]/85 px-2.5 py-0.5 text-[clamp(0.625rem,1.35vmin,0.85rem)] font-bold text-[#ffe57f]">
                   {boss.themeName}
                 </span>
               </div>
@@ -107,68 +107,75 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
               </h1>
             </div>
 
-            {/* DAY 5 PLAYER'S CHOICE BOSS SELECTOR */}
-            {isChoiceDayActive && (
-              <div className="shrink-0 rounded-xl border-2 border-[#1b110a] bg-[#241810] p-[clamp(0.3rem,0.9vmin,0.65rem)]">
-                <div className="grid grid-cols-4 gap-[clamp(0.25rem,0.8vmin,0.6rem)]">
-                  {BOSS_CONFIGS.map((b) => {
-                    const isPicked = selectedBossId === b.id;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => onChooseDay5Boss(b.id)}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-[clamp(0.35rem,1.2vh,0.8rem)] text-[clamp(0.7rem,1.65vmin,1.05rem)] font-bold border-2 transition ${
-                          isPicked
-                            ? 'border-[#ffe55c] bg-[#ffe066] text-[#1b110a]'
-                            : 'border-[#1b110a] bg-[#36261c] text-[#fff2d6] hover:bg-[#4c3628]'
-                        }`}
-                      >
-                        <span
-                          className="inline-block h-[clamp(0.45rem,1vmin,0.7rem)] w-[clamp(0.45rem,1vmin,0.7rem)] shrink-0 rounded-full border border-[#1b110a]"
-                          style={{ backgroundColor: b.badgeColor }}
-                        />
-                        <span className="truncate">{b.name.split(' ')[0]}</span>
-                      </button>
-                    );
-                  })}
+            {/* BOTTOM CONTROLS GROUP: Boss Selector directly above the two Mode Buttons */}
+            <div className="mt-auto flex w-full flex-col gap-[clamp(0.45rem,1.2vh,0.85rem)] shrink-0">
+              {/* DAY 5 PLAYER'S CHOICE BOSS SELECTOR */}
+              {isChoiceDayActive && (
+                <div className="rounded-xl border-2 border-[#1b110a] bg-[#241810]/95 p-[clamp(0.3rem,0.9vmin,0.6rem)]">
+                  <div className="grid grid-cols-4 gap-[clamp(0.25rem,0.8vmin,0.55rem)]">
+                    {BOSS_CONFIGS.map((b) => {
+                      const isPicked = selectedBossId === b.id;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => onChooseDay5Boss(b.id)}
+                          className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-[clamp(0.35rem,1.1vh,0.7rem)] text-[clamp(0.7rem,1.6vmin,1rem)] font-bold border-2 transition ${
+                            isPicked
+                              ? 'border-[#ffe55c] bg-[#ffe066] text-[#1b110a]'
+                              : 'border-[#1b110a] bg-[#36261c] text-[#fff2d6] hover:bg-[#4c3628]'
+                          }`}
+                        >
+                          <span
+                            className="inline-block h-[clamp(0.45rem,1vmin,0.65rem)] w-[clamp(0.45rem,1vmin,0.65rem)] shrink-0 rounded-full border border-[#1b110a]"
+                            style={{ backgroundColor: b.badgeColor }}
+                          />
+                          <span className="truncate">{b.name.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+              )}
+
+              {/* Two Dynamic Mode Selection Buttons docked at bottom of menu */}
+              <div className="grid grid-cols-2 gap-[clamp(0.5rem,1.4vmin,1rem)]">
+                <button
+                  type="button"
+                  onClick={(e) => onStartMode('boss_hunt', e)}
+                  className="cartoon-btn group flex flex-col items-center justify-center gap-[clamp(0.2rem,0.7vmin,0.45rem)] rounded-xl bg-gradient-to-b from-[#ffce52] to-[#f09b24] px-[clamp(0.6rem,1.8vmin,1.25rem)] py-[clamp(0.55rem,1.7vh,1.15rem)] text-center text-[#1b110a]"
+                >
+                  <div className="flex w-full items-center justify-center gap-1.5">
+                    <span className="font-display text-[clamp(1.1rem,3.1vmin,2.1rem)] leading-none tracking-wide">
+                      BOSS HUNT
+                    </span>
+                    <span className="shrink-0 rounded bg-[#1b110a] px-1.5 py-0.5 text-[clamp(0.52rem,1.15vmin,0.75rem)] font-bold text-[#ffe078]">
+                      2 PHASES
+                    </span>
+                  </div>
+                  <p className="text-[clamp(0.62rem,1.45vmin,0.95rem)] font-bold leading-tight text-[#3d220a]">
+                    {BOSS_TOTAL_HP.toLocaleString()} HP · Speedrun
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => onStartMode('endless_fury', e)}
+                  className="cartoon-btn group flex flex-col items-center justify-center gap-[clamp(0.2rem,0.7vmin,0.45rem)] rounded-xl bg-gradient-to-b from-[#f05848] to-[#c42c23] px-[clamp(0.6rem,1.8vmin,1.25rem)] py-[clamp(0.55rem,1.7vh,1.15rem)] text-center text-white"
+                >
+                  <div className="flex w-full items-center justify-center gap-1.5">
+                    <span className="font-display text-[clamp(1.1rem,3.1vmin,2.1rem)] leading-none tracking-wide">
+                      ENDLESS FURY
+                    </span>
+                    <span className="shrink-0 rounded bg-[#1b110a] px-1.5 py-0.5 text-[clamp(0.52rem,1.15vmin,0.75rem)] font-bold text-[#ff8f6b]">
+                      SCORE
+                    </span>
+                  </div>
+                  <p className="text-[clamp(0.62rem,1.45vmin,0.95rem)] font-semibold leading-tight text-[#ffe8dc]">
+                    Immortal · Max DMG
+                  </p>
+                </button>
               </div>
-            )}
-
-            {/* Two Dynamic Mode Selection Buttons */}
-            <div className="grid sm:flex-1 grid-cols-2 gap-[clamp(0.5rem,1.5vmin,1.1rem)] min-h-0">
-              <button
-                type="button"
-                onClick={(e) => onStartMode('boss_hunt', e)}
-                className="cartoon-btn group flex flex-col items-center justify-center gap-[clamp(0.3rem,1.2vmin,0.85rem)] rounded-xl bg-gradient-to-b from-[#ffce52] to-[#f09b24] p-[clamp(0.65rem,2vmin,1.4rem)] text-center text-[#1b110a]"
-              >
-                <span className="rounded-md bg-[#1b110a] px-2 py-0.5 text-[clamp(0.58rem,1.35vmin,0.9rem)] font-bold tracking-wider text-[#ffe078]">
-                  2 PHASES
-                </span>
-                <span className="font-display text-[clamp(1.25rem,4.4vmin,3rem)] leading-none tracking-wide">
-                  BOSS HUNT
-                </span>
-                <p className="text-[clamp(0.68rem,1.75vmin,1.15rem)] font-bold leading-snug text-[#3d220a]">
-                  {BOSS_TOTAL_HP.toLocaleString()} HP · Speedrun
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={(e) => onStartMode('endless_fury', e)}
-                className="cartoon-btn group flex flex-col items-center justify-center gap-[clamp(0.3rem,1.2vmin,0.85rem)] rounded-xl bg-gradient-to-b from-[#f05848] to-[#c42c23] p-[clamp(0.65rem,2vmin,1.4rem)] text-center text-white"
-              >
-                <span className="rounded-md bg-[#1b110a] px-2 py-0.5 text-[clamp(0.58rem,1.35vmin,0.9rem)] font-bold tracking-wider text-[#ff8f6b]">
-                  SCORE
-                </span>
-                <span className="font-display text-[clamp(1.25rem,4.4vmin,3rem)] leading-none tracking-wide">
-                  ENDLESS FURY
-                </span>
-                <p className="text-[clamp(0.68rem,1.75vmin,1.15rem)] font-semibold leading-snug text-[#ffe8dc]">
-                  Immortal · Max DMG
-                </p>
-              </button>
             </div>
           </div>
 
