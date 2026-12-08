@@ -21,7 +21,14 @@ import {
   RunResult,
   SUPER_MAX_CHARGE,
 } from './game/types';
+import {
+  consumePendingLaunch,
+  isExpandedDevvitView,
+  requestExpandedGame,
+} from './services/devvitMode';
 import { leaderboardService } from './services/leaderboard';
+
+const INITIAL_EXPANDED_LAUNCH = isExpandedDevvitView() ? consumePendingLaunch() : null;
 
 type ScreenView = 'menu' | 'playing' | 'gameover';
 
@@ -73,6 +80,7 @@ export const App: React.FC = () => {
   const [devBossOverride, setDevBossOverride] = useState<BossId | null>(null);
   const [simulateDay5, setSimulateDay5] = useState(false);
   const [day5ChosenBossId, setDay5ChosenBossId] = useState<BossId>(() => {
+    if (INITIAL_EXPANDED_LAUNCH) return INITIAL_EXPANDED_LAUNCH.bossId;
     try {
       const saved = localStorage.getItem(`dbb_day5_choice_${getDailySchedule().dateKey}`);
       const parsed = saved !== null ? Number(saved) : NaN;
@@ -85,8 +93,9 @@ export const App: React.FC = () => {
     return 0;
   });
   const [screen, setScreen] = useState<ScreenView>('menu');
-  const [mode, setMode] = useState<GameMode>('boss_hunt');
+  const [mode, setMode] = useState<GameMode>(() => INITIAL_EXPANDED_LAUNCH?.mode ?? 'boss_hunt');
   const [runNonce, setRunNonce] = useState(0);
+  const pendingAutoStartRef = useRef<boolean>(INITIAL_EXPANDED_LAUNCH !== null);
   const [hud, setHud] = useState<EngineStateSnapshot>(INITIAL_HUD);
   const [lastResult, setLastResult] = useState<RunResult | null>(null);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
@@ -186,14 +195,30 @@ export const App: React.FC = () => {
     setMuted(nextMuted);
   }, []);
 
-  const handleStartMode = useCallback((chosenMode: GameMode) => {
+  // Auto-start the chosen battle as soon as assets finish loading in expanded fullscreen mode
+  useEffect(() => {
+    if (!pendingAutoStartRef.current || !assetProgress.ready) return;
+    pendingAutoStartRef.current = false;
     retroAudio.unlock();
-    retroAudio.playUiClick();
-    setMode(chosenMode);
     setLastResult(null);
     setScreen('playing');
     setRunNonce((n) => n + 1);
-  }, []);
+  }, [assetProgress.ready]);
+
+  const handleStartMode = useCallback(
+    (chosenMode: GameMode, event?: React.MouseEvent<HTMLButtonElement>) => {
+      retroAudio.unlock();
+      retroAudio.playUiClick();
+      if (event && requestExpandedGame(event.nativeEvent, chosenMode, activeBossId)) {
+        return;
+      }
+      setMode(chosenMode);
+      setLastResult(null);
+      setScreen('playing');
+      setRunNonce((n) => n + 1);
+    },
+    [activeBossId]
+  );
 
   const handleRestart = useCallback(() => {
     retroAudio.unlock();

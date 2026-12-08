@@ -12,7 +12,7 @@ interface ModeSelectMenuProps {
   simulateDay5: boolean;
   volume: number;
   muted: boolean;
-  onStartMode: (mode: GameMode) => void;
+  onStartMode: (mode: GameMode, event?: React.MouseEvent<HTMLButtonElement>) => void;
   onOpenLeaderboard: () => void;
   onVolumeChange: (nextVolume: number) => void;
   onToggleMute: () => void;
@@ -145,7 +145,7 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              onClick={() => onStartMode('boss_hunt')}
+              onClick={(e) => onStartMode('boss_hunt', e)}
               className="cartoon-btn group flex flex-col items-start rounded-lg bg-gradient-to-b from-[#ffce52] to-[#f09b24] px-2 py-1.5 text-left text-[#1b110a]"
             >
               <div className="flex w-full items-center justify-between gap-1">
@@ -161,7 +161,7 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
 
             <button
               type="button"
-              onClick={() => onStartMode('endless_fury')}
+              onClick={(e) => onStartMode('endless_fury', e)}
               className="cartoon-btn group flex flex-col items-start rounded-lg bg-gradient-to-b from-[#f05848] to-[#c42c23] px-2 py-1.5 text-left text-white"
             >
               <div className="flex w-full items-center justify-between gap-1">
