@@ -62,4 +62,16 @@ jobs:
         run: npx devvit upload --bump "$BUMP_TYPE"
 
       - name: Upgrade r/DailyBossBlitz to latest version
-        run: npx devvit install r/DailyBossBlitz
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            echo "Attempt $attempt: installing latest boss-blitz on r/DailyBossBlitz..."
+            if npx devvit install r/DailyBossBlitz; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 6 ]; then
+              echo "Version still processing on Reddit, retrying in 10s..."
+              sleep 10
+            fi
+          done
+          echo "::error::Failed to install latest boss-blitz version after 6 attempts."
+          exit 1
