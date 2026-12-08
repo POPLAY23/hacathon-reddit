@@ -90,8 +90,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   onClick={() => setViewBossId(b.id)}
                   className={`flex items-center justify-center gap-1 rounded-lg border-2 px-1.5 py-1 text-[11px] font-bold transition ${
                     active
-                      ? 'border-[#1b110a] bg-[#ffe066] text-[#1b110a]'
-                      : 'border-[#1b110a]/40 bg-[#efe0c2] text-[#5e3b1e] hover:bg-[#e8d5b5]'
+                      ? 'border-[#1b110a] bg-[#ffe066] text-black'
+                      : 'border-[#1b110a]/40 bg-[#efe0c2] text-black hover:bg-[#e8d5b5]'
                   }`}
                 >
                   <span
@@ -159,12 +159,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   return (
                     <tr
                       key={entry.id}
-                      className={`border-b border-[#e6d5b8] ${
+                      className={`border-b border-[#e6d5b8] text-black ${
                         entry.isCurrentUser ? 'bg-[#ffe8a3] font-bold' : idx % 2 === 0 ? 'bg-white' : 'bg-[#fdf6e7]'
                       }`}
                     >
-                      <td className="px-3 py-2 font-bold">{medal}</td>
-                      <td className="px-2 py-2">
+                      <td className="px-3 py-2 font-bold text-black">{medal}</td>
+                      <td className="px-2 py-2 text-black">
                         <div className="flex items-center gap-2">
                           {entry.snoovatarUrl ? (
                             <img
@@ -178,7 +178,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                               style={{ backgroundColor: entry.avatarColor }}
                             />
                           )}
-                          <span className="truncate max-w-[175px]">{entry.username}</span>
+                          <span className="truncate max-w-[175px] font-semibold text-black">{entry.username}</span>
                           {entry.isCurrentUser && (
                             <span className="rounded bg-[#ff4500] px-1.5 py-0.5 text-[9px] font-bold text-white">
                               YOU
@@ -186,7 +186,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-right font-bold tabular-nums">
+                      <td className="px-3 py-2 text-right font-bold tabular-nums text-black">
                         {tab === 'boss_hunt'
                           ? entry.won && entry.clearTimeSeconds !== undefined
                             ? `${entry.clearTimeSeconds.toFixed(2)}s`

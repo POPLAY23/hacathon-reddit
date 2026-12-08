@@ -323,12 +323,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               {topEntries.map((entry, idx) => (
                 <div
                   key={entry.id}
-                  className={`flex items-center justify-between rounded-lg px-2 py-1 ${
+                  className={`flex items-center justify-between rounded-lg px-2 py-1 text-black ${
                     entry.isCurrentUser ? 'bg-[#ffe599] font-bold' : ''
                   }`}
                 >
                   <div className="flex items-center gap-2 truncate">
-                    <span className="w-5 font-bold">#{idx + 1}</span>
+                    <span className="w-5 font-bold text-black">#{idx + 1}</span>
                     {entry.snoovatarUrl ? (
                       <img
                         src={entry.snoovatarUrl}
@@ -341,9 +341,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         style={{ backgroundColor: entry.avatarColor }}
                       />
                     )}
-                    <span className="truncate">{entry.username}</span>
+                    <span className="truncate font-semibold text-black">{entry.username}</span>
                   </div>
-                  <span className="font-bold tabular-nums">
+                  <span className="font-bold tabular-nums text-black">
                     {result.mode === 'boss_hunt'
                       ? entry.won && entry.clearTimeSeconds !== undefined
                         ? `${entry.clearTimeSeconds.toFixed(2)}s`
